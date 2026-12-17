@@ -20,7 +20,7 @@ void logHealth() {
     Serial.printf("[HEALTH] Free Heap: %u bytes | WiFi: %s | Blynk: %s\n",
                   ESP.getFreeHeap(),
                   wifiConnectedFlag ? "OK" : "DOWN",
-                  (wifiConnectedFlag && Blynk.connected()) ? "OK" : "DOWN");
+                  isBlynkConnected() ? "OK" : "DOWN");
   }
 }
 
@@ -64,9 +64,7 @@ void loop() {
 
   readSwitch();
   processSeq();
-  readBT();
   handleBoot();
-  handleWiFi();
   logHealth();
 
   if (systemState == STATE_AP) {
@@ -83,13 +81,12 @@ void loop() {
     return;
   }
 
-  ledState = (wifiState == WIFI_CONNECTED) ? LED_ONLINE : LED_CONNECTING;
-
-  if (wifiConnectedFlag && Blynk.connected()) {
-    Blynk.run();
-  }
-
+  readBT();
+  handleWiFi();
+  handleBlynk();
   handleOTA();
+
+  ledState = isBlynkConnected() ? LED_ONLINE : LED_CONNECTING;
   ledTask();
   yield();
 }

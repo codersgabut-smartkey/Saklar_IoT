@@ -1,3 +1,5 @@
+#include "config.h"
+#include <BlynkSimpleEsp32.h>
 #include "net_blynk.h"
 #include "relay_ctrl.h"
 #include "web_ap.h"
@@ -10,13 +12,15 @@
 #include <esp_task_wdt.h>
 
 #ifndef VPIN_WIFI_SETUP
-#define VPIN_WIFI_SETUP V12
+#define VPIN_WIFI_SETUP 12
 #endif
 
 static BluetoothSerial SerialBT;
 static WebServer otaServer(80);
 static bool otaServerStarted = false;
 static bool mdnsStarted = false;
+static bool btStarted = false;
+static bool blynkFirstConnect = true;
 
 static char ssid[33] = "";
 static char pass[65] = "";
@@ -25,8 +29,19 @@ static char token[41] = "";
 static uint32_t wifiSetupArmAt = 0;
 
 static void sendBtStatus(uint8_t i) {
-  if (SerialBT.hasClient()) {
+  if (btStarted && SerialBT.hasClient()) {
     SerialBT.printf("S,%d,%d\n", i, relayState[i] ? 1 : 0);
+  }
+}
+
+bool isBlynkConnected() {
+  return wifiConnectedFlag && Blynk.connected();
+}
+
+void handleBlynk() {
+  if (systemState != STATE_NORMAL || otaActive) return;
+  if (wifiConnectedFlag && Blynk.connected()) {
+    Blynk.run();
   }
 }
 
@@ -40,7 +55,7 @@ void notifyRelayChanged(uint8_t i, bool state) {
 }
 
 void notifyRebootArmed() {
-  if (SerialBT.hasClient()) {
+  if (btStarted && SerialBT.hasClient()) {
     SerialBT.println("REBOOT ARMED (press again within 5s)");
   }
   if (wifiConnectedFlag && Blynk.connected()) {
@@ -49,7 +64,7 @@ void notifyRebootArmed() {
 }
 
 void notifyRebootExecuting() {
-  if (SerialBT.hasClient()) {
+  if (btStarted && SerialBT.hasClient()) {
     SerialBT.println("REBOOTING NOW...");
     SerialBT.flush();
   }
@@ -61,7 +76,7 @@ static void requestWifiSetup(const char* source) {
   uint32_t now = millis();
   if (wifiSetupArmAt == 0 || (now - wifiSetupArmAt) >= REBOOT_ARM_WINDOW_MS) {
     wifiSetupArmAt = now;
-    if (SerialBT.hasClient()) {
+    if (btStarted && SerialBT.hasClient()) {
       SerialBT.println("WIFI SETUP ARMED (press again within 5s)");
     }
     Serial.printf("WIFI SETUP ARMED from %s\n", source);
@@ -70,7 +85,7 @@ static void requestWifiSetup(const char* source) {
 
   wifiSetupArmAt = 0;
   Serial.printf("WIFI SETUP EXECUTED from %s -> AP MODE...\n", source);
-  if (SerialBT.hasClient()) {
+  if (btStarted && SerialBT.hasClient()) {
     SerialBT.println("ENTERING SWITCH_SETUP AP...");
     SerialBT.flush();
   }
@@ -80,7 +95,7 @@ static void requestWifiSetup(const char* source) {
 }
 
 void readBT() {
-  if (otaActive) return;
+  if (systemState != STATE_NORMAL || !btStarted || otaActive) return;
 
   while (SerialBT.available()) {
     char c = SerialBT.read();
@@ -209,6 +224,7 @@ static void startLocalOtaServer() {
 
       if (upload.status == UPLOAD_FILE_START) {
         otaActive = true;
+        ledState = LED_OTA;
         Serial.printf("[HTTP-OTA] Start: %s\n", upload.filename.c_str());
         if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
           Update.printError(Serial);
@@ -219,6 +235,7 @@ static void startLocalOtaServer() {
           if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
             Update.printError(Serial);
           }
+          ledTask();
         }
       } else if (upload.status == UPLOAD_FILE_END) {
         if (Update.end(true)) {
@@ -264,6 +281,7 @@ static void setupOTA() {
 }
 
 void handleOTA() {
+  if (systemState != STATE_NORMAL) return;
   ArduinoOTA.handle();
   if (otaServerStarted) {
     otaServer.handleClient();
@@ -310,8 +328,12 @@ void startNormal() {
     return;
   }
 
+#if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
+  SerialBT.setPin("1234", 4);
+#else
   SerialBT.setPin("1234");
-  SerialBT.begin(DEVICE_HOSTNAME);
+#endif
+  btStarted = SerialBT.begin(DEVICE_HOSTNAME);
 
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
@@ -322,9 +344,9 @@ void startNormal() {
 
   wifiState = WIFI_CONNECTING;
   wifiConnectedFlag = false;
+  blynkFirstConnect = true;
 
   Blynk.config(token);
-  Blynk.connect(500);
   setupOTA();
 }
 
@@ -365,9 +387,12 @@ void handleWiFi() {
     startLocalOtaServer();
   }
 
-  if (!Blynk.connected() && (now - lastBlynkRetry) >= BLYNK_RETRY_INTERVAL_MS) {
-    lastBlynkRetry = now;
-    Serial.println("Reconnect Blynk...");
-    Blynk.connect(0);
+  if (!Blynk.connected()) {
+    if (blynkFirstConnect || (now - lastBlynkRetry) >= BLYNK_RETRY_INTERVAL_MS) {
+      blynkFirstConnect = false;
+      lastBlynkRetry = now;
+      Serial.println("Connect/Reconnect Blynk...");
+      Blynk.connect(0);
+    }
   }
 }

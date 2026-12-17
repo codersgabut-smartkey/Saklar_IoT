@@ -32,10 +32,11 @@
 #define HEAP_LOG_INTERVAL_MS 60000
 
 /* ===================== BLYNK VIRTUAL PINS ===================== */
-#define VPIN_ALL_ON V9
-#define VPIN_ALL_OFF V10
-#define VPIN_REBOOT V11
-#define VPIN_WIFI_SETUP V12
+/* Numeric constants match Blynk V9..V12 without pulling BlynkSimpleEsp32.h into shared headers */
+#define VPIN_ALL_ON 9
+#define VPIN_ALL_OFF 10
+#define VPIN_REBOOT 11
+#define VPIN_WIFI_SETUP 12
 
 /* ===================== SYSTEM STATES ===================== */
 enum SystemState { STATE_AP,

@@ -2,10 +2,11 @@
 
 #include <Arduino.h>
 #include "config.h"
-#include <BlynkSimpleEsp32.h>
 
 void startNormal();
 void handleWiFi();
+void handleBlynk();
+bool isBlynkConnected();
 void readBT();
 void handleOTA();
 void ledTask();

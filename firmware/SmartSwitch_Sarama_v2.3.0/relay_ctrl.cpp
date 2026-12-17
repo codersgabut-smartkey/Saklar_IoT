@@ -13,7 +13,7 @@ bool wifiConnectedFlag = false;
 
 const uint8_t relayPin[RELAY_COUNT] = { 23, 22, 21, 19, 18, 5, 25, 26 };
 const uint8_t switchPin[RELAY_COUNT] = { 13, 12, 14, 27, 33, 32, 15, 4 };
-const uint8_t vPin[RELAY_COUNT] = { V1, V2, V3, V4, V5, V6, V7, V8 };
+const uint8_t vPin[RELAY_COUNT] = { 1, 2, 3, 4, 5, 6, 7, 8 };
 bool relayState[RELAY_COUNT] = { false };
 
 static bool seqTarget = false;
@@ -21,6 +21,7 @@ static int8_t seqIndex = 0;
 static uint32_t seqTimer = 0;
 
 static uint32_t bootTime = 0;
+static bool bootWifiArmedLogged = false;
 static bool bootDone = false;
 
 static bool rebootArmed = false;
@@ -38,12 +39,14 @@ static void applyRelayPin(uint8_t i) {
 
 void initRelayHardware() {
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
-    pinMode(relayPin[i], OUTPUT);
-    pinMode(switchPin[i], INPUT_PULLUP);
     char k[4];
     snprintf(k, sizeof(k), "R%d", i);
     relayState[i] = pref.getBool(k, false);
+    // Write output level BEFORE pinMode(OUTPUT) to prevent active-LOW boot glitch
     applyRelayPin(i);
+    pinMode(relayPin[i], OUTPUT);
+    applyRelayPin(i);
+    pinMode(switchPin[i], INPUT_PULLUP);
   }
 }
 
@@ -120,33 +123,45 @@ void readSwitch() {
 }
 
 void handleBoot() {
-  bool p = (digitalRead(BOOT_PIN) == LOW);
+  bool pressed = (digitalRead(BOOT_PIN) == LOW);
   uint32_t now = millis();
 
-  if (p && bootTime == 0) {
-    bootTime = now;
-    bootDone = false;
-  }
-  if (!p) {
-    bootTime = 0;
-    bootDone = false;
+  if (pressed) {
+    if (bootTime == 0) {
+      bootTime = now;
+      bootWifiArmedLogged = false;
+      bootDone = false;
+    }
+
+    uint32_t heldMs = now - bootTime;
+    if (heldMs >= FACTORY_MS && !bootDone) {
+      bootDone = true;
+      Serial.println("FACTORY RESET...");
+      pref.clear();
+      delay(300);
+      ESP.restart();
+    } else if (heldMs >= WIFI_RESET_MS && !bootWifiArmedLogged) {
+      bootWifiArmedLogged = true;
+      Serial.println("WIFI RESET READY (lepas tombol untuk Mode AP, atau tahan 8 dtk untuk Factory Reset)");
+    }
     return;
   }
 
-  uint32_t d = now - bootTime;
-  if (d >= FACTORY_MS && !bootDone) {
-    bootDone = true;
-    Serial.println("FACTORY RESET...");
-    pref.clear();
-    delay(300);
-    ESP.restart();
-  } else if (d >= WIFI_RESET_MS && !bootDone) {
-    bootDone = true;
-    Serial.println("WIFI RESET -> AP MODE...");
-    pref.putBool("cfg", false);
-    delay(300);
-    ESP.restart();
+  // Button released: trigger WiFi Reset if held between 3s and 8s
+  if (bootTime != 0 && !bootDone) {
+    uint32_t heldMs = now - bootTime;
+    if (heldMs >= WIFI_RESET_MS) {
+      bootDone = true;
+      Serial.println("WIFI RESET -> AP MODE...");
+      pref.putBool("cfg", false);
+      delay(300);
+      ESP.restart();
+    }
   }
+
+  bootTime = 0;
+  bootWifiArmedLogged = false;
+  bootDone = false;
 }
 
 void restartDevice(const char* source) {
