@@ -1,0 +1,31 @@
+<resources>
+    <string name="app_name">Smart Switch</string>
+    <string name="brand_subtitle">SARAMA TECHNO • ESP32 8-CH</string>
+    <string name="nav_control">Kontrol</string>
+    <string name="nav_connect">Koneksi</string>
+    <string name="nav_device">Perangkat</string>
+    <string name="mode_bluetooth">Bluetooth</string>
+    <string name="mode_cloud">Blynk Cloud</string>
+    <string name="status_connected">Terhubung</string>
+    <string name="status_connecting">Menghubungkan…</string>
+    <string name="status_disconnected">Terputus</string>
+    <string name="status_error">Gagal Koneksi</string>
+    <string name="action_all_on">Semua ON</string>
+    <string name="action_all_off">Semua OFF</string>
+    <string name="action_sync">Sinkron</string>
+    <string name="action_reboot">Reboot ESP32</string>
+    <string name="action_reboot_confirm">Tekan Lagi untuk Reboot</string>
+    <string name="action_connect">Hubungkan</string>
+    <string name="action_disconnect">Putuskan</string>
+    <string name="action_save">Simpan</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_edit_channel">Ubah Channel</string>
+    <string name="cd_relay_icon">Ikon channel relay</string>
+    <string name="cd_edit_channel">Ubah nama, ruang, dan ikon channel</string>
+    <string name="cd_timer_channel">Atur timer hitung mundur channel</string>
+    <string name="cd_sync_relays">Sinkronisasi status relay dari ESP32</string>
+    <string name="cd_toggle_password">Tampilkan atau sembunyikan kata sandi</string>
+    <string name="cd_hero_hardware">Perangkat keras ESP32 8-channel smart relay controller</string>
+    <string name="cd_clear_console">Bersihkan log konsol protokol</string>
+    <string name="cd_refresh_devices">Segarkan daftar perangkat Bluetooth</string>
+</resources>

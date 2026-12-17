@@ -1,0 +1,1326 @@
+package com.example.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.ApProvisioningClient
+import com.example.data.AppPreferences
+import com.example.data.BluetoothRelayManager
+import com.example.data.BlynkCloudClient
+import com.example.data.BtCommand
+import com.example.data.BtProtocolCodec
+import com.example.data.SettingsRepository
+import com.example.model.ApProvisioningState
+import com.example.model.BluetoothDeviceInfo
+import com.example.model.BtProtocolEvent
+import com.example.model.ChannelTimer
+import com.example.model.ConnectionState
+import com.example.model.ConsoleLogEntry
+import com.example.model.ControlMode
+import com.example.model.FirmwareSpec
+import com.example.model.LogDirection
+import com.example.model.RelayChannel
+import com.example.model.RelayIconType
+import com.example.model.RelayRoom
+import com.example.model.SmartScene
+import com.example.model.ThemeMode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
+
+data class SmartSwitchUiState(
+    val controlMode: ControlMode = ControlMode.BLUETOOTH,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val smartAutoSwitch: Boolean = true,
+    val manualModeOverride: Boolean = false,
+    val channels: List<RelayChannel> = List(FirmwareSpec.RELAY_COUNT) { idx ->
+        RelayChannel(
+            index = idx,
+            name = FirmwareSpec.defaultChannelName(idx),
+            iconType = FirmwareSpec.defaultIconType(idx),
+            room = FirmwareSpec.defaultRoom(idx),
+            isOn = false
+        )
+    },
+    val scenes: List<SmartScene> = FirmwareSpec.defaultScenes(),
+    val activeTimers: Map<Int, ChannelTimer> = emptyMap(),
+    val selectedRoomFilter: RelayRoom? = null,
+    val activeOnlyFilter: Boolean = false,
+    val btConnectionState: ConnectionState = ConnectionState.Disconnected,
+    val cloudConnectionState: ConnectionState = ConnectionState.Disconnected,
+    val cloudHardwareOnline: Boolean? = null,
+    val detectedFirmwareVersion: String? = null,
+    val isSequencing: Boolean = false,
+    val activeSceneLabel: String? = null,
+    val isSyncing: Boolean = false,
+    val isSystemActionRunning: Boolean = false,
+    val pairedDevices: List<BluetoothDeviceInfo> = emptyList(),
+    val hasBtPermission: Boolean = false,
+    val isBluetoothSupported: Boolean = true,
+    val isBluetoothEnabled: Boolean = false,
+    val blynkToken: String = "",
+    val blynkHost: String = "sgp1.blynk.cloud",
+    val lastBtAddress: String = "",
+    val lastBtName: String = "",
+    val apState: ApProvisioningState = ApProvisioningState.Idle,
+    val consoleLogs: List<ConsoleLogEntry> = emptyList()
+) {
+    val isAutoSwitchActive: Boolean
+        get() = smartAutoSwitch && !manualModeOverride && lastBtAddress.isNotBlank() && blynkToken.isNotBlank()
+
+    val activeConnectionState: ConnectionState
+        get() = when (controlMode) {
+            ControlMode.BLUETOOTH -> btConnectionState
+            ControlMode.CLOUD -> cloudConnectionState
+        }
+
+    val isActiveTransportConnected: Boolean
+        get() = activeConnectionState is ConnectionState.Connected
+
+    val activeRelayCount: Int
+        get() = channels.count { it.isOn }
+
+    val filteredChannels: List<RelayChannel>
+        get() = channels.filter { ch ->
+            val roomOk = selectedRoomFilter == null || ch.room == selectedRoomFilter
+            val activeOk = !activeOnlyFilter || ch.isOn
+            roomOk && activeOk
+        }
+}
+
+class SmartSwitchViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val settingsRepository = SettingsRepository(application.applicationContext)
+    private val btManager = BluetoothRelayManager(application.applicationContext)
+    private val blynkClient = BlynkCloudClient()
+    private val apClient = ApProvisioningClient()
+
+    private val _uiState = MutableStateFlow(SmartSwitchUiState())
+    val uiState: StateFlow<SmartSwitchUiState> = _uiState.asStateFlow()
+
+    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+
+    private val logIdCounter = AtomicLong(1L)
+    private val timeFormatter = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+    private var cloudPollJob: Job? = null
+    private var sequencingIndicatorJob: Job? = null
+    private var autoConnectJob: Job? = null
+    private var autoFallbackJob: Job? = null
+    private var btReturnProbeJob: Job? = null
+    private val timerJobs = mutableMapOf<Int, Job>()
+    private var userManuallyDisconnectedBt = false
+
+    private val mutationCounter = AtomicLong(0L)
+    private val localOverrideUntilMs = LongArray(FirmwareSpec.RELAY_COUNT)
+    @Volatile
+    private var isAppInForeground = true
+
+    init {
+        refreshBluetoothEnvironment()
+        observePreferences()
+        observeBluetoothAdapterState()
+        observeBluetoothConnection()
+        observeBluetoothEvents()
+        appendLog(
+            LogDirection.SYS,
+            "APP",
+            "Konsol ${FirmwareSpec.PROJECT_NAME} siap (${FirmwareSpec.DEVICE_ID} v${FirmwareSpec.DEFAULT_FW_VERSION})"
+        )
+    }
+
+    private fun observeBluetoothAdapterState() {
+        viewModelScope.launch {
+            btManager.adapterEnabled.collect { enabled ->
+                _uiState.update { it.copy(isBluetoothEnabled = enabled) }
+                if (enabled) {
+                    refreshBluetoothEnvironment()
+                    if (_uiState.value.controlMode == ControlMode.CLOUD && _uiState.value.isAutoSwitchActive) {
+                        startBtReturnProbe(immediateFirstAttempt = true)
+                    }
+                } else {
+                    stopBtReturnProbe()
+                    if (_uiState.value.controlMode == ControlMode.BLUETOOTH) {
+                        scheduleAutoFallbackToCloud(delayMs = 400L)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observePreferences() {
+        viewModelScope.launch {
+            settingsRepository.preferencesFlow.collect { prefs ->
+                applyPreferences(prefs)
+            }
+        }
+    }
+
+    private fun applyPreferences(prefs: AppPreferences) {
+        val previousMode = _uiState.value.controlMode
+        val previousToken = _uiState.value.blynkToken
+        val previousHost = _uiState.value.blynkHost
+
+        val refreshedPaired = if (_uiState.value.hasBtPermission && _uiState.value.isBluetoothEnabled) {
+            btManager.getPairedDevices(prefs.lastBtAddress)
+        } else {
+            _uiState.value.pairedDevices
+        }
+
+        _uiState.update { state ->
+            val updatedChannels = state.channels.mapIndexed { idx, existing ->
+                val cfg = prefs.channelConfigs.getOrNull(idx)
+                if (cfg != null) {
+                    existing.copy(name = cfg.name, iconType = cfg.iconType, room = cfg.room)
+                } else {
+                    existing
+                }
+            }
+            state.copy(
+                controlMode = prefs.controlMode,
+                themeMode = prefs.themeMode,
+                smartAutoSwitch = prefs.smartAutoSwitch,
+                blynkToken = prefs.blynkToken,
+                blynkHost = prefs.blynkHost,
+                lastBtAddress = prefs.lastBtAddress,
+                lastBtName = prefs.lastBtName,
+                pairedDevices = refreshedPaired,
+                channels = updatedChannels,
+                scenes = prefs.scenes
+            )
+        }
+
+        if (prefs.controlMode == ControlMode.CLOUD) {
+            if (previousMode != ControlMode.CLOUD ||
+                previousToken != prefs.blynkToken ||
+                previousHost != prefs.blynkHost
+            ) {
+                restartCloudPolling()
+            }
+            if (_uiState.value.isAutoSwitchActive && isAppInForeground) {
+                startBtReturnProbe(immediateFirstAttempt = false)
+            } else {
+                stopBtReturnProbe()
+            }
+        } else {
+            stopCloudPolling()
+            stopBtReturnProbe()
+            maybeAutoConnectSavedBluetooth()
+        }
+    }
+
+    private fun observeBluetoothConnection() {
+        viewModelScope.launch {
+            btManager.connectionState.collect { connState ->
+                _uiState.update { it.copy(btConnectionState = connState) }
+                when (connState) {
+                    is ConnectionState.Connected -> {
+                        autoFallbackJob?.cancel()
+                        stopBtReturnProbe()
+                        appendLog(LogDirection.SYS, "BT", "Terhubung ke ${connState.detail}")
+                        val st = _uiState.value
+                        if (st.controlMode == ControlMode.CLOUD &&
+                            st.smartAutoSwitch &&
+                            !st.manualModeOverride
+                        ) {
+                            switchModeAutomatically(
+                                target = ControlMode.BLUETOOTH,
+                                reason = "Perangkat dekat • Beralih otomatis ke Bluetooth"
+                            )
+                        }
+                    }
+                    is ConnectionState.Error -> {
+                        appendLog(LogDirection.ERR, "BT", connState.message)
+                        scheduleAutoFallbackToCloud(delayMs = 2_200L)
+                    }
+                    ConnectionState.Disconnected -> {
+                        _uiState.update { it.copy(isSystemActionRunning = false) }
+                        scheduleAutoFallbackToCloud(delayMs = 2_200L)
+                    }
+                    is ConnectionState.Connecting -> {
+                        appendLog(LogDirection.SYS, "BT", "Menghubungkan ke ${connState.detail}…")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeBluetoothEvents() {
+        viewModelScope.launch {
+            btManager.events.collect { event ->
+                when (event) {
+                    is BtProtocolEvent.RawMessage -> {
+                        appendLog(LogDirection.RX, "BT", event.line)
+                    }
+                    is BtProtocolEvent.RelayUpdate -> {
+                        if (event.index in 0 until FirmwareSpec.RELAY_COUNT) {
+                            localOverrideUntilMs[event.index] = 0L
+                        }
+                        updateChannelState(event.index, event.isOn)
+                    }
+                    is BtProtocolEvent.FirmwareVersion -> {
+                        _uiState.update { it.copy(detectedFirmwareVersion = event.version) }
+                    }
+                    BtProtocolEvent.RebootArmed -> {
+                        appendLog(LogDirection.SYS, "BT", "ESP32 siap restart, mengirim konfirmasi…")
+                    }
+                    BtProtocolEvent.WifiSetupArmed -> {
+                        appendLog(LogDirection.SYS, "BT", "ESP32 siap masuk Mode AP, mengirim konfirmasi…")
+                    }
+                }
+            }
+        }
+    }
+
+    fun refreshBluetoothEnvironment() {
+        val supported = btManager.isBluetoothSupported()
+        val enabled = btManager.isBluetoothEnabled()
+        val permitted = btManager.hasRequiredPermissions()
+        val savedAddr = _uiState.value.lastBtAddress
+        val paired = if (permitted && enabled) btManager.getPairedDevices(savedAddr) else emptyList()
+
+        _uiState.update {
+            it.copy(
+                isBluetoothSupported = supported,
+                isBluetoothEnabled = enabled,
+                hasBtPermission = permitted,
+                pairedDevices = paired
+            )
+        }
+
+        if (enabled && permitted) {
+            maybeAutoConnectSavedBluetooth()
+        }
+    }
+
+    fun onAppForegroundChanged(inForeground: Boolean) {
+        isAppInForeground = inForeground
+        if (inForeground) {
+            refreshBluetoothEnvironment()
+            val state = _uiState.value
+            when (state.controlMode) {
+                ControlMode.BLUETOOTH -> {
+                    if (state.btConnectionState is ConnectionState.Connected) {
+                        viewModelScope.launch {
+                            btManager.sendTypedCommand(BtCommand.RefreshStatus)
+                        }
+                    }
+                }
+                ControlMode.CLOUD -> {
+                    if (state.blynkToken.isNotBlank()) {
+                        restartCloudPolling()
+                    }
+                    if (state.isAutoSwitchActive) {
+                        startBtReturnProbe(immediateFirstAttempt = true)
+                    }
+                }
+            }
+        } else {
+            autoFallbackJob?.cancel()
+            stopBtReturnProbe()
+            stopCloudPolling()
+        }
+    }
+
+    private fun maybeAutoConnectSavedBluetooth() {
+        val state = _uiState.value
+        if (userManuallyDisconnectedBt) return
+        if (state.controlMode != ControlMode.BLUETOOTH) return
+        if (state.lastBtAddress.isBlank()) return
+        if (!state.hasBtPermission || !state.isBluetoothEnabled) return
+        if (state.btConnectionState is ConnectionState.Connected ||
+            state.btConnectionState is ConnectionState.Connecting
+        ) return
+        if (autoConnectJob?.isActive == true) return
+
+        val targetAddr = state.lastBtAddress
+        val targetName = state.lastBtName.ifBlank { targetAddr }
+        autoConnectJob = viewModelScope.launch {
+            appendLog(LogDirection.SYS, "BT", "Menghubungkan otomatis ke $targetName…")
+            btManager.connect(
+                address = targetAddr,
+                displayName = targetName,
+                autoSyncOnConnect = true,
+                retryOnFailure = true
+            )
+        }
+    }
+
+    fun setControlMode(mode: ControlMode) {
+        autoFallbackJob?.cancel()
+        stopBtReturnProbe()
+        _uiState.update { it.copy(manualModeOverride = true) }
+        if (mode == ControlMode.BLUETOOTH) {
+            userManuallyDisconnectedBt = false
+        }
+        viewModelScope.launch {
+            settingsRepository.setControlMode(mode)
+            appendLog(LogDirection.SYS, "MODE", "Mode kontrol dipilih manual: ${mode.name}")
+            if (mode == ControlMode.BLUETOOTH) {
+                refreshBluetoothEnvironment()
+                if (_uiState.value.btConnectionState is ConnectionState.Connected) {
+                    btManager.sendTypedCommand(BtCommand.RefreshStatus)
+                }
+            }
+        }
+    }
+
+    fun setSmartAutoSwitch(enabled: Boolean) {
+        autoFallbackJob?.cancel()
+        stopBtReturnProbe()
+        _uiState.update { it.copy(manualModeOverride = false) }
+        viewModelScope.launch {
+            settingsRepository.setSmartAutoSwitch(enabled)
+            if (enabled) {
+                _snackbarMessages.tryEmit("Auto-Switch Pintar aktif")
+                val st = _uiState.value
+                if (st.controlMode == ControlMode.BLUETOOTH &&
+                    st.btConnectionState !is ConnectionState.Connected &&
+                    st.blynkToken.isNotBlank()
+                ) {
+                    scheduleAutoFallbackToCloud(delayMs = 1_500L)
+                } else if (st.controlMode == ControlMode.CLOUD &&
+                    st.lastBtAddress.isNotBlank() &&
+                    st.isBluetoothEnabled &&
+                    st.hasBtPermission
+                ) {
+                    startBtReturnProbe(immediateFirstAttempt = true)
+                }
+            } else {
+                _snackbarMessages.tryEmit("Auto-Switch Pintar nonaktif")
+            }
+        }
+    }
+
+    private fun scheduleAutoFallbackToCloud(delayMs: Long) {
+        val st = _uiState.value
+        if (!st.smartAutoSwitch || st.manualModeOverride || userManuallyDisconnectedBt) return
+        if (st.controlMode != ControlMode.BLUETOOTH) return
+        if (st.blynkToken.isBlank() || !isAppInForeground) return
+
+        autoFallbackJob?.cancel()
+        autoFallbackJob = viewModelScope.launch {
+            delay(delayMs)
+            val current = _uiState.value
+            if (!current.smartAutoSwitch || current.manualModeOverride || userManuallyDisconnectedBt) return@launch
+            if (current.controlMode != ControlMode.BLUETOOTH || current.blynkToken.isBlank()) return@launch
+            if (current.btConnectionState is ConnectionState.Connected) return@launch
+
+            switchModeAutomatically(
+                target = ControlMode.CLOUD,
+                reason = "Bluetooth di luar jangkauan • Beralih otomatis ke Blynk"
+            )
+            startBtReturnProbe(immediateFirstAttempt = false)
+        }
+    }
+
+    private fun startBtReturnProbe(immediateFirstAttempt: Boolean) {
+        if (btReturnProbeJob?.isActive == true) return
+        val st = _uiState.value
+        if (!st.isAutoSwitchActive || !st.isBluetoothEnabled || !st.hasBtPermission) return
+        if (st.lastBtAddress.isBlank() || userManuallyDisconnectedBt || !isAppInForeground) return
+
+        btReturnProbeJob = viewModelScope.launch {
+            if (!immediateFirstAttempt) {
+                delay(15_000L)
+            }
+            while (isActive) {
+                val cur = _uiState.value
+                if (!isAppInForeground ||
+                    !cur.smartAutoSwitch ||
+                    cur.manualModeOverride ||
+                    userManuallyDisconnectedBt ||
+                    cur.controlMode != ControlMode.CLOUD ||
+                    cur.lastBtAddress.isBlank() ||
+                    !cur.isBluetoothEnabled ||
+                    !cur.hasBtPermission
+                ) {
+                    break
+                }
+                if (cur.btConnectionState !is ConnectionState.Connected &&
+                    cur.btConnectionState !is ConnectionState.Connecting
+                ) {
+                    val res = btManager.connect(
+                        address = cur.lastBtAddress,
+                        displayName = cur.lastBtName.ifBlank { cur.lastBtAddress },
+                        autoSyncOnConnect = true,
+                        retryOnFailure = false
+                    )
+                    if (res.isSuccess) break
+                }
+                delay(15_000L)
+            }
+        }
+    }
+
+    private fun stopBtReturnProbe() {
+        btReturnProbeJob?.cancel()
+        btReturnProbeJob = null
+    }
+
+    private fun switchModeAutomatically(target: ControlMode, reason: String) {
+        viewModelScope.launch {
+            settingsRepository.setControlMode(target)
+            appendLog(LogDirection.SYS, "AUTO", reason)
+            _snackbarMessages.tryEmit(reason)
+            if (target == ControlMode.BLUETOOTH &&
+                _uiState.value.btConnectionState is ConnectionState.Connected
+            ) {
+                btManager.sendTypedCommand(BtCommand.RefreshStatus)
+            }
+        }
+    }
+
+    fun setThemeMode(theme: ThemeMode) {
+        viewModelScope.launch {
+            settingsRepository.setThemeMode(theme)
+        }
+    }
+
+    fun setRoomFilter(room: RelayRoom?) {
+        _uiState.update { it.copy(selectedRoomFilter = room, activeOnlyFilter = false) }
+    }
+
+    fun toggleActiveOnlyFilter() {
+        _uiState.update {
+            val next = !it.activeOnlyFilter
+            it.copy(activeOnlyFilter = next, selectedRoomFilter = if (next) null else it.selectedRoomFilter)
+        }
+    }
+
+    fun updateChannelCustomization(
+        index: Int,
+        name: String,
+        iconType: RelayIconType,
+        room: RelayRoom
+    ) {
+        viewModelScope.launch {
+            settingsRepository.updateChannelConfig(index, name, iconType, room)
+            _snackbarMessages.tryEmit("Pengaturan Channel ${index + 1} disimpan")
+        }
+    }
+
+    // ==================== SMART SCENES (FIRMWARE-SYNCED SEQUENTIAL) ====================
+
+    fun executeScene(scene: SmartScene) {
+        val state = _uiState.value
+        if (state.isSequencing) {
+            _snackbarMessages.tryEmit("Sedang memproses saklar secara bertahap…")
+            return
+        }
+
+        if (state.controlMode == ControlMode.BLUETOOTH && state.btConnectionState !is ConnectionState.Connected) {
+            _snackbarMessages.tryEmit("Hubungkan perangkat Bluetooth di tab Koneksi terlebih dahulu")
+            return
+        }
+        if (state.controlMode == ControlMode.CLOUD && state.blynkToken.isBlank()) {
+            _snackbarMessages.tryEmit("Masukkan Blynk Auth Token di tab Koneksi terlebih dahulu")
+            return
+        }
+
+        // If scene targets all 8 ON or all 8 OFF, leverage native firmware Z / z / V9 / V10
+        if (scene.channelStates.size == FirmwareSpec.RELAY_COUNT) {
+            if (scene.channelStates.values.all { it }) {
+                setAllRelays(true)
+                return
+            }
+            if (scene.channelStates.values.all { !it }) {
+                setAllRelays(false)
+                return
+            }
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSequencing = true, activeSceneLabel = scene.name) }
+            appendLog(LogDirection.SYS, "SCENE", "Menjalankan skenario \"${scene.name}\" (anti-inrush 220ms)")
+
+            var failures = 0
+            val orderedTargets = scene.channelStates.entries.sortedBy { it.key }
+
+            for ((idx, targetOn) in orderedTargets) {
+                if (idx !in 0 until FirmwareSpec.RELAY_COUNT) continue
+                val current = _uiState.value.channels.getOrNull(idx) ?: continue
+                if (current.isOn == targetOn) continue
+
+                val ok = sendSingleRelayCommand(idx, targetOn)
+                if (!ok) failures++
+                // 220ms anti-inrush pacing aligned with firmware SEQ_DELAY = 200ms
+                delay(FirmwareSpec.SEQ_DELAY_MS + 20L)
+            }
+
+            _uiState.update { it.copy(isSequencing = false, activeSceneLabel = null) }
+            if (failures == 0) {
+                _snackbarMessages.tryEmit("Skenario \"${scene.name}\" aktif")
+            } else {
+                _snackbarMessages.tryEmit("Skenario \"${scene.name}\" selesai dengan $failures gagal")
+            }
+        }
+    }
+
+    fun saveScene(scene: SmartScene) {
+        viewModelScope.launch {
+            val current = _uiState.value.scenes.toMutableList()
+            val existingIdx = current.indexOfFirst { it.id == scene.id }
+            if (existingIdx >= 0) {
+                current[existingIdx] = scene
+            } else {
+                current.add(scene)
+            }
+            settingsRepository.saveScenes(current)
+            _snackbarMessages.tryEmit("Skenario \"${scene.name}\" disimpan")
+        }
+    }
+
+    fun deleteScene(sceneId: String) {
+        viewModelScope.launch {
+            val updated = _uiState.value.scenes.filterNot { it.id == sceneId }
+            settingsRepository.saveScenes(updated)
+            _snackbarMessages.tryEmit("Skenario dihapus")
+        }
+    }
+
+    // ==================== PER-CHANNEL COUNTDOWN AUTO-TIMERS ====================
+
+    fun setChannelTimer(channelIndex: Int, durationMinutes: Int, targetOn: Boolean) {
+        if (channelIndex !in 0 until FirmwareSpec.RELAY_COUNT || durationMinutes <= 0) return
+        val totalSeconds = durationMinutes * 60
+        cancelChannelTimer(channelIndex, silent = true)
+
+        val channelName = _uiState.value.channels.getOrNull(channelIndex)?.name ?: "Channel ${channelIndex + 1}"
+        val actionWord = if (targetOn) "ON" else "OFF"
+        appendLog(LogDirection.SYS, "TIMER", "$channelName -> Auto-$actionWord dalam ${durationMinutes}m")
+        _snackbarMessages.tryEmit("Timer $channelName: Auto-$actionWord dalam $durationMinutes menit")
+
+        timerJobs[channelIndex] = viewModelScope.launch {
+            for (secLeft in totalSeconds downTo 1) {
+                _uiState.update { state ->
+                    state.copy(
+                        activeTimers = state.activeTimers + (
+                            channelIndex to ChannelTimer(
+                                channelIndex = channelIndex,
+                                targetOn = targetOn,
+                                remainingSeconds = secLeft
+                            )
+                            )
+                    )
+                }
+                delay(1000L)
+            }
+
+            _uiState.update { state ->
+                state.copy(activeTimers = state.activeTimers - channelIndex)
+            }
+            timerJobs.remove(channelIndex)
+
+            val ok = sendSingleRelayCommand(channelIndex, targetOn)
+            if (ok) {
+                appendLog(LogDirection.SYS, "TIMER", "Timer selesai: $channelName -> $actionWord")
+                _snackbarMessages.tryEmit("Timer selesai: $channelName diatur $actionWord")
+            } else {
+                appendLog(LogDirection.ERR, "TIMER", "Timer $channelName gagal kirim (tidak terhubung)")
+                _snackbarMessages.tryEmit("Timer $channelName berakhir, tetapi perangkat tidak terhubung")
+            }
+        }
+    }
+
+    fun cancelChannelTimer(channelIndex: Int, silent: Boolean = false) {
+        timerJobs.remove(channelIndex)?.cancel()
+        _uiState.update { state ->
+            state.copy(activeTimers = state.activeTimers - channelIndex)
+        }
+        if (!silent) {
+            _snackbarMessages.tryEmit("Timer Channel ${channelIndex + 1} dibatalkan")
+        }
+    }
+
+    // ==================== BLUETOOTH ACTIONS ====================
+
+    fun connectBluetoothDevice(device: BluetoothDeviceInfo) {
+        userManuallyDisconnectedBt = false
+        autoConnectJob?.cancel()
+        viewModelScope.launch {
+            settingsRepository.saveLastBtDevice(device.address, device.name)
+            val result = btManager.connect(device.address, device.name)
+            result.onSuccess {
+                _snackbarMessages.tryEmit("Terhubung & disimpan: ${device.name}")
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(err.message ?: "Koneksi Bluetooth gagal")
+            }
+        }
+    }
+
+    fun reconnectLastBluetooth() {
+        val state = _uiState.value
+        if (state.lastBtAddress.isBlank()) {
+            _snackbarMessages.tryEmit("Pilih perangkat Bluetooth terlebih dahulu di tab Koneksi.")
+            return
+        }
+        connectBluetoothDevice(
+            BluetoothDeviceInfo(
+                name = state.lastBtName.ifBlank { state.lastBtAddress },
+                address = state.lastBtAddress,
+                isSavedDevice = true
+            )
+        )
+    }
+
+    fun disconnectBluetooth() {
+        userManuallyDisconnectedBt = true
+        autoConnectJob?.cancel()
+        viewModelScope.launch {
+            btManager.disconnect()
+            appendLog(LogDirection.SYS, "BT", "Koneksi Bluetooth diputus")
+            _snackbarMessages.tryEmit("Bluetooth terputus")
+        }
+    }
+
+    fun forgetSavedBluetoothDevice() {
+        userManuallyDisconnectedBt = true
+        autoConnectJob?.cancel()
+        viewModelScope.launch {
+            btManager.disconnect()
+            settingsRepository.clearLastBtDevice()
+            appendLog(LogDirection.SYS, "BT", "Perangkat Bluetooth tersimpan dihapus")
+            _snackbarMessages.tryEmit("Perangkat Bluetooth tersimpan dihapus")
+        }
+    }
+
+    fun queryFirmwareVersion() {
+        if (_uiState.value.btConnectionState !is ConnectionState.Connected) {
+            _snackbarMessages.tryEmit("Hubungkan Bluetooth untuk memeriksa versi firmware")
+            return
+        }
+        viewModelScope.launch {
+            sendBtCommand(BtCommand.QueryFirmware)
+        }
+    }
+
+    // ==================== BLYNK CLOUD ACTIONS ====================
+
+    fun saveBlynkConfiguration(host: String, token: String) {
+        val cleanToken = token.trim()
+        val cleanHost = host.trim().ifBlank { "sgp1.blynk.cloud" }
+        viewModelScope.launch {
+            settingsRepository.saveBlynkConfig(cleanHost, cleanToken)
+            appendLog(LogDirection.SYS, "CLOUD", "Server Blynk disimpan ($cleanHost)")
+            if (cleanToken.isNotEmpty()) {
+                testAndSyncBlynkCloud(cleanHost, cleanToken, showFeedback = true)
+            } else {
+                _uiState.update {
+                    it.copy(
+                        cloudConnectionState = ConnectionState.Disconnected,
+                        cloudHardwareOnline = null
+                    )
+                }
+                _snackbarMessages.tryEmit("Token Blynk dihapus")
+            }
+        }
+    }
+
+    fun testAndSyncBlynkCloud(
+        hostOverride: String? = null,
+        tokenOverride: String? = null,
+        showFeedback: Boolean = false
+    ) {
+        viewModelScope.launch {
+            syncBlynkCloudSuspend(
+                hostOverride = hostOverride,
+                tokenOverride = tokenOverride,
+                showFeedback = showFeedback,
+                checkHardwareOnline = true
+            )
+        }
+    }
+
+    private suspend fun syncBlynkCloudSuspend(
+        hostOverride: String? = null,
+        tokenOverride: String? = null,
+        showFeedback: Boolean = false,
+        checkHardwareOnline: Boolean = true
+    ) {
+        val host = hostOverride ?: _uiState.value.blynkHost
+        val token = tokenOverride ?: _uiState.value.blynkToken
+        if (token.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    cloudConnectionState = ConnectionState.Disconnected,
+                    cloudHardwareOnline = null
+                )
+            }
+            if (showFeedback) {
+                _snackbarMessages.tryEmit("Masukkan 32 karakter Blynk Auth Token terlebih dahulu")
+            }
+            return
+        }
+
+        val pollEpoch = mutationCounter.get()
+        if (showFeedback) {
+            _uiState.update { it.copy(isSyncing = true) }
+        }
+        if (_uiState.value.cloudConnectionState !is ConnectionState.Connected) {
+            _uiState.update { it.copy(cloudConnectionState = ConnectionState.Connecting(host)) }
+        }
+
+        val (onlineRes, statesRes) = coroutineScope {
+            val statesDeferred = async { blynkClient.getAllRelayStates(host, token) }
+            val onlineDeferred = if (checkHardwareOnline || _uiState.value.cloudHardwareOnline == null) {
+                async { blynkClient.isHardwareConnected(host, token) }
+            } else {
+                null
+            }
+            val states = statesDeferred.await()
+            val online = onlineDeferred?.await()
+            online to states
+        }
+
+        val onlineOk = onlineRes == null || onlineRes.isSuccess
+        if (onlineOk && statesRes.isSuccess) {
+            val hwOnline = onlineRes?.getOrDefault(false) ?: _uiState.value.cloudHardwareOnline ?: true
+            val map = statesRes.getOrDefault(emptyMap())
+            val nowMs = System.currentTimeMillis()
+            val latestEpoch = mutationCounter.get()
+
+            var anyChannelChanged = false
+            val previousConnection = _uiState.value.cloudConnectionState
+            val previousHwOnline = _uiState.value.cloudHardwareOnline
+
+            _uiState.update { state ->
+                val updated = state.channels.map { ch ->
+                    val synced = map[ch.index]
+                    val protectLocal = pollEpoch < latestEpoch && nowMs < localOverrideUntilMs[ch.index]
+                    if (synced != null && !protectLocal && synced != ch.isOn) {
+                        anyChannelChanged = true
+                        ch.copy(isOn = synced)
+                    } else {
+                        ch
+                    }
+                }
+                val statusLabel = if (hwOnline) "ESP32 Online ($host)" else "Cloud OK • ESP32 Offline"
+                val nextConn = ConnectionState.Connected(statusLabel)
+                if (!anyChannelChanged &&
+                    previousHwOnline == hwOnline &&
+                    previousConnection == nextConn &&
+                    !state.isSyncing
+                ) {
+                    state
+                } else {
+                    state.copy(
+                        channels = updated,
+                        cloudHardwareOnline = hwOnline,
+                        cloudConnectionState = nextConn,
+                        isSyncing = false
+                    )
+                }
+            }
+
+            if (showFeedback || anyChannelChanged || previousConnection !is ConnectionState.Connected) {
+                appendLog(
+                    LogDirection.RX,
+                    "CLOUD",
+                    "Sinkron V1-V8 (${map.count { it.value }} ON, hwOnline=$hwOnline)"
+                )
+            }
+            if (showFeedback) {
+                val msg = if (hwOnline) "Terhubung ke Blynk Cloud (ESP32 Online)"
+                else "Blynk Cloud aktif, tetapi ESP32 sedang offline"
+                _snackbarMessages.tryEmit(msg)
+            }
+        } else {
+            val errMsg = onlineRes?.exceptionOrNull()?.message
+                ?: statesRes.exceptionOrNull()?.message
+                ?: "Gagal terhubung ke Blynk Cloud"
+            _uiState.update {
+                it.copy(
+                    cloudConnectionState = ConnectionState.Error(errMsg),
+                    cloudHardwareOnline = null,
+                    isSyncing = false
+                )
+            }
+            appendLog(LogDirection.ERR, "CLOUD", errMsg)
+            if (showFeedback) {
+                _snackbarMessages.tryEmit(errMsg)
+            }
+        }
+    }
+
+    private fun restartCloudPolling() {
+        stopCloudPolling()
+        val token = _uiState.value.blynkToken
+        if (token.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    cloudConnectionState = ConnectionState.Disconnected,
+                    cloudHardwareOnline = null
+                )
+            }
+            return
+        }
+        if (!isAppInForeground) return
+
+        cloudPollJob = viewModelScope.launch {
+            var tick = 0
+            while (isActive) {
+                if (!_uiState.value.isSequencing) {
+                    syncBlynkCloudSuspend(
+                        showFeedback = false,
+                        checkHardwareOnline = (tick % 4 == 0)
+                    )
+                    tick++
+                }
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun stopCloudPolling() {
+        cloudPollJob?.cancel()
+        cloudPollJob = null
+    }
+
+    // ==================== RELAY COMMANDS (HYBRID) ====================
+
+    fun toggleRelay(index: Int) {
+        val state = _uiState.value
+        val channel = state.channels.getOrNull(index) ?: return
+        if (state.isSequencing) {
+            _snackbarMessages.tryEmit("Sedang memproses saklar secara bertahap…")
+            return
+        }
+        val targetOn = !channel.isOn
+
+        if (state.controlMode == ControlMode.BLUETOOTH && state.btConnectionState !is ConnectionState.Connected) {
+            _snackbarMessages.tryEmit("Hubungkan perangkat Bluetooth terlebih dahulu di tab Koneksi")
+            return
+        }
+        if (state.controlMode == ControlMode.CLOUD && state.blynkToken.isBlank()) {
+            _snackbarMessages.tryEmit("Masukkan Token Blynk terlebih dahulu di tab Koneksi")
+            return
+        }
+
+        viewModelScope.launch {
+            sendSingleRelayCommand(index, targetOn)
+        }
+    }
+
+    private suspend fun sendSingleRelayCommand(index: Int, targetOn: Boolean): Boolean {
+        val state = _uiState.value
+        val channel = state.channels.getOrNull(index) ?: return false
+        val previousOn = channel.isOn
+
+        return when (state.controlMode) {
+            ControlMode.BLUETOOTH -> {
+                if (state.btConnectionState !is ConnectionState.Connected) return false
+                // Optimistic instant UI feedback; ESP32 S,<idx>,<0|1> confirms authoritatively
+                mutationCounter.incrementAndGet()
+                localOverrideUntilMs[index] = System.currentTimeMillis() + 1800L
+                updateChannelState(index, targetOn)
+
+                val sent = sendBtCommand(BtCommand.SetRelay(index, targetOn))
+                if (!sent) {
+                    localOverrideUntilMs[index] = 0L
+                    updateChannelState(index, previousOn)
+                }
+                sent
+            }
+            ControlMode.CLOUD -> {
+                if (state.blynkToken.isBlank()) return false
+                // Optimistic instant UI feedback + guard against stale in-flight poll overwrite
+                mutationCounter.incrementAndGet()
+                localOverrideUntilMs[index] = System.currentTimeMillis() + 2500L
+                updateChannelState(index, targetOn)
+
+                appendLog(
+                    LogDirection.TX,
+                    "CLOUD",
+                    "GET /update?${channel.virtualPinLabel.lowercase()}=${if (targetOn) 1 else 0}"
+                )
+                val res = blynkClient.setRelay(state.blynkHost, state.blynkToken, index, targetOn)
+                if (res.isSuccess) {
+                    mutationCounter.incrementAndGet()
+                    localOverrideUntilMs[index] = System.currentTimeMillis() + 1400L
+                    true
+                } else {
+                    localOverrideUntilMs[index] = 0L
+                    updateChannelState(index, previousOn)
+                    val err = res.exceptionOrNull()?.message ?: "Gagal update relay via Cloud"
+                    appendLog(LogDirection.ERR, "CLOUD", err)
+                    _snackbarMessages.tryEmit(err)
+                    false
+                }
+            }
+        }
+    }
+
+    fun setAllRelays(turnOn: Boolean) {
+        val state = _uiState.value
+        if (state.isSequencing) return
+
+        when (state.controlMode) {
+            ControlMode.BLUETOOTH -> {
+                if (state.btConnectionState !is ConnectionState.Connected) {
+                    _snackbarMessages.tryEmit("Hubungkan perangkat Bluetooth di tab Koneksi dulu")
+                    return
+                }
+                val cmd = if (turnOn) BtCommand.AllOn else BtCommand.AllOff
+                viewModelScope.launch {
+                    val sent = sendBtCommand(cmd)
+                    if (sent) {
+                        triggerSequencingIndicator(followUpBtSync = true)
+                    }
+                }
+            }
+            ControlMode.CLOUD -> {
+                if (state.blynkToken.isBlank()) {
+                    _snackbarMessages.tryEmit("Atur Blynk Auth Token di tab Koneksi terlebih dahulu")
+                    return
+                }
+                val vPin = if (turnOn) FirmwareSpec.VPIN_ALL_ON else FirmwareSpec.VPIN_ALL_OFF
+                val actionLabel = if (turnOn) "ALL ON" else "ALL OFF"
+                viewModelScope.launch {
+                    _uiState.update { it.copy(isSequencing = true) }
+                    mutationCounter.incrementAndGet()
+                    appendLog(LogDirection.TX, "CLOUD", "PULSE V$vPin ($actionLabel)")
+
+                    val pulseRes = blynkClient.pulseVirtualPin(state.blynkHost, state.blynkToken, vPin)
+                    var needFallback = pulseRes.isFailure
+
+                    if (pulseRes.isSuccess) {
+                        // Stream live status updates while ESP32 executes 8 x 200ms sequence
+                        var lastMap: Map<Int, Boolean> = emptyMap()
+                        for (step in 0 until 4) {
+                            delay(if (step == 0) 350L else 480L)
+                            val verifyRes = blynkClient.getAllRelayStates(state.blynkHost, state.blynkToken)
+                            if (verifyRes.isSuccess) {
+                                lastMap = verifyRes.getOrDefault(emptyMap())
+                                _uiState.update { current ->
+                                    current.copy(
+                                        channels = current.channels.map { ch ->
+                                            val synced = lastMap[ch.index]
+                                            if (synced != null) ch.copy(isOn = synced) else ch
+                                        }
+                                    )
+                                }
+                                if (lastMap.size == FirmwareSpec.RELAY_COUNT &&
+                                    lastMap.values.all { it == turnOn }
+                                ) {
+                                    break
+                                }
+                            }
+                        }
+                        val allMatched = lastMap.size == FirmwareSpec.RELAY_COUNT &&
+                            lastMap.values.all { it == turnOn }
+                        if (!allMatched) {
+                            needFallback = true
+                        }
+                    } else {
+                        appendLog(
+                            LogDirection.ERR,
+                            "CLOUD",
+                            "V$vPin belum merespons (${pulseRes.exceptionOrNull()?.message ?: "error"}), jalankan fallback V1–V8"
+                        )
+                    }
+
+                    if (needFallback) {
+                        appendLog(LogDirection.SYS, "CLOUD", "Sinkron bertahap V1–V8 ($actionLabel)")
+                        var failures = 0
+                        for (idx in 0 until FirmwareSpec.RELAY_COUNT) {
+                            val current = _uiState.value.channels.getOrNull(idx) ?: continue
+                            if (current.isOn == turnOn) continue
+                            val ok = sendSingleRelayCommand(idx, turnOn)
+                            if (!ok) failures++
+                            delay(FirmwareSpec.SEQ_DELAY_MS + 20L)
+                        }
+                        if (failures > 0) {
+                            _snackbarMessages.tryEmit("$actionLabel selesai dengan $failures saklar gagal")
+                        }
+                    }
+
+                    _uiState.update { it.copy(isSequencing = false) }
+                }
+            }
+        }
+    }
+
+    fun syncRelaysNow() {
+        val state = _uiState.value
+        when (state.controlMode) {
+            ControlMode.BLUETOOTH -> {
+                if (state.btConnectionState !is ConnectionState.Connected) {
+                    _snackbarMessages.tryEmit("Bluetooth belum terhubung")
+                    return
+                }
+                viewModelScope.launch {
+                    sendBtCommand(BtCommand.RefreshStatus)
+                }
+            }
+            ControlMode.CLOUD -> {
+                testAndSyncBlynkCloud(showFeedback = true)
+            }
+        }
+    }
+
+    fun requestEsp32Reboot() {
+        val state = _uiState.value
+        if (state.isSystemActionRunning || state.isSequencing) return
+
+        when (state.controlMode) {
+            ControlMode.BLUETOOTH -> {
+                if (state.btConnectionState !is ConnectionState.Connected) {
+                    _snackbarMessages.tryEmit("Hubungkan Bluetooth terlebih dahulu untuk restart ESP32")
+                    return
+                }
+                viewModelScope.launch {
+                    _uiState.update { it.copy(isSystemActionRunning = true) }
+                    val firstOk = sendBtCommand(BtCommand.Reboot)
+                    if (firstOk) {
+                        // Automatically send 2nd confirmation byte within ESP32's 5s safety window
+                        delay(450L)
+                        if (_uiState.value.btConnectionState is ConnectionState.Connected) {
+                            btManager.sendTypedCommand(BtCommand.Reboot)
+                        }
+                        appendLog(LogDirection.SYS, "BT", "Perintah restart ESP32 dikirim")
+                        _snackbarMessages.tryEmit("ESP32 sedang restart…")
+                    }
+                    _uiState.update { it.copy(isSystemActionRunning = false) }
+                }
+            }
+            ControlMode.CLOUD -> {
+                if (state.blynkToken.isBlank()) {
+                    _snackbarMessages.tryEmit("Atur Blynk Auth Token terlebih dahulu")
+                    return
+                }
+                viewModelScope.launch {
+                    _uiState.update { it.copy(isSystemActionRunning = true) }
+                    appendLog(LogDirection.TX, "CLOUD", "PULSE 2× V${FirmwareSpec.VPIN_REBOOT} (REBOOT)")
+                    val firstRes = blynkClient.pulseVirtualPin(
+                        state.blynkHost,
+                        state.blynkToken,
+                        FirmwareSpec.VPIN_REBOOT
+                    )
+                    if (firstRes.isSuccess) {
+                        delay(350L)
+                        val secondRes = blynkClient.pulseVirtualPin(
+                            state.blynkHost,
+                            state.blynkToken,
+                            FirmwareSpec.VPIN_REBOOT,
+                            skipPreLow = true
+                        )
+                        secondRes.onSuccess {
+                            appendLog(LogDirection.SYS, "CLOUD", "Perintah restart ESP32 dikonfirmasi via Blynk")
+                            _snackbarMessages.tryEmit("ESP32 sedang restart via Blynk Cloud…")
+                        }.onFailure { err ->
+                            appendLog(LogDirection.ERR, "CLOUD", err.message ?: "Restart Cloud gagal")
+                            _snackbarMessages.tryEmit(err.message ?: "Restart Cloud gagal")
+                        }
+                    } else {
+                        val errMsg = firstRes.exceptionOrNull()?.message ?: "Restart Cloud gagal"
+                        appendLog(LogDirection.ERR, "CLOUD", errMsg)
+                        _snackbarMessages.tryEmit(errMsg)
+                    }
+                    _uiState.update { it.copy(isSystemActionRunning = false) }
+                }
+            }
+        }
+    }
+
+    fun requestEsp32WifiSetup() {
+        val state = _uiState.value
+        if (state.isSystemActionRunning || state.isSequencing) return
+
+        when (state.controlMode) {
+            ControlMode.BLUETOOTH -> {
+                if (state.btConnectionState !is ConnectionState.Connected) {
+                    _snackbarMessages.tryEmit("Hubungkan Bluetooth terlebih dahulu untuk masuk mode ${FirmwareSpec.AP_SSID}")
+                    return
+                }
+                viewModelScope.launch {
+                    _uiState.update { it.copy(isSystemActionRunning = true) }
+                    val firstOk = sendBtCommand(BtCommand.WifiSetup)
+                    if (firstOk) {
+                        // Automatically send 2nd confirmation byte within ESP32's 5s safety window
+                        delay(450L)
+                        if (_uiState.value.btConnectionState is ConnectionState.Connected) {
+                            btManager.sendTypedCommand(BtCommand.WifiSetup)
+                        }
+                        appendLog(LogDirection.SYS, "BT", "ESP32 restart ke mode ${FirmwareSpec.AP_SSID}")
+                        _snackbarMessages.tryEmit("ESP32 masuk mode ${FirmwareSpec.AP_SSID}. Hubungkan HP ke WiFi ${FirmwareSpec.AP_SSID}.")
+                    }
+                    _uiState.update { it.copy(isSystemActionRunning = false) }
+                }
+            }
+            ControlMode.CLOUD -> {
+                if (state.blynkToken.isBlank()) {
+                    _snackbarMessages.tryEmit("Atur Blynk Auth Token terlebih dahulu untuk masuk mode ${FirmwareSpec.AP_SSID}")
+                    return
+                }
+                viewModelScope.launch {
+                    _uiState.update { it.copy(isSystemActionRunning = true) }
+                    appendLog(LogDirection.TX, "CLOUD", "PULSE 2× V${FirmwareSpec.VPIN_WIFI_SETUP} (WIFI_SETUP)")
+                    val firstRes = blynkClient.pulseVirtualPin(
+                        state.blynkHost,
+                        state.blynkToken,
+                        FirmwareSpec.VPIN_WIFI_SETUP
+                    )
+                    if (firstRes.isSuccess) {
+                        delay(350L)
+                        val secondRes = blynkClient.pulseVirtualPin(
+                            state.blynkHost,
+                            state.blynkToken,
+                            FirmwareSpec.VPIN_WIFI_SETUP,
+                            skipPreLow = true
+                        )
+                        secondRes.onSuccess {
+                            appendLog(LogDirection.SYS, "CLOUD", "ESP32 restart ke mode ${FirmwareSpec.AP_SSID}")
+                            _snackbarMessages.tryEmit("ESP32 masuk mode ${FirmwareSpec.AP_SSID}. Hubungkan HP ke WiFi ${FirmwareSpec.AP_SSID}.")
+                        }.onFailure { err ->
+                            appendLog(LogDirection.ERR, "CLOUD", err.message ?: "Perintah Mode AP Cloud gagal")
+                            _snackbarMessages.tryEmit(err.message ?: "Perintah Mode AP Cloud gagal")
+                        }
+                    } else {
+                        val errMsg = firstRes.exceptionOrNull()?.message ?: "Perintah Mode AP Cloud gagal"
+                        appendLog(LogDirection.ERR, "CLOUD", errMsg)
+                        _snackbarMessages.tryEmit(errMsg)
+                    }
+                    _uiState.update { it.copy(isSystemActionRunning = false) }
+                }
+            }
+        }
+    }
+
+    // ==================== AP PROVISIONING (192.168.4.1) ====================
+
+    fun scanApWifiNetworks() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(apState = ApProvisioningState.Scanning) }
+            appendLog(LogDirection.TX, "AP", "GET ${FirmwareSpec.AP_BASE_URL}/scan")
+            val res = apClient.scanWifiNetworks()
+            res.onSuccess { list ->
+                _uiState.update { it.copy(apState = ApProvisioningState.Scanned(list)) }
+                appendLog(LogDirection.RX, "AP", "Ditemukan ${list.size} jaringan WiFi")
+            }.onFailure { err ->
+                val msg = err.message ?: "Gagal scan WiFi pada AP"
+                _uiState.update { it.copy(apState = ApProvisioningState.Error(msg)) }
+                appendLog(LogDirection.ERR, "AP", msg)
+            }
+        }
+    }
+
+    fun submitApProvisioning(ssid: String, password: String, blynkToken: String) {
+        val cleanSsid = ssid.trim()
+        val cleanToken = blynkToken.trim()
+        if (cleanSsid.isEmpty()) {
+            _uiState.update { it.copy(apState = ApProvisioningState.Error("Pilih atau ketik SSID WiFi")) }
+            return
+        }
+        if (cleanToken.length != 32) {
+            _uiState.update {
+                it.copy(apState = ApProvisioningState.Error("Blynk Auth Token harus tepat 32 karakter"))
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(apState = ApProvisioningState.Saving) }
+            appendLog(LogDirection.TX, "AP", "POST ${FirmwareSpec.AP_BASE_URL}/save (ssid=$cleanSsid)")
+            val res = apClient.saveConfiguration(cleanSsid, password, cleanToken)
+            res.onSuccess {
+                settingsRepository.saveBlynkConfig(_uiState.value.blynkHost, cleanToken)
+                _uiState.update { it.copy(apState = ApProvisioningState.Saved) }
+                appendLog(LogDirection.SYS, "AP", "Konfigurasi tersimpan! ESP32 restart ke mode normal.")
+                _snackbarMessages.tryEmit("Konfigurasi tersimpan! Hubungkan kembali HP ke WiFi utama.")
+            }.onFailure { err ->
+                val msg = err.message ?: "Gagal mengirim konfigurasi AP"
+                _uiState.update { it.copy(apState = ApProvisioningState.Error(msg)) }
+                appendLog(LogDirection.ERR, "AP", msg)
+            }
+        }
+    }
+
+    fun resetApProvisioningState() {
+        _uiState.update { it.copy(apState = ApProvisioningState.Idle) }
+    }
+
+    // ==================== HELPERS ====================
+
+    private suspend fun sendBtCommand(command: BtCommand): Boolean {
+        val wireChar = BtProtocolCodec.encode(command)
+        appendLog(LogDirection.TX, "BT", wireChar.toString())
+        val result = btManager.sendTypedCommand(command)
+        if (result.isFailure) {
+            val msg = result.exceptionOrNull()?.message ?: "Gagal mengirim perintah Bluetooth"
+            appendLog(LogDirection.ERR, "BT", msg)
+            _snackbarMessages.tryEmit(msg)
+            return false
+        }
+        return true
+    }
+
+    private fun updateChannelState(index: Int, isOn: Boolean) {
+        if (index !in 0 until FirmwareSpec.RELAY_COUNT) return
+        _uiState.update { state ->
+            val updated = state.channels.map { ch ->
+                if (ch.index == index) ch.copy(isOn = isOn) else ch
+            }
+            state.copy(channels = updated)
+        }
+    }
+
+    private fun triggerSequencingIndicator(followUpBtSync: Boolean) {
+        sequencingIndicatorJob?.cancel()
+        sequencingIndicatorJob = viewModelScope.launch {
+            _uiState.update { it.copy(isSequencing = true) }
+            delay(FirmwareSpec.RELAY_COUNT * FirmwareSpec.SEQ_DELAY_MS + 350L)
+            _uiState.update { it.copy(isSequencing = false) }
+            if (followUpBtSync &&
+                _uiState.value.controlMode == ControlMode.BLUETOOTH &&
+                _uiState.value.btConnectionState is ConnectionState.Connected
+            ) {
+                btManager.sendTypedCommand(BtCommand.RefreshStatus)
+            }
+        }
+    }
+
+    fun clearConsoleLogs() {
+        _uiState.update { it.copy(consoleLogs = emptyList()) }
+    }
+
+    private fun appendLog(direction: LogDirection, transport: String, message: String) {
+        val entry = ConsoleLogEntry(
+            id = logIdCounter.getAndIncrement(),
+            timestamp = timeFormatter.format(Date()),
+            direction = direction,
+            transport = transport,
+            message = message
+        )
+        _uiState.update { state ->
+            val next = (state.consoleLogs + entry).takeLast(60)
+            state.copy(consoleLogs = next)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        autoConnectJob?.cancel()
+        autoFallbackJob?.cancel()
+        stopBtReturnProbe()
+        stopCloudPolling()
+        timerJobs.values.forEach { it.cancel() }
+        timerJobs.clear()
+        btManager.release()
+    }
+}

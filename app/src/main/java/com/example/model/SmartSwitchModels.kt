@@ -1,0 +1,235 @@
+package com.example.model
+
+/**
+ * Hardware and protocol specification constants matching
+ * SMART SWITCH - ESP32 8-CHANNEL RELAY CONTROLLER (Firmware v2.1.0, SARAMA TECHNO).
+ */
+object FirmwareSpec {
+    const val PROJECT_NAME = "SAKLAR PINTAR"
+    const val COMPANY = "SARAMA TECHNO"
+    const val AUTHOR = "Ahmad Nurdin"
+    const val YEAR = "2026"
+    const val DEFAULT_FW_VERSION = "2.1.0"
+    const val DEVICE_ID = "SMART_SWITCH_V1"
+    const val DEVICE_HOSTNAME = "Sarama_IoT"
+    const val BT_DEFAULT_PIN = "1234"
+    const val BLYNK_TEMPLATE_ID = "TMPL6eTWNwgx6"
+    const val BLYNK_TEMPLATE_NAME = "SMARTSWITCH_IoT"
+    const val AP_SSID = "SWITCH_SETUP"
+    const val AP_BASE_URL = "http://192.168.4.1"
+
+    const val RELAY_COUNT = 8
+    const val LED_STATUS_GPIO = 2
+    const val BOOT_BUTTON_GPIO = 0
+
+    const val SEQ_DELAY_MS = 200L
+    const val REBOOT_ARM_WINDOW_MS = 5000L
+    const val WIFI_RESET_HOLD_MS = 3000L
+    const val FACTORY_RESET_HOLD_MS = 8000L
+
+    // Virtual pins in firmware
+    const val VPIN_ALL_ON = 9
+    const val VPIN_ALL_OFF = 10
+    const val VPIN_REBOOT = 11
+    const val VPIN_WIFI_SETUP = 12
+
+    // Bluetooth single-char commands
+    const val BT_CMD_REFRESH = 'R'
+    const val BT_CMD_MENU_FW = 'M'
+    const val BT_CMD_ALL_ON = 'Z'
+    const val BT_CMD_ALL_OFF = 'z'
+    const val BT_CMD_REBOOT = 'X'
+    const val BT_CMD_WIFI_SETUP = 'W'
+
+    // Active-LOW relay GPIOs and INPUT_PULLUP wall switch GPIOs
+    val RELAY_GPIOS = listOf(23, 22, 21, 19, 18, 5, 25, 26)
+    val SWITCH_GPIOS = listOf(13, 12, 14, 27, 33, 32, 15, 4)
+
+    val BLYNK_SERVERS = listOf(
+        BlynkServerOption("Singapura (ID / SEA)", "sgp1.blynk.cloud"),
+        BlynkServerOption("Auto (Global)", "blynk.cloud"),
+        BlynkServerOption("New York (US)", "ny3.blynk.cloud"),
+        BlynkServerOption("Frankfurt (EU)", "fra1.blynk.cloud"),
+        BlynkServerOption("London (UK)", "lon1.blynk.cloud"),
+        BlynkServerOption("Bangalore (IN)", "blr1.blynk.cloud")
+    )
+
+    fun defaultChannelName(index: Int): String = "Saklar ${index + 1}"
+
+    fun defaultRoom(index: Int): RelayRoom = when (index) {
+        0, 1 -> RelayRoom.GROUP_A
+        2, 3 -> RelayRoom.GROUP_B
+        4, 5 -> RelayRoom.GROUP_C
+        else -> RelayRoom.GROUP_D
+    }
+
+    fun defaultIconType(index: Int): RelayIconType = RelayIconType.POWER
+
+    fun defaultScenes(): List<SmartScene> = listOf(
+        SmartScene(
+            id = "scene_preset_1",
+            name = "Preset 1",
+            subtitle = "Saklar 1–4 aktif",
+            iconKey = "spark",
+            channelStates = mapOf(
+                0 to true, 1 to true, 2 to true, 3 to true,
+                4 to false, 5 to false, 6 to false, 7 to false
+            )
+        ),
+        SmartScene(
+            id = "scene_preset_2",
+            name = "Preset 2",
+            subtitle = "Saklar 5–8 aktif",
+            iconKey = "spark",
+            channelStates = mapOf(
+                0 to false, 1 to false, 2 to false, 3 to false,
+                4 to true, 5 to true, 6 to true, 7 to true
+            )
+        ),
+        SmartScene(
+            id = "scene_preset_3",
+            name = "Preset 3",
+            subtitle = "Saklar 1, 3, 5, 7 aktif",
+            iconKey = "spark",
+            channelStates = mapOf(
+                0 to true, 1 to false, 2 to true, 3 to false,
+                4 to true, 5 to false, 6 to true, 7 to false
+            )
+        )
+    )
+}
+
+enum class RelayRoom(val key: String, val label: String) {
+    GROUP_A("group_a", "Grup 1"),
+    GROUP_B("group_b", "Grup 2"),
+    GROUP_C("group_c", "Grup 3"),
+    GROUP_D("group_d", "Grup 4");
+
+    companion object {
+        fun fromKey(key: String?): RelayRoom =
+            entries.firstOrNull { it.key == key } ?: GROUP_A
+    }
+}
+
+enum class RelayIconType(val key: String, val label: String) {
+    BULB("bulb", "Lampu"),
+    CEILING_LIGHT("ceiling", "Plafon"),
+    FAN("fan", "Kipas"),
+    AC("ac", "AC"),
+    OUTLET("outlet", "Stop Kontak"),
+    TV("tv", "TV / Media"),
+    OUTDOOR("outdoor", "Teras"),
+    PUMP("pump", "Pompa"),
+    GARAGE("garage", "Garasi"),
+    ROUTER("router", "WiFi"),
+    APPLIANCE("appliance", "Alat"),
+    POWER("power", "Relay");
+
+    companion object {
+        fun fromKey(key: String?): RelayIconType =
+            entries.firstOrNull { it.key == key } ?: POWER
+    }
+}
+
+data class RelayChannel(
+    val index: Int,
+    val name: String,
+    val iconType: RelayIconType,
+    val room: RelayRoom = FirmwareSpec.defaultRoom(index),
+    val isOn: Boolean = false
+) {
+    val channelNumber: Int get() = index + 1
+    val relayGpio: Int get() = FirmwareSpec.RELAY_GPIOS.getOrElse(index) { 0 }
+    val switchGpio: Int get() = FirmwareSpec.SWITCH_GPIOS.getOrElse(index) { 0 }
+    val virtualPinNumber: Int get() = index + 1
+    val virtualPinLabel: String get() = "V${index + 1}"
+    val btOnChar: Char get() = ('A'.code + index).toChar()
+    val btOffChar: Char get() = ('a'.code + index).toChar()
+}
+
+data class SmartScene(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val iconKey: String,
+    val channelStates: Map<Int, Boolean>
+) {
+    val activeCount: Int get() = channelStates.count { it.value }
+}
+
+data class ChannelTimer(
+    val channelIndex: Int,
+    val targetOn: Boolean,
+    val remainingSeconds: Int
+) {
+    val formattedRemaining: String
+        get() {
+            val mins = remainingSeconds / 60
+            val secs = remainingSeconds % 60
+            return if (mins >= 60) {
+                val hrs = mins / 60
+                val remMins = mins % 60
+                String.format("%d:%02d:%02d", hrs, remMins, secs)
+            } else {
+                String.format("%02d:%02d", mins, secs)
+            }
+        }
+}
+
+enum class ControlMode {
+    BLUETOOTH,
+    CLOUD
+}
+
+enum class ThemeMode(val label: String) {
+    SYSTEM("Sistem"),
+    DARK("Gelap"),
+    LIGHT("Terang")
+}
+
+sealed interface ConnectionState {
+    data object Disconnected : ConnectionState
+    data class Connecting(val detail: String) : ConnectionState
+    data class Connected(val detail: String) : ConnectionState
+    data class Error(val message: String) : ConnectionState
+}
+
+data class BluetoothDeviceInfo(
+    val name: String,
+    val address: String,
+    val isSavedDevice: Boolean = false
+)
+
+data class BlynkServerOption(
+    val label: String,
+    val host: String
+)
+
+enum class LogDirection {
+    TX, RX, SYS, ERR
+}
+
+data class ConsoleLogEntry(
+    val id: Long,
+    val timestamp: String,
+    val direction: LogDirection,
+    val transport: String,
+    val message: String
+)
+
+sealed interface ApProvisioningState {
+    data object Idle : ApProvisioningState
+    data object Scanning : ApProvisioningState
+    data class Scanned(val networks: List<String>) : ApProvisioningState
+    data object Saving : ApProvisioningState
+    data object Saved : ApProvisioningState
+    data class Error(val message: String) : ApProvisioningState
+}
+
+sealed interface BtProtocolEvent {
+    data class RelayUpdate(val index: Int, val isOn: Boolean) : BtProtocolEvent
+    data class FirmwareVersion(val version: String) : BtProtocolEvent
+    data object RebootArmed : BtProtocolEvent
+    data object WifiSetupArmed : BtProtocolEvent
+    data class RawMessage(val line: String) : BtProtocolEvent
+}

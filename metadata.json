@@ -1,0 +1,6 @@
+{
+  "name": "Smart Switch",
+  "description": "Companion controller for the Sarama Techno ESP32 8-Channel Smart Switch relay module with hybrid Bluetooth Serial, Blynk Cloud, and AP WiFi provisioning.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
