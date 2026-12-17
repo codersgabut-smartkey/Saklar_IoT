@@ -1,0 +1,106 @@
+name: Build Release APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK licenses
+        run: |
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Prepare signing keystores
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -f "debug.keystore.base64" ] && [ ! -f "debug.keystore" ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+          KEYSTORE_FILE="${GITHUB_WORKSPACE}/my-upload-key.jks"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+            STORE_PASS="$SECRET_STORE_PASSWORD"
+            KEY_PASS="$SECRET_KEY_PASSWORD"
+            echo "Using repository upload keystore from GitHub Secrets."
+          else
+            EPHEMERAL_PASS="$(openssl rand -hex 16)"
+            echo "::add-mask::${EPHEMERAL_PASS}"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$EPHEMERAL_PASS" \
+              -keypass "$EPHEMERAL_PASS" \
+              -dname "CN=Sarama Techno, OU=SmartSwitch, O=Sarama Techno, L=ID, ST=ID, C=ID"
+            STORE_PASS="$EPHEMERAL_PASS"
+            KEY_PASS="$EPHEMERAL_PASS"
+            echo "Generated temporary release signing keystore for CI APK build."
+          fi
+
+          {
+            echo "KEYSTORE_PATH=${KEYSTORE_FILE}"
+            echo "STORE_PASSWORD=${STORE_PASS}"
+            echo "KEY_PASSWORD=${KEY_PASS}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Release APK
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Package APK output
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/SmartSwitch-Sarama-release.apk
+          ls -lh dist/SmartSwitch-Sarama-release.apk
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartSwitch-Sarama-release-apk
+          path: dist/SmartSwitch-Sarama-release.apk
+          retention-days: 30
+
+      - name: Publish Direct Download on GitHub Releases
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest-apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/SmartSwitch-Sarama-release.apk --clobber
+          else
+            gh release create "$TAG" dist/SmartSwitch-Sarama-release.apk \
+              --title "Smart Switch Sarama — Latest Release APK" \
+              --notes "APK Release otomatis hasil build GitHub Actions. Unduh file SmartSwitch-Sarama-release.apk di bawah untuk langsung dipasang di Android."
+          fi
