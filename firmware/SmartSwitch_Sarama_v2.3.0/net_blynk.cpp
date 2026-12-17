@@ -18,7 +18,9 @@
 static BluetoothSerial SerialBT;
 static WebServer otaServer(80);
 static bool otaServerStarted = false;
+static bool arduinoOtaStarted = false;
 static bool mdnsStarted = false;
+static uint32_t lastOtaIpRaw = 0;
 static bool btReady = false;
 static bool blynkFirstConnect = true;
 
@@ -181,15 +183,29 @@ BLYNK_WRITE(VPIN_WIFI_SETUP) {
   last = now;
 }
 
-static void startLocalOtaServer() {
-  if (!mdnsStarted) {
-    if (MDNS.begin(DEVICE_HOSTNAME)) {
-      MDNS.addService("http", "tcp", 80);
-      mdnsStarted = true;
-      Serial.printf("mDNS aktif: http://%s.local\n", DEVICE_HOSTNAME);
-    }
-  }
+static void setupOTA() {
+  ArduinoOTA.setHostname(DEVICE_HOSTNAME);
 
+  ArduinoOTA.onStart([]() {
+    otaActive = true;
+    Serial.println("OTA Start...");
+  });
+
+  ArduinoOTA.onEnd([]() {
+    Serial.println("\nOTA Finish, restarting...");
+    delay(500);
+    ESP.restart();
+  });
+
+  ArduinoOTA.onError([](ota_error_t error) {
+    otaActive = false;
+    Serial.printf("OTA Error[%u]\n", error);
+  });
+
+  ArduinoOTA.begin();
+}
+
+static void startLocalOtaServer() {
   if (otaServerStarted) return;
 
   otaServer.on("/ota/info", HTTP_GET, []() {
@@ -258,31 +274,48 @@ static void startLocalOtaServer() {
   Serial.printf("HTTP Local OTA siap: http://%s/ota/info\n", WiFi.localIP().toString().c_str());
 }
 
-static void setupOTA() {
-  ArduinoOTA.setHostname(DEVICE_HOSTNAME);
+static void startOrRefreshNetworkOta(IPAddress currentIp) {
+  uint32_t currentIpRaw = (uint32_t)currentIp;
+  if (currentIpRaw == 0) return;
 
-  ArduinoOTA.onStart([]() {
-    otaActive = true;
-    Serial.println("OTA Start...");
-  });
+  bool ipChanged = (lastOtaIpRaw != currentIpRaw);
+  if (otaServerStarted && arduinoOtaStarted && !ipChanged) {
+    return;
+  }
 
-  ArduinoOTA.onEnd([]() {
-    Serial.println("\nOTA Finish, restarting...");
-    delay(500);
-    ESP.restart();
-  });
+  if (ipChanged && mdnsStarted) {
+    MDNS.end();
+    mdnsStarted = false;
+  }
 
-  ArduinoOTA.onError([](ota_error_t error) {
-    otaActive = false;
-    Serial.printf("OTA Error[%u]\n", error);
-  });
+  if (!arduinoOtaStarted) {
+    // ArduinoOTA.begin() starts mDNS + registers _arduino._tcp (port 3232) once WiFi has an IP
+    setupOTA();
+    arduinoOtaStarted = true;
+    mdnsStarted = true;
+    MDNS.addService("http", "tcp", 80);
+    Serial.printf("mDNS + ArduinoOTA aktif: %s.local (%s)\n",
+                  DEVICE_HOSTNAME, currentIp.toString().c_str());
+  } else if (ipChanged) {
+    // DHCP assigned a new IP after reconnect -> refresh mDNS services for Arduino IDE & Android app
+    if (MDNS.begin(DEVICE_HOSTNAME)) {
+      MDNS.enableArduino(3232, false);
+      MDNS.addService("http", "tcp", 80);
+      mdnsStarted = true;
+      Serial.printf("mDNS diperbarui untuk IP baru: %s.local (%s)\n",
+                    DEVICE_HOSTNAME, currentIp.toString().c_str());
+    }
+  }
 
-  ArduinoOTA.begin();
+  lastOtaIpRaw = currentIpRaw;
+  startLocalOtaServer();
 }
 
 void handleOTA() {
   if (systemState != STATE_NORMAL) return;
-  ArduinoOTA.handle();
+  if (arduinoOtaStarted) {
+    ArduinoOTA.handle();
+  }
   if (otaServerStarted) {
     otaServer.handleClient();
   }
@@ -336,6 +369,7 @@ void startNormal() {
   btReady = SerialBT.begin(DEVICE_HOSTNAME);
 
   WiFi.mode(WIFI_STA);
+  WiFi.setHostname(DEVICE_HOSTNAME);
   WiFi.setSleep(false);
   WiFi.setAutoReconnect(true);
   WiFi.persistent(false);
@@ -347,7 +381,6 @@ void startNormal() {
   blynkFirstConnect = true;
 
   Blynk.config(token);
-  setupOTA();
 }
 
 void handleWiFi() {
@@ -383,9 +416,7 @@ void handleWiFi() {
   wifiState = WIFI_CONNECTED;
   wifiConnectedFlag = true;
 
-  if (!otaServerStarted) {
-    startLocalOtaServer();
-  }
+  startOrRefreshNetworkOta(WiFi.localIP());
 
   if (!Blynk.connected()) {
     if (blynkFirstConnect || (now - lastBlynkRetry) >= BLYNK_RETRY_INTERVAL_MS) {

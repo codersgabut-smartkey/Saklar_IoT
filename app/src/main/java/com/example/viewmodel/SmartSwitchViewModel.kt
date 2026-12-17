@@ -1273,22 +1273,26 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun discoverLocalOtaDevice() {
         if (_uiState.value.otaState is OtaUpdateState.Uploading) return
         viewModelScope.launch {
+            val hostBeforeDiscovery = _uiState.value.otaHost
             _uiState.update { it.copy(otaState = OtaUpdateState.Discovering) }
-            // Also request local IP via Bluetooth if connected
+            // Also request live local IP via Bluetooth if connected
             if (_uiState.value.btConnectionState is ConnectionState.Connected) {
                 btManager.sendTypedCommand(BtCommand.QueryLocalIp)
             }
-            appendLog(LogDirection.SYS, "OTA", "Mencari ESP32 di WiFi rumah…")
+            appendLog(LogDirection.SYS, "OTA", "Mencari ESP32 (${FirmwareSpec.DEFAULT_OTA_HOST}) di WiFi rumah…")
             val discovered = localOtaClient.discoverEsp32OnWifi(getApplication())
             discovered.onSuccess { ipOrHost ->
                 settingsRepository.saveLastOtaHost(ipOrHost)
                 _uiState.update { it.copy(otaHost = ipOrHost) }
-                checkLocalOtaDevice(ipOrHost)
+                checkLocalOtaDevice(ipOrHost, allowAutoRediscover = false)
             }.onFailure { err ->
-                // If Bluetooth already populated a LAN IP during discovery, verify it directly
-                val currentHost = _uiState.value.otaHost
-                if (currentHost != FirmwareSpec.DEFAULT_OTA_HOST && currentHost.isNotBlank()) {
-                    checkLocalOtaDevice(currentHost)
+                // If Bluetooth just returned a fresh live LAN IP during discovery, verify it directly
+                val btUpdatedHost = _uiState.value.otaHost
+                if (btUpdatedHost.isNotBlank() &&
+                    btUpdatedHost != hostBeforeDiscovery &&
+                    btUpdatedHost != FirmwareSpec.DEFAULT_OTA_HOST
+                ) {
+                    checkLocalOtaDevice(btUpdatedHost, allowAutoRediscover = false)
                 } else {
                     val msg = err.message ?: "Perangkat belum ditemukan di WiFi lokal"
                     _uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
@@ -1298,15 +1302,43 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun checkLocalOtaDevice(hostOverride: String? = null) {
+    fun checkLocalOtaDevice(
+        hostOverride: String? = null,
+        allowAutoRediscover: Boolean = true
+    ) {
         if (_uiState.value.otaState is OtaUpdateState.Uploading) return
         val targetHost = (hostOverride ?: _uiState.value.otaHost).trim()
         viewModelScope.launch {
             _uiState.update { it.copy(otaState = OtaUpdateState.Checking) }
             appendLog(LogDirection.TX, "OTA", "GET http://$targetHost/ota/info")
-            val res = localOtaClient.checkDeviceInfo(targetHost)
+            var res = localOtaClient.checkDeviceInfo(targetHost)
+            var activeHost = targetHost
+
+            // If dynamic DHCP IP changed (or .local needs NSD resolution), automatically rediscover
+            if (res.isFailure && allowAutoRediscover) {
+                appendLog(
+                    LogDirection.SYS,
+                    "OTA",
+                    "$targetHost tidak merespons, mencari IP dinamis ESP32 otomatis…"
+                )
+                val hostBeforeBt = _uiState.value.otaHost
+                if (_uiState.value.btConnectionState is ConnectionState.Connected) {
+                    btManager.sendTypedCommand(BtCommand.QueryLocalIp)
+                }
+                val rediscovered = localOtaClient.discoverEsp32OnWifi(getApplication()).getOrNull()
+                val btFreshIp = _uiState.value.otaHost.takeIf {
+                    it.isNotBlank() && it != hostBeforeBt && it != targetHost
+                }
+                val fallbackHost = rediscovered?.takeIf { it != targetHost } ?: btFreshIp
+                if (!fallbackHost.isNullOrBlank()) {
+                    activeHost = fallbackHost
+                    appendLog(LogDirection.TX, "OTA", "GET http://$activeHost/ota/info")
+                    res = localOtaClient.checkDeviceInfo(activeHost)
+                }
+            }
+
             res.onSuccess { info ->
-                val resolvedHost = info.ipAddress.ifBlank { targetHost }
+                val resolvedHost = info.ipAddress.ifBlank { activeHost }
                 settingsRepository.saveLastOtaHost(resolvedHost)
                 _uiState.update {
                     it.copy(
