@@ -9,6 +9,7 @@ import com.example.data.BluetoothRelayManager
 import com.example.data.BlynkCloudClient
 import com.example.data.BtCommand
 import com.example.data.BtProtocolCodec
+import com.example.data.LocalOtaClient
 import com.example.data.SettingsRepository
 import com.example.model.ApProvisioningState
 import com.example.model.BluetoothDeviceInfo
@@ -19,6 +20,7 @@ import com.example.model.ConsoleLogEntry
 import com.example.model.ControlMode
 import com.example.model.FirmwareSpec
 import com.example.model.LogDirection
+import com.example.model.OtaUpdateState
 import com.example.model.RelayChannel
 import com.example.model.RelayIconType
 import com.example.model.RelayRoom
@@ -76,6 +78,8 @@ data class SmartSwitchUiState(
     val blynkHost: String = "sgp1.blynk.cloud",
     val lastBtAddress: String = "",
     val lastBtName: String = "",
+    val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
+    val otaState: OtaUpdateState = OtaUpdateState.Idle,
     val apState: ApProvisioningState = ApProvisioningState.Idle,
     val consoleLogs: List<ConsoleLogEntry> = emptyList()
 ) {
@@ -108,6 +112,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     private val btManager = BluetoothRelayManager(application.applicationContext)
     private val blynkClient = BlynkCloudClient()
     private val apClient = ApProvisioningClient()
+    private val localOtaClient = LocalOtaClient()
 
     private val _uiState = MutableStateFlow(SmartSwitchUiState())
     val uiState: StateFlow<SmartSwitchUiState> = _uiState.asStateFlow()
@@ -199,6 +204,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 blynkHost = prefs.blynkHost,
                 lastBtAddress = prefs.lastBtAddress,
                 lastBtName = prefs.lastBtName,
+                otaHost = prefs.lastOtaHost,
                 pairedDevices = refreshedPaired,
                 channels = updatedChannels,
                 scenes = prefs.scenes
@@ -275,6 +281,13 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     is BtProtocolEvent.FirmwareVersion -> {
                         _uiState.update { it.copy(detectedFirmwareVersion = event.version) }
+                    }
+                    is BtProtocolEvent.LocalIp -> {
+                        _uiState.update { it.copy(otaHost = event.ipAddress) }
+                        viewModelScope.launch {
+                            settingsRepository.saveLastOtaHost(event.ipAddress)
+                        }
+                        appendLog(LogDirection.SYS, "OTA", "IP WiFi ESP32 terdeteksi: ${event.ipAddress}")
                     }
                     BtProtocolEvent.RebootArmed -> {
                         appendLog(LogDirection.SYS, "BT", "ESP32 siap restart, mengirim konfirmasi…")
@@ -1253,6 +1266,117 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     fun resetApProvisioningState() {
         _uiState.update { it.copy(apState = ApProvisioningState.Idle) }
+    }
+
+    // ==================== LOCAL WIFI OTA FIRMWARE UPDATE ====================
+
+    fun discoverLocalOtaDevice() {
+        if (_uiState.value.otaState is OtaUpdateState.Uploading) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(otaState = OtaUpdateState.Discovering) }
+            // Also request local IP via Bluetooth if connected
+            if (_uiState.value.btConnectionState is ConnectionState.Connected) {
+                btManager.sendTypedCommand(BtCommand.QueryLocalIp)
+            }
+            appendLog(LogDirection.SYS, "OTA", "Mencari ESP32 di WiFi rumah…")
+            val discovered = localOtaClient.discoverEsp32OnWifi(getApplication())
+            discovered.onSuccess { ipOrHost ->
+                settingsRepository.saveLastOtaHost(ipOrHost)
+                _uiState.update { it.copy(otaHost = ipOrHost) }
+                checkLocalOtaDevice(ipOrHost)
+            }.onFailure { err ->
+                // If Bluetooth already populated a LAN IP during discovery, verify it directly
+                val currentHost = _uiState.value.otaHost
+                if (currentHost != FirmwareSpec.DEFAULT_OTA_HOST && currentHost.isNotBlank()) {
+                    checkLocalOtaDevice(currentHost)
+                } else {
+                    val msg = err.message ?: "Perangkat belum ditemukan di WiFi lokal"
+                    _uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
+                    appendLog(LogDirection.ERR, "OTA", msg)
+                }
+            }
+        }
+    }
+
+    fun checkLocalOtaDevice(hostOverride: String? = null) {
+        if (_uiState.value.otaState is OtaUpdateState.Uploading) return
+        val targetHost = (hostOverride ?: _uiState.value.otaHost).trim()
+        viewModelScope.launch {
+            _uiState.update { it.copy(otaState = OtaUpdateState.Checking) }
+            appendLog(LogDirection.TX, "OTA", "GET http://$targetHost/ota/info")
+            val res = localOtaClient.checkDeviceInfo(targetHost)
+            res.onSuccess { info ->
+                val resolvedHost = info.ipAddress.ifBlank { targetHost }
+                settingsRepository.saveLastOtaHost(resolvedHost)
+                _uiState.update {
+                    it.copy(
+                        otaHost = resolvedHost,
+                        detectedFirmwareVersion = info.firmwareVersion,
+                        otaState = OtaUpdateState.Ready(info)
+                    )
+                }
+                appendLog(LogDirection.RX, "OTA", "Siap update: ${info.hostname} v${info.firmwareVersion} (${info.ipAddress})")
+                _snackbarMessages.tryEmit("ESP32 terdeteksi di WiFi (${info.ipAddress} • v${info.firmwareVersion})")
+            }.onFailure { err ->
+                val msg = err.message ?: "Gagal menghubungi ESP32 di WiFi lokal"
+                _uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
+                appendLog(LogDirection.ERR, "OTA", msg)
+            }
+        }
+    }
+
+    fun uploadLocalOtaFirmware(hostOrIp: String, fileName: String, bytes: ByteArray) {
+        if (_uiState.value.otaState is OtaUpdateState.Uploading) return
+        val targetHost = hostOrIp.trim()
+        viewModelScope.launch {
+            val validation = localOtaClient.validateFirmwareBinary(fileName, bytes)
+            if (validation.isFailure) {
+                val msg = validation.exceptionOrNull()?.message ?: "File firmware tidak valid"
+                _uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
+                _snackbarMessages.tryEmit(msg)
+                return@launch
+            }
+
+            settingsRepository.saveLastOtaHost(targetHost)
+            _uiState.update {
+                it.copy(
+                    otaHost = targetHost,
+                    otaState = OtaUpdateState.Uploading(progressPct = 0, fileName = fileName)
+                )
+            }
+            appendLog(LogDirection.TX, "OTA", "POST http://$targetHost/ota/update ($fileName, ${bytes.size / 1024} KB)")
+
+            val res = localOtaClient.uploadFirmware(
+                hostOrIp = targetHost,
+                fileName = fileName,
+                bytes = bytes,
+                onProgress = { pct ->
+                    _uiState.update { state ->
+                        if (state.otaState is OtaUpdateState.Uploading) {
+                            state.copy(otaState = OtaUpdateState.Uploading(pct, fileName))
+                        } else {
+                            state
+                        }
+                    }
+                }
+            )
+
+            res.onSuccess { msg ->
+                _uiState.update { it.copy(otaState = OtaUpdateState.Success(msg)) }
+                appendLog(LogDirection.SYS, "OTA", msg)
+                _snackbarMessages.tryEmit(msg)
+            }.onFailure { err ->
+                val msg = err.message ?: "Update firmware gagal"
+                _uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
+                appendLog(LogDirection.ERR, "OTA", msg)
+                _snackbarMessages.tryEmit(msg)
+            }
+        }
+    }
+
+    fun resetLocalOtaState() {
+        if (_uiState.value.otaState is OtaUpdateState.Uploading) return
+        _uiState.update { it.copy(otaState = OtaUpdateState.Idle) }
     }
 
     // ==================== HELPERS ====================

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -62,10 +63,12 @@ import com.example.R
 import com.example.model.FirmwareSpec
 import com.example.model.LogDirection
 import com.example.model.ThemeMode
+import com.example.ui.components.LocalOtaUpdateLayer
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.viewmodel.SmartSwitchUiState
 
 private enum class DeviceSubTab(val label: String, val icon: ImageVector) {
+    OTA("Update", Icons.Rounded.SystemUpdate),
     CONSOLE("Konsol", Icons.Rounded.Terminal),
     PINOUT("Pinout", Icons.Rounded.DeveloperBoard),
     GUIDE("Panduan", Icons.Rounded.Info)
@@ -78,9 +81,13 @@ fun DeviceDiagnosticsScreen(
     onQueryFirmware: () -> Unit,
     onSyncNow: () -> Unit,
     onClearLogs: () -> Unit,
+    onDiscoverOtaDevice: () -> Unit,
+    onCheckOtaDevice: (String) -> Unit,
+    onUploadOtaFirmware: (host: String, fileName: String, bytes: ByteArray) -> Unit,
+    onResetOtaState: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedSubTab by rememberSaveable { mutableStateOf(DeviceSubTab.CONSOLE) }
+    var selectedSubTab by rememberSaveable { mutableStateOf(DeviceSubTab.OTA) }
     val cs = MaterialTheme.colorScheme
     val topGlow = cs.primary.copy(alpha = 0.10f)
     val bgBrush = remember(cs.background, topGlow) {
@@ -147,14 +154,15 @@ fun DeviceDiagnosticsScreen(
                                     imageVector = tab.icon,
                                     contentDescription = null,
                                     tint = fg,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(15.dp)
                                 )
-                                Spacer(modifier = Modifier.width(5.dp))
+                                Spacer(modifier = Modifier.width(3.dp))
                                 Text(
                                     text = tab.label,
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = fg,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -169,6 +177,15 @@ fun DeviceDiagnosticsScreen(
                     .weight(1f)
             ) {
                 when (selectedSubTab) {
+                    DeviceSubTab.OTA -> LocalOtaUpdateLayer(
+                        otaHost = state.otaHost,
+                        otaState = state.otaState,
+                        onDiscoverDevice = onDiscoverOtaDevice,
+                        onCheckDevice = onCheckOtaDevice,
+                        onUploadFirmware = onUploadOtaFirmware,
+                        onResetState = onResetOtaState
+                    )
+
                     DeviceSubTab.CONSOLE -> ProtocolConsoleLayer(
                         state = state,
                         onSyncNow = onSyncNow,

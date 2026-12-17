@@ -21,6 +21,7 @@ sealed interface BtCommand {
     data object WifiSetup : BtCommand
     data object RefreshStatus : BtCommand
     data object QueryFirmware : BtCommand
+    data object QueryLocalIp : BtCommand
 }
 
 /**
@@ -49,6 +50,7 @@ object BtProtocolCodec {
         BtCommand.WifiSetup -> FirmwareSpec.BT_CMD_WIFI_SETUP
         BtCommand.RefreshStatus -> FirmwareSpec.BT_CMD_REFRESH
         BtCommand.QueryFirmware -> FirmwareSpec.BT_CMD_MENU_FW
+        BtCommand.QueryLocalIp -> FirmwareSpec.BT_CMD_QUERY_IP
     }
 
     fun encodeRelayCommand(index: Int, turnOn: Boolean): Char {
@@ -67,7 +69,8 @@ object BtProtocolCodec {
             cmd == FirmwareSpec.BT_CMD_REBOOT ||
             cmd == FirmwareSpec.BT_CMD_WIFI_SETUP ||
             cmd == FirmwareSpec.BT_CMD_REFRESH ||
-            cmd == FirmwareSpec.BT_CMD_MENU_FW
+            cmd == FirmwareSpec.BT_CMD_MENU_FW ||
+            cmd == FirmwareSpec.BT_CMD_QUERY_IP
 
     /**
      * Parses a single trimmed incoming line into a typed [BtProtocolEvent],
@@ -82,6 +85,10 @@ object BtProtocolCodec {
             line.startsWith("MENU_FW:") -> {
                 val version = line.removePrefix("MENU_FW:").trim()
                 version.takeIf { it.isNotEmpty() }?.let { BtProtocolEvent.FirmwareVersion(it) }
+            }
+            line.startsWith("IP:") -> {
+                val ip = line.removePrefix("IP:").trim()
+                ip.takeIf { it.isNotEmpty() && it != "0.0.0.0" }?.let { BtProtocolEvent.LocalIp(it) }
             }
             line.contains("REBOOT ARMED", ignoreCase = true) -> BtProtocolEvent.RebootArmed
             line.contains("WIFI SETUP ARMED", ignoreCase = true) -> BtProtocolEvent.WifiSetupArmed

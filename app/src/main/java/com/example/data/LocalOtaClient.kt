@@ -1,0 +1,347 @@
+package com.example.data
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import com.example.model.FirmwareSpec
+import com.example.model.OtaDeviceInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.MediaType
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okio.BufferedSink
+import org.json.JSONObject
+import java.io.EOFException
+import java.io.IOException
+import java.net.SocketException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+
+/**
+ * Local WiFi HTTP OTA firmware update client for the Sarama Smart Switch ESP32.
+ *
+ * Security & reliability guarantees:
+ * - Strictly restricts cleartext HTTP OTA requests to local LAN private IPs or `.local` mDNS hosts.
+ * - Validates ESP32 firmware binary header (magic byte 0xE9) and file size before flashing.
+ * - Streams `.bin` payload with real-time progress reporting (0..100%).
+ * - Auto-discovers `Sarama_IoT` over local WiFi via Android NsdManager (`_http._tcp.`).
+ */
+class LocalOtaClient {
+
+    companion object {
+        private const val MIN_FIRMWARE_BYTES = 32 * 1024
+        private const val MAX_FIRMWARE_BYTES = 4 * 1024 * 1024
+        private const val ESP32_IMAGE_MAGIC_BYTE = 0xE9
+        private const val UPLOAD_CHUNK_BYTES = 8 * 1024
+    }
+
+    private val infoClient: OkHttpClient by lazy {
+        SharedHttpClient.base.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val uploadClient: OkHttpClient by lazy {
+        SharedHttpClient.base.newBuilder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(90, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .build()
+    }
+
+    fun sanitizeAndValidateLocalHost(rawHost: String): Result<String> {
+        val cleaned = rawHost.trim()
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .substringBefore("/")
+            .substringBefore(":")
+            .trim()
+
+        if (cleaned.isEmpty()) {
+            return Result.failure(
+                IllegalArgumentException("Masukkan alamat IP ESP32 atau ${FirmwareSpec.DEFAULT_OTA_HOST}")
+            )
+        }
+
+        val isMdnsLocal = cleaned.endsWith(".local", ignoreCase = true) && cleaned.length > 6
+        val isPrivateIpv4 = isPrivateLanIpv4(cleaned)
+
+        if (!isMdnsLocal && !isPrivateIpv4) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Alamat harus berupa IP WiFi lokal (misal 192.168.1.45) atau ${FirmwareSpec.DEFAULT_OTA_HOST}"
+                )
+            )
+        }
+        return Result.success(cleaned)
+    }
+
+    fun validateFirmwareBinary(fileName: String, bytes: ByteArray): Result<Unit> {
+        if (bytes.size < MIN_FIRMWARE_BYTES) {
+            return Result.failure(
+                IllegalArgumentException("Ukuran file terlalu kecil (${bytes.size} byte) untuk firmware ESP32.")
+            )
+        }
+        if (bytes.size > MAX_FIRMWARE_BYTES) {
+            return Result.failure(
+                IllegalArgumentException("Ukuran file melebihi batas maksimum 4 MB.")
+            )
+        }
+        val magic = bytes[0].toInt() and 0xFF
+        if (magic != ESP32_IMAGE_MAGIC_BYTE) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "File \"$fileName\" bukan firmware ESP32 (.bin) yang valid. Gunakan hasil Export Compiled Binary dari Arduino IDE."
+                )
+            )
+        }
+        return Result.success(Unit)
+    }
+
+    suspend fun discoverEsp32OnWifi(
+        context: Context,
+        timeoutMs: Long = 3_800L
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val nsdIp = discoverViaNsd(context.applicationContext, timeoutMs)
+        if (!nsdIp.isNullOrBlank()) {
+            return@withContext Result.success(nsdIp)
+        }
+
+        // Fallback: probe Sarama_IoT.local directly
+        val mdnsProbe = checkDeviceInfo(FirmwareSpec.DEFAULT_OTA_HOST)
+        mdnsProbe.fold(
+            onSuccess = { info ->
+                Result.success(info.ipAddress.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST })
+            },
+            onFailure = {
+                Result.failure(
+                    IOException(
+                        "Perangkat belum ditemukan otomatis di WiFi ini. Pastikan HP dan ESP32 di WiFi yang sama, atau ketik IP ESP32 secara manual."
+                    )
+                )
+            }
+        )
+    }
+
+    suspend fun checkDeviceInfo(hostOrIp: String): Result<OtaDeviceInfo> = withContext(Dispatchers.IO) {
+        val safeHost = sanitizeAndValidateLocalHost(hostOrIp).getOrElse { return@withContext Result.failure(it) }
+        val request = Request.Builder()
+            .url("http://$safeHost/ota/info")
+            .get()
+            .build()
+
+        return@withContext try {
+            infoClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IOException("Perangkat tidak merespons endpoint update (HTTP ${response.code}). Pastikan ESP32 sudah memakai firmware v2.3.0 terbaru.")
+                    )
+                }
+                val json = JSONObject(body)
+                Result.success(
+                    OtaDeviceInfo(
+                        deviceId = json.optString("device", FirmwareSpec.DEVICE_ID),
+                        hostname = json.optString("hostname", FirmwareSpec.DEVICE_HOSTNAME),
+                        firmwareVersion = json.optString("fw", FirmwareSpec.DEFAULT_FW_VERSION),
+                        ipAddress = json.optString("ip", safeHost),
+                        freeHeap = json.optLong("heap", 0L)
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            Result.failure(
+                IOException(
+                    "Tidak dapat menjangkau $safeHost. Pastikan HP dan ESP32 terhubung ke WiFi rumah yang sama.",
+                    e
+                )
+            )
+        }
+    }
+
+    suspend fun uploadFirmware(
+        hostOrIp: String,
+        fileName: String,
+        bytes: ByteArray,
+        onProgress: (Int) -> Unit
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val safeHost = sanitizeAndValidateLocalHost(hostOrIp).getOrElse { return@withContext Result.failure(it) }
+        validateFirmwareBinary(fileName, bytes).getOrElse { return@withContext Result.failure(it) }
+
+        var lastReportedPct = 0
+        val progressBody = ProgressBinaryRequestBody(
+            data = bytes,
+            contentType = "application/octet-stream".toMediaType(),
+            onProgress = { pct ->
+                if (pct != lastReportedPct) {
+                    lastReportedPct = pct
+                    onProgress(pct)
+                }
+            }
+        )
+
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("firmware", fileName.ifBlank { "firmware.bin" }, progressBody)
+            .build()
+
+        val request = Request.Builder()
+            .url("http://$safeHost/ota/update")
+            .post(multipart)
+            .build()
+
+        return@withContext try {
+            uploadClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    onProgress(100)
+                    val msg = runCatching {
+                        JSONObject(body).optString("message")
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                        ?: "Firmware berhasil diperbarui! ESP32 sedang restart…"
+                    Result.success(msg)
+                } else {
+                    val err = runCatching {
+                        JSONObject(body).optString("error")
+                    }.getOrNull()?.takeIf { it.isNotBlank() }
+                        ?: "Update gagal (HTTP ${response.code})"
+                    Result.failure(IOException(err))
+                }
+            }
+        } catch (e: EOFException) {
+            if (lastReportedPct >= 95) {
+                onProgress(100)
+                Result.success("Firmware berhasil dikirim! ESP32 sedang restart…")
+            } else {
+                Result.failure(IOException("Koneksi terputus saat mengirim firmware ($lastReportedPct%).", e))
+            }
+        } catch (e: SocketException) {
+            if (lastReportedPct >= 95) {
+                onProgress(100)
+                Result.success("Firmware berhasil dikirim! ESP32 sedang restart…")
+            } else {
+                Result.failure(IOException("Koneksi WiFi ke $safeHost terputus saat update.", e))
+            }
+        } catch (e: Exception) {
+            Result.failure(
+                IOException("Gagal mengirim firmware ke $safeHost: ${e.message ?: "periksa koneksi WiFi"}", e)
+            )
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun discoverViaNsd(context: Context, timeoutMs: Long): String? {
+        val nsdManager = context.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return null
+        return withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine { cont ->
+                val completed = AtomicBoolean(false)
+                var discoveryListener: NsdManager.DiscoveryListener? = null
+
+                fun finish(result: String?) {
+                    if (completed.compareAndSet(false, true)) {
+                        discoveryListener?.let { listener ->
+                            runCatching { nsdManager.stopServiceDiscovery(listener) }
+                        }
+                        if (cont.isActive) {
+                            cont.resume(result)
+                        }
+                    }
+                }
+
+                discoveryListener = object : NsdManager.DiscoveryListener {
+                    override fun onDiscoveryStarted(regType: String) = Unit
+                    override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) = finish(null)
+                    override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
+                    override fun onDiscoveryStopped(serviceType: String) = Unit
+                    override fun onServiceLost(serviceInfo: NsdServiceInfo) = Unit
+
+                    override fun onServiceFound(serviceInfo: NsdServiceInfo) {
+                        val name = serviceInfo.serviceName.orEmpty()
+                        val matchesTarget = name.equals(FirmwareSpec.DEVICE_HOSTNAME, ignoreCase = true) ||
+                            name.contains("sarama", ignoreCase = true) ||
+                            name.contains("smartswitch", ignoreCase = true)
+                        if (!matchesTarget || completed.get()) return
+
+                        runCatching {
+                            nsdManager.resolveService(
+                                serviceInfo,
+                                object : NsdManager.ResolveListener {
+                                    override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) = Unit
+                                    override fun onServiceResolved(info: NsdServiceInfo) {
+                                        val ip = info.host?.hostAddress
+                                        if (!ip.isNullOrBlank() && isPrivateLanIpv4(ip)) {
+                                            finish(ip)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+
+                runCatching {
+                    nsdManager.discoverServices(
+                        "_http._tcp.",
+                        NsdManager.PROTOCOL_DNS_SD,
+                        discoveryListener
+                    )
+                }.onFailure {
+                    finish(null)
+                }
+
+                cont.invokeOnCancellation {
+                    discoveryListener?.let { listener ->
+                        runCatching { nsdManager.stopServiceDiscovery(listener) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun isPrivateLanIpv4(host: String): Boolean {
+        val parts = host.split(".")
+        if (parts.size != 4) return false
+        val nums = parts.map { it.toIntOrNull() ?: return false }
+        if (nums.any { it !in 0..255 }) return false
+        val a = nums[0]
+        val b = nums[1]
+        return when {
+            a == 10 -> true
+            a == 192 && b == 168 -> true
+            a == 172 && b in 16..31 -> true
+            a == 169 && b == 254 -> true
+            else -> false
+        }
+    }
+
+    private class ProgressBinaryRequestBody(
+        private val data: ByteArray,
+        private val contentType: MediaType,
+        private val onProgress: (Int) -> Unit
+    ) : RequestBody() {
+        override fun contentType(): MediaType = contentType
+        override fun contentLength(): Long = data.size.toLong()
+
+        override fun writeTo(sink: BufferedSink) {
+            val total = data.size.toLong().coerceAtLeast(1L)
+            var uploaded = 0
+            while (uploaded < data.size) {
+                val chunk = minOf(UPLOAD_CHUNK_BYTES, data.size - uploaded)
+                sink.write(data, uploaded, chunk)
+                uploaded += chunk
+                val pct = ((uploaded.toLong() * 98L) / total).toInt().coerceIn(0, 98)
+                onProgress(pct)
+            }
+            sink.flush()
+        }
+    }
+}

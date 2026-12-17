@@ -4,12 +4,19 @@
 #include <WiFi.h>
 #include <BluetoothSerial.h>
 #include <ArduinoOTA.h>
+#include <WebServer.h>
+#include <Update.h>
+#include <ESPmDNS.h>
+#include <esp_task_wdt.h>
 
 #ifndef VPIN_WIFI_SETUP
 #define VPIN_WIFI_SETUP V12
 #endif
 
 static BluetoothSerial SerialBT;
+static WebServer otaServer(80);
+static bool otaServerStarted = false;
+static bool mdnsStarted = false;
 
 static char ssid[33] = "";
 static char pass[65] = "";
@@ -86,6 +93,11 @@ void readBT() {
         SerialBT.print("MENU_FW:");
         SerialBT.println(FW_VERSION);
       }
+    } else if (c == 'I') {
+      if (SerialBT.hasClient()) {
+        SerialBT.print("IP:");
+        SerialBT.println(wifiConnectedFlag ? WiFi.localIP().toString() : "0.0.0.0");
+      }
     } else if (c == 'Z') {
       setAllRelay(true);
     } else if (c == 'z') {
@@ -154,6 +166,81 @@ BLYNK_WRITE(VPIN_WIFI_SETUP) {
   last = now;
 }
 
+static void startLocalOtaServer() {
+  if (!mdnsStarted) {
+    if (MDNS.begin(DEVICE_HOSTNAME)) {
+      MDNS.addService("http", "tcp", 80);
+      mdnsStarted = true;
+      Serial.printf("mDNS aktif: http://%s.local\n", DEVICE_HOSTNAME);
+    }
+  }
+
+  if (otaServerStarted) return;
+
+  otaServer.on("/ota/info", HTTP_GET, []() {
+    String json = "{";
+    json += "\"device\":\"" + String(DEVICE_ID) + "\",";
+    json += "\"hostname\":\"" + String(DEVICE_HOSTNAME) + "\",";
+    json += "\"fw\":\"" + String(FW_VERSION) + "\",";
+    json += "\"ip\":\"" + WiFi.localIP().toString() + "\",";
+    json += "\"heap\":" + String(ESP.getFreeHeap());
+    json += "}";
+    otaServer.send(200, "application/json", json);
+  });
+
+  otaServer.on(
+    "/ota/update",
+    HTTP_POST,
+    []() {
+      esp_task_wdt_reset();
+      if (Update.hasError()) {
+        otaActive = false;
+        otaServer.send(500, "application/json", "{\"ok\":false,\"error\":\"Update firmware gagal ditulis ke flash\"}");
+      } else {
+        otaServer.send(200, "application/json", "{\"ok\":true,\"message\":\"Firmware berhasil diperbarui, ESP32 restart...\"}");
+        otaServer.client().flush();
+        delay(450);
+        ESP.restart();
+      }
+    },
+    []() {
+      HTTPUpload& upload = otaServer.upload();
+      esp_task_wdt_reset();
+
+      if (upload.status == UPLOAD_FILE_START) {
+        otaActive = true;
+        Serial.printf("[HTTP-OTA] Start: %s\n", upload.filename.c_str());
+        if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
+          Update.printError(Serial);
+          otaActive = false;
+        }
+      } else if (upload.status == UPLOAD_FILE_WRITE) {
+        if (Update.isRunning()) {
+          if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+            Update.printError(Serial);
+          }
+        }
+      } else if (upload.status == UPLOAD_FILE_END) {
+        if (Update.end(true)) {
+          Serial.printf("[HTTP-OTA] Success: %u bytes\n", upload.totalSize);
+        } else {
+          Update.printError(Serial);
+          otaActive = false;
+        }
+      } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        Update.abort();
+        otaActive = false;
+        Serial.println("[HTTP-OTA] Aborted");
+      }
+      yield();
+    }
+  );
+
+  otaServer.begin();
+  otaServerStarted = true;
+  Serial.printf("HTTP Local OTA siap: http://%s/ota/info\n", WiFi.localIP().toString().c_str());
+}
+
 static void setupOTA() {
   ArduinoOTA.setHostname(DEVICE_HOSTNAME);
 
@@ -178,6 +265,9 @@ static void setupOTA() {
 
 void handleOTA() {
   ArduinoOTA.handle();
+  if (otaServerStarted) {
+    otaServer.handleClient();
+  }
 }
 
 void ledTask() {
@@ -270,6 +360,10 @@ void handleWiFi() {
   failStart = 0;
   wifiState = WIFI_CONNECTED;
   wifiConnectedFlag = true;
+
+  if (!otaServerStarted) {
+    startLocalOtaServer();
+  }
 
   if (!Blynk.connected() && (now - lastBlynkRetry) >= BLYNK_RETRY_INTERVAL_MS) {
     lastBlynkRetry = now;

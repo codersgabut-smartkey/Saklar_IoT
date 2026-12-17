@@ -31,6 +31,7 @@ class BtProtocolCodecTest {
         assertEquals('W', BtProtocolCodec.encode(BtCommand.WifiSetup))
         assertEquals('R', BtProtocolCodec.encode(BtCommand.RefreshStatus))
         assertEquals('M', BtProtocolCodec.encode(BtCommand.QueryFirmware))
+        assertEquals('I', BtProtocolCodec.encode(BtCommand.QueryLocalIp))
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -60,6 +61,11 @@ class BtProtocolCodecTest {
             BtProtocolEvent.WifiSetupArmed,
             BtProtocolCodec.parseLine("WIFI SETUP ARMED (press again)")
         )
+        assertEquals(
+            BtProtocolEvent.LocalIp("192.168.1.45"),
+            BtProtocolCodec.parseLine("IP:192.168.1.45")
+        )
+        assertNull(BtProtocolCodec.parseLine("IP:0.0.0.0"))
     }
 
     @Test
@@ -95,6 +101,7 @@ class BtProtocolCodecTest {
         assertTrue(BtProtocolCodec.isValidOutboundCommand('z'))
         assertTrue(BtProtocolCodec.isValidOutboundCommand('X'))
         assertTrue(BtProtocolCodec.isValidOutboundCommand('W'))
+        assertTrue(BtProtocolCodec.isValidOutboundCommand('I'))
         assertFalse(BtProtocolCodec.isValidOutboundCommand('Q'))
         assertFalse(BtProtocolCodec.isValidOutboundCommand('9'))
     }

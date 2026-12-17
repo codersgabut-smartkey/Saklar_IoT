@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">192.168.4.1</domain>
+    <!-- Local LAN HTTP required for ESP32 AP (192.168.4.1) and local WiFi OTA (RFC1918 / .local).
+         LocalOtaClient strictly validates private LAN IPs/.local hostnames in code. -->
+    <base-config cleartextTrafficPermitted="true" />
+    <!-- Strictly enforce HTTPS for all Blynk Cloud endpoints -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">blynk.cloud</domain>
     </domain-config>
 </network-security-config>

@@ -256,7 +256,11 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onThemeChange = viewModel::setThemeMode,
                                 onQueryFirmware = viewModel::queryFirmwareVersion,
                                 onSyncNow = viewModel::syncRelaysNow,
-                                onClearLogs = viewModel::clearConsoleLogs
+                                onClearLogs = viewModel::clearConsoleLogs,
+                                onDiscoverOtaDevice = viewModel::discoverLocalOtaDevice,
+                                onCheckOtaDevice = viewModel::checkLocalOtaDevice,
+                                onUploadOtaFirmware = viewModel::uploadLocalOtaFirmware,
+                                onResetOtaState = viewModel::resetLocalOtaState
                             )
                         }
                     }

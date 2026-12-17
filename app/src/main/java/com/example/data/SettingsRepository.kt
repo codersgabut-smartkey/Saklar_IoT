@@ -36,6 +36,7 @@ data class AppPreferences(
     val blynkHost: String = "sgp1.blynk.cloud",
     val lastBtAddress: String = "",
     val lastBtName: String = "",
+    val lastOtaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
     val channelConfigs: List<StoredChannelConfig> = List(FirmwareSpec.RELAY_COUNT) { idx ->
         StoredChannelConfig(
             name = FirmwareSpec.defaultChannelName(idx),
@@ -56,6 +57,7 @@ class SettingsRepository(private val context: Context) {
         val BLYNK_HOST = stringPreferencesKey("blynk_host")
         val LAST_BT_ADDRESS = stringPreferencesKey("last_bt_address")
         val LAST_BT_NAME = stringPreferencesKey("last_bt_name")
+        val LAST_OTA_HOST = stringPreferencesKey("last_ota_host")
         val SCENES_JSON = stringPreferencesKey("smart_scenes_json")
 
         fun channelName(index: Int) = stringPreferencesKey("channel_${index}_name")
@@ -96,6 +98,7 @@ class SettingsRepository(private val context: Context) {
             blynkHost = prefs[Keys.BLYNK_HOST]?.takeIf { it.isNotBlank() } ?: "sgp1.blynk.cloud",
             lastBtAddress = prefs[Keys.LAST_BT_ADDRESS].orEmpty(),
             lastBtName = prefs[Keys.LAST_BT_NAME].orEmpty(),
+            lastOtaHost = prefs[Keys.LAST_OTA_HOST]?.takeIf { it.isNotBlank() } ?: FirmwareSpec.DEFAULT_OTA_HOST,
             channelConfigs = configs,
             scenes = parsedScenes
         )
@@ -131,6 +134,14 @@ class SettingsRepository(private val context: Context) {
         context.smartSwitchDataStore.edit {
             it.remove(Keys.LAST_BT_ADDRESS)
             it.remove(Keys.LAST_BT_NAME)
+        }
+    }
+
+    suspend fun saveLastOtaHost(host: String) {
+        val clean = host.trim()
+        if (clean.isEmpty()) return
+        context.smartSwitchDataStore.edit {
+            it[Keys.LAST_OTA_HOST] = clean
         }
     }
 

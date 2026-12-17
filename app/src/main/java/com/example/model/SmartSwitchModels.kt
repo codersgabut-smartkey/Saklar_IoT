@@ -14,7 +14,7 @@ object FirmwareSpec {
     const val DEVICE_HOSTNAME = "Sarama_IoT"
     const val BT_DEFAULT_PIN = "1234"
     const val BLYNK_TEMPLATE_ID = "TMPL6eTWNwgx6"
-    const val BLYNK_TEMPLATE_NAME = "SMARTSWITCH_IoT"
+    const val BLYNK_TEMPLATE_NAME = "ESP32BULD"
     const val AP_SSID = "SWITCH_SETUP"
     const val AP_BASE_URL = "http://192.168.4.1"
 
@@ -40,6 +40,8 @@ object FirmwareSpec {
     const val BT_CMD_ALL_OFF = 'z'
     const val BT_CMD_REBOOT = 'X'
     const val BT_CMD_WIFI_SETUP = 'W'
+    const val BT_CMD_QUERY_IP = 'I'
+    const val DEFAULT_OTA_HOST = "Sarama_IoT.local"
 
     // Active-LOW relay GPIOs and INPUT_PULLUP wall switch GPIOs
     val RELAY_GPIOS = listOf(23, 22, 21, 19, 18, 5, 25, 26)
@@ -226,9 +228,28 @@ sealed interface ApProvisioningState {
     data class Error(val message: String) : ApProvisioningState
 }
 
+data class OtaDeviceInfo(
+    val deviceId: String,
+    val hostname: String,
+    val firmwareVersion: String,
+    val ipAddress: String,
+    val freeHeap: Long
+)
+
+sealed interface OtaUpdateState {
+    data object Idle : OtaUpdateState
+    data object Discovering : OtaUpdateState
+    data object Checking : OtaUpdateState
+    data class Ready(val info: OtaDeviceInfo) : OtaUpdateState
+    data class Uploading(val progressPct: Int, val fileName: String) : OtaUpdateState
+    data class Success(val message: String) : OtaUpdateState
+    data class Error(val message: String) : OtaUpdateState
+}
+
 sealed interface BtProtocolEvent {
     data class RelayUpdate(val index: Int, val isOn: Boolean) : BtProtocolEvent
     data class FirmwareVersion(val version: String) : BtProtocolEvent
+    data class LocalIp(val ipAddress: String) : BtProtocolEvent
     data object RebootArmed : BtProtocolEvent
     data object WifiSetupArmed : BtProtocolEvent
     data class RawMessage(val line: String) : BtProtocolEvent

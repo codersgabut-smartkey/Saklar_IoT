@@ -4,7 +4,7 @@
 #include <Preferences.h>
 
 #define BLYNK_TEMPLATE_ID "TMPL6eTWNwgx6"
-#define BLYNK_TEMPLATE_NAME "SMARTSWITCH_IoT"
+#define BLYNK_TEMPLATE_NAME "ESP32BULD"
 #define DEVICE_ID "SMART_SWITCH_V1"
 #define DEVICE_HOSTNAME "Sarama_IoT"
 #define FW_VERSION "2.3.0"
