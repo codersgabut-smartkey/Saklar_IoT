@@ -19,7 +19,7 @@ static BluetoothSerial SerialBT;
 static WebServer otaServer(80);
 static bool otaServerStarted = false;
 static bool mdnsStarted = false;
-static bool btStarted = false;
+static bool btReady = false;
 static bool blynkFirstConnect = true;
 
 static char ssid[33] = "";
@@ -29,7 +29,7 @@ static char token[41] = "";
 static uint32_t wifiSetupArmAt = 0;
 
 static void sendBtStatus(uint8_t i) {
-  if (btStarted && SerialBT.hasClient()) {
+  if (btReady && SerialBT.hasClient()) {
     SerialBT.printf("S,%d,%d\n", i, relayState[i] ? 1 : 0);
   }
 }
@@ -55,7 +55,7 @@ void notifyRelayChanged(uint8_t i, bool state) {
 }
 
 void notifyRebootArmed() {
-  if (btStarted && SerialBT.hasClient()) {
+  if (btReady && SerialBT.hasClient()) {
     SerialBT.println("REBOOT ARMED (press again within 5s)");
   }
   if (wifiConnectedFlag && Blynk.connected()) {
@@ -64,7 +64,7 @@ void notifyRebootArmed() {
 }
 
 void notifyRebootExecuting() {
-  if (btStarted && SerialBT.hasClient()) {
+  if (btReady && SerialBT.hasClient()) {
     SerialBT.println("REBOOTING NOW...");
     SerialBT.flush();
   }
@@ -76,7 +76,7 @@ static void requestWifiSetup(const char* source) {
   uint32_t now = millis();
   if (wifiSetupArmAt == 0 || (now - wifiSetupArmAt) >= REBOOT_ARM_WINDOW_MS) {
     wifiSetupArmAt = now;
-    if (btStarted && SerialBT.hasClient()) {
+    if (btReady && SerialBT.hasClient()) {
       SerialBT.println("WIFI SETUP ARMED (press again within 5s)");
     }
     Serial.printf("WIFI SETUP ARMED from %s\n", source);
@@ -85,7 +85,7 @@ static void requestWifiSetup(const char* source) {
 
   wifiSetupArmAt = 0;
   Serial.printf("WIFI SETUP EXECUTED from %s -> AP MODE...\n", source);
-  if (btStarted && SerialBT.hasClient()) {
+  if (btReady && SerialBT.hasClient()) {
     SerialBT.println("ENTERING SWITCH_SETUP AP...");
     SerialBT.flush();
   }
@@ -95,7 +95,7 @@ static void requestWifiSetup(const char* source) {
 }
 
 void readBT() {
-  if (systemState != STATE_NORMAL || !btStarted || otaActive) return;
+  if (systemState != STATE_NORMAL || !btReady || otaActive) return;
 
   while (SerialBT.available()) {
     char c = SerialBT.read();
@@ -333,7 +333,7 @@ void startNormal() {
 #else
   SerialBT.setPin("1234");
 #endif
-  btStarted = SerialBT.begin(DEVICE_HOSTNAME);
+  btReady = SerialBT.begin(DEVICE_HOSTNAME);
 
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
