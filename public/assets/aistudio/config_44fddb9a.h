@@ -1,0 +1,63 @@
+#pragma once
+
+#include <Arduino.h>
+#include <Preferences.h>
+
+#define BLYNK_TEMPLATE_ID "TMPL6eTWNwgx6"
+#define BLYNK_TEMPLATE_NAME "SMARTSWITCH_IoT"
+#define DEVICE_ID "SMART_SWITCH_V1"
+#define DEVICE_HOSTNAME "Sarama_IoT"
+#define FW_VERSION "2.3.0"
+
+/* ===================== HARDWARE CONFIG ===================== */
+#define RELAY_COUNT 8
+#define LED_STATUS 2
+#define BOOT_PIN 0
+
+#define RELAY_ON LOW
+#define RELAY_OFF HIGH
+
+/* ===================== TIMING CONFIG ===================== */
+#define DEBOUNCE_MS 40
+#define SEQ_DELAY 200
+
+#define WIFI_RESET_MS 3000
+#define FACTORY_MS 8000
+#define REBOOT_ARM_WINDOW_MS 5000
+
+#define WIFI_RETRY_INTERVAL_MS 15000
+#define BLYNK_RETRY_INTERVAL_MS 30000
+#define WIFI_FAIL_RESTART_MS 600000
+#define WDT_TIMEOUT_SEC 15
+#define HEAP_LOG_INTERVAL_MS 60000
+
+/* ===================== BLYNK VIRTUAL PINS ===================== */
+#define VPIN_ALL_ON V9
+#define VPIN_ALL_OFF V10
+#define VPIN_REBOOT V11
+
+/* ===================== SYSTEM STATES ===================== */
+enum SystemState { STATE_AP,
+                   STATE_NORMAL };
+enum WifiState { WIFI_IDLE,
+                 WIFI_CONNECTING,
+                 WIFI_CONNECTED };
+enum LedState { LED_AP,
+                LED_CONNECTING,
+                LED_ONLINE,
+                LED_OTA };
+
+extern Preferences pref;
+
+extern SystemState systemState;
+extern WifiState wifiState;
+extern LedState ledState;
+
+extern bool otaActive;
+extern bool seqActive;
+extern bool wifiConnectedFlag;
+
+extern const uint8_t relayPin[RELAY_COUNT];
+extern const uint8_t switchPin[RELAY_COUNT];
+extern const uint8_t vPin[RELAY_COUNT];
+extern bool relayState[RELAY_COUNT];

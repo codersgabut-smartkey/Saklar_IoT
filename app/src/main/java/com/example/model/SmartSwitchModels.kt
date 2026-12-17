@@ -2,14 +2,14 @@ package com.example.model
 
 /**
  * Hardware and protocol specification constants matching
- * SMART SWITCH - ESP32 8-CHANNEL RELAY CONTROLLER (Firmware v2.1.0, SARAMA TECHNO).
+ * SMART SWITCH - ESP32 8-CHANNEL RELAY CONTROLLER (Firmware v2.3.0, SARAMA TECHNO).
  */
 object FirmwareSpec {
     const val PROJECT_NAME = "SAKLAR PINTAR"
     const val COMPANY = "SARAMA TECHNO"
     const val AUTHOR = "Ahmad Nurdin"
     const val YEAR = "2026"
-    const val DEFAULT_FW_VERSION = "2.1.0"
+    const val DEFAULT_FW_VERSION = "2.3.0"
     const val DEVICE_ID = "SMART_SWITCH_V1"
     const val DEVICE_HOSTNAME = "Sarama_IoT"
     const val BT_DEFAULT_PIN = "1234"

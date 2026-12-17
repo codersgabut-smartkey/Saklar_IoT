@@ -1,0 +1,177 @@
+#include "relay_ctrl.h"
+#include "net_blynk.h"
+
+Preferences pref;
+
+SystemState systemState = STATE_AP;
+WifiState wifiState = WIFI_IDLE;
+LedState ledState = LED_AP;
+
+bool otaActive = false;
+bool seqActive = false;
+bool wifiConnectedFlag = false;
+
+const uint8_t relayPin[RELAY_COUNT] = { 23, 22, 21, 19, 18, 5, 25, 26 };
+const uint8_t switchPin[RELAY_COUNT] = { 13, 12, 14, 27, 33, 32, 15, 4 };
+const uint8_t vPin[RELAY_COUNT] = { V1, V2, V3, V4, V5, V6, V7, V8 };
+bool relayState[RELAY_COUNT] = { false };
+
+static bool seqTarget = false;
+static int8_t seqIndex = 0;
+static uint32_t seqTimer = 0;
+
+static uint32_t bootTime = 0;
+static bool bootDone = false;
+
+static bool rebootArmed = false;
+static uint32_t rebootTimer = 0;
+
+static void saveRelayState(uint8_t i, bool s) {
+  char k[4];
+  snprintf(k, sizeof(k), "R%d", i);
+  pref.putBool(k, s);
+}
+
+static void applyRelayPin(uint8_t i) {
+  digitalWrite(relayPin[i], relayState[i] ? RELAY_ON : RELAY_OFF);
+}
+
+void initRelayHardware() {
+  for (uint8_t i = 0; i < RELAY_COUNT; i++) {
+    pinMode(relayPin[i], OUTPUT);
+    pinMode(switchPin[i], INPUT_PULLUP);
+    char k[4];
+    snprintf(k, sizeof(k), "R%d", i);
+    relayState[i] = pref.getBool(k, false);
+    applyRelayPin(i);
+  }
+}
+
+void syncRelayOutputs(uint8_t i) {
+  if (i >= RELAY_COUNT) return;
+  notifyRelayChanged(i, relayState[i]);
+}
+
+void setRelay(uint8_t i, bool s) {
+  if (i >= RELAY_COUNT || otaActive || seqActive) return;
+  if (relayState[i] == s) return;
+
+  relayState[i] = s;
+  applyRelayPin(i);
+  saveRelayState(i, s);
+  notifyRelayChanged(i, s);
+}
+
+void setAllRelay(bool s) {
+  if (otaActive || seqActive) return;
+  seqActive = true;
+  seqTarget = s;
+  seqIndex = s ? 0 : RELAY_COUNT - 1;
+  seqTimer = millis();
+}
+
+void processSeq() {
+  if (!seqActive || otaActive) return;
+  if (millis() - seqTimer < SEQ_DELAY) return;
+
+  if (seqIndex < 0 || seqIndex >= RELAY_COUNT) {
+    seqActive = false;
+    return;
+  }
+
+  uint8_t idx = (uint8_t)seqIndex;
+  relayState[idx] = seqTarget;
+  applyRelayPin(idx);
+  saveRelayState(idx, seqTarget);
+  notifyRelayChanged(idx, seqTarget);
+
+  seqIndex += seqTarget ? 1 : -1;
+  seqTimer = millis();
+}
+
+void readSwitch() {
+  if (otaActive || seqActive) return;
+
+  static uint8_t last[RELAY_COUNT], stable[RELAY_COUNT];
+  static uint32_t db[RELAY_COUNT];
+  static bool init = false;
+
+  uint32_t now = millis();
+  if (!init) {
+    for (uint8_t i = 0; i < RELAY_COUNT; i++) {
+      last[i] = stable[i] = digitalRead(switchPin[i]);
+      db[i] = now;
+    }
+    init = true;
+    return;
+  }
+
+  for (uint8_t i = 0; i < RELAY_COUNT; i++) {
+    uint8_t r = digitalRead(switchPin[i]);
+    if (r != last[i]) {
+      last[i] = r;
+      db[i] = now;
+    }
+    if ((now - db[i]) > DEBOUNCE_MS && r != stable[i]) {
+      stable[i] = r;
+      setRelay(i, r == LOW);
+    }
+  }
+}
+
+void handleBoot() {
+  bool p = (digitalRead(BOOT_PIN) == LOW);
+  uint32_t now = millis();
+
+  if (p && bootTime == 0) {
+    bootTime = now;
+    bootDone = false;
+  }
+  if (!p) {
+    bootTime = 0;
+    bootDone = false;
+    return;
+  }
+
+  uint32_t d = now - bootTime;
+  if (d >= FACTORY_MS && !bootDone) {
+    bootDone = true;
+    Serial.println("FACTORY RESET...");
+    pref.clear();
+    delay(300);
+    ESP.restart();
+  } else if (d >= WIFI_RESET_MS && !bootDone) {
+    bootDone = true;
+    Serial.println("WIFI RESET -> AP MODE...");
+    pref.putBool("cfg", false);
+    delay(300);
+    ESP.restart();
+  }
+}
+
+void restartDevice(const char* source) {
+  Serial.printf("REBOOT EXECUTED from %s (Free Heap: %u)\n", source, ESP.getFreeHeap());
+  notifyRebootExecuting();
+  delay(300);
+  ESP.restart();
+}
+
+void requestReboot(const char* source) {
+  if (otaActive || seqActive) return;
+
+  uint32_t now = millis();
+  if (rebootArmed && (now - rebootTimer >= REBOOT_ARM_WINDOW_MS)) {
+    rebootArmed = false;
+  }
+
+  if (!rebootArmed) {
+    rebootArmed = true;
+    rebootTimer = now;
+    Serial.printf("REBOOT ARMED from %s\n", source);
+    notifyRebootArmed();
+    return;
+  }
+
+  rebootArmed = false;
+  restartDevice(source);
+}
