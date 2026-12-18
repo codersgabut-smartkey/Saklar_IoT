@@ -42,6 +42,10 @@ object FirmwareSpec {
     const val BT_CMD_WIFI_SETUP = 'W'
     const val BT_CMD_QUERY_IP = 'I'
     const val DEFAULT_OTA_HOST = "Sarama_IoT.local"
+    const val GITHUB_OWNER = "codersgabut-smartkey"
+    const val GITHUB_REPO = "Saklar_IoT"
+    const val GITHUB_RELEASE_TAG = "latest-apk"
+    const val GITHUB_RELEASES_PAGE_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
 
     // Active-LOW relay GPIOs and INPUT_PULLUP wall switch GPIOs
     val RELAY_GPIOS = listOf(23, 22, 21, 19, 18, 5, 25, 26)
@@ -262,4 +266,26 @@ sealed interface BtProtocolEvent {
     data object RebootArmed : BtProtocolEvent
     data object WifiSetupArmed : BtProtocolEvent
     data class RawMessage(val line: String) : BtProtocolEvent
+}
+
+data class AppReleaseInfo(
+    val tagName: String,
+    val title: String,
+    val versionName: String,
+    val versionCode: Int?,
+    val apkFileName: String,
+    val apkSizeBytes: Long,
+    val apkDownloadUrl: String,
+    val releasePageUrl: String,
+    val publishedAtUtc: String,
+    val updatedAtEpochMs: Long,
+    val releaseNotes: String
+)
+
+sealed interface AppUpdateState {
+    data object Idle : AppUpdateState
+    data object Checking : AppUpdateState
+    data class UpToDate(val latestRelease: AppReleaseInfo) : AppUpdateState
+    data class UpdateAvailable(val release: AppReleaseInfo) : AppUpdateState
+    data class Error(val message: String) : AppUpdateState
 }

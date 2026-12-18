@@ -97,10 +97,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="latest-apk"
+          VERSION_CODE="$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]//g')"
+          VERSION_NAME="$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          NOTES="$(printf 'APK Release otomatis hasil build GitHub Actions.\nversionName: %s\nversionCode: %s\nCommit: %s' "${VERSION_NAME:-1.0}" "${VERSION_CODE:-1}" "${SHORT_SHA}")"
+
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/SmartSwitch-Sarama-release.apk --clobber
+            gh release edit "$TAG" --notes "$NOTES"
           else
             gh release create "$TAG" dist/SmartSwitch-Sarama-release.apk \
               --title "Smart Switch Sarama — Latest Release APK" \
-              --notes "APK Release otomatis hasil build GitHub Actions. Unduh file SmartSwitch-Sarama-release.apk di bawah untuk langsung dipasang di Android."
+              --notes "$NOTES"
           fi

@@ -1,10 +1,14 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.ApProvisioningClient
 import com.example.data.AppPreferences
+import com.example.data.AppUpdateClient
 import com.example.data.BluetoothRelayManager
 import com.example.data.BlynkCloudClient
 import com.example.data.BtCommand
@@ -12,6 +16,7 @@ import com.example.data.BtProtocolCodec
 import com.example.data.LocalOtaClient
 import com.example.data.SettingsRepository
 import com.example.model.ApProvisioningState
+import com.example.model.AppUpdateState
 import com.example.model.BluetoothDeviceInfo
 import com.example.model.BtProtocolEvent
 import com.example.model.ChannelTimer
@@ -83,6 +88,9 @@ data class SmartSwitchUiState(
     val lastBtName: String = "",
     val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
     val otaState: OtaUpdateState = OtaUpdateState.Idle,
+    val appVersionName: String = BuildConfig.VERSION_NAME,
+    val appVersionCode: Int = BuildConfig.VERSION_CODE,
+    val appUpdateState: AppUpdateState = AppUpdateState.Idle,
     val apState: ApProvisioningState = ApProvisioningState.Idle,
     val consoleLogs: List<ConsoleLogEntry> = emptyList()
 ) {
@@ -116,6 +124,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     private val blynkClient = BlynkCloudClient()
     private val apClient = ApProvisioningClient()
     private val localOtaClient = LocalOtaClient()
+    private val appUpdateClient = AppUpdateClient()
 
     private val _uiState = MutableStateFlow(SmartSwitchUiState())
     val uiState: StateFlow<SmartSwitchUiState> = _uiState.asStateFlow()
@@ -151,6 +160,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             "APP",
             "Konsol ${FirmwareSpec.PROJECT_NAME} siap (${FirmwareSpec.DEVICE_ID} v${FirmwareSpec.DEFAULT_FW_VERSION})"
         )
+        checkForAppUpdate(manual = false)
     }
 
     private fun observeBluetoothAdapterState() {
@@ -1450,6 +1460,67 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun resetLocalOtaState() {
         if (_uiState.value.otaState is OtaUpdateState.Uploading) return
         _uiState.update { it.copy(otaState = OtaUpdateState.Idle) }
+    }
+
+    // ==================== ANDROID APP UPDATE (GITHUB RELEASES) ====================
+
+    fun checkForAppUpdate(manual: Boolean = true) {
+        if (_uiState.value.appUpdateState is AppUpdateState.Checking) return
+        viewModelScope.launch {
+            if (manual) {
+                _uiState.update { it.copy(appUpdateState = AppUpdateState.Checking) }
+                appendLog(LogDirection.TX, "APP", "Memeriksa update APK di GitHub Releases…")
+            }
+
+            val result = appUpdateClient.fetchLatestRelease()
+            result.onSuccess { release ->
+                val installedUpdateMs = resolveInstalledLastUpdateTimeMs()
+                val updateAvailable = appUpdateClient.isUpdateAvailable(
+                    release = release,
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    installedLastUpdateTimeMs = installedUpdateMs
+                )
+                if (updateAvailable) {
+                    _uiState.update { it.copy(appUpdateState = AppUpdateState.UpdateAvailable(release)) }
+                    appendLog(
+                        LogDirection.RX,
+                        "APP",
+                        "Update APK tersedia: ${release.apkFileName} (${release.versionName})"
+                    )
+                    if (manual) {
+                        _snackbarMessages.tryEmit("Versi aplikasi baru tersedia di GitHub Releases.")
+                    }
+                } else {
+                    _uiState.update { it.copy(appUpdateState = AppUpdateState.UpToDate(release)) }
+                    if (manual) {
+                        appendLog(LogDirection.RX, "APP", "Aplikasi sudah versi terbaru (v${BuildConfig.VERSION_NAME})")
+                        _snackbarMessages.tryEmit("Aplikasi sudah menggunakan versi terbaru.")
+                    }
+                }
+            }.onFailure { err ->
+                if (manual) {
+                    val msg = err.message ?: "Gagal memeriksa update aplikasi"
+                    _uiState.update { it.copy(appUpdateState = AppUpdateState.Error(msg)) }
+                    appendLog(LogDirection.ERR, "APP", msg)
+                    _snackbarMessages.tryEmit(msg)
+                }
+            }
+        }
+    }
+
+    private fun resolveInstalledLastUpdateTimeMs(): Long {
+        val app = getApplication<Application>()
+        return runCatching {
+            val pm = app.packageManager
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(app.packageName, 0)
+            }
+            info.lastUpdateTime
+        }.getOrDefault(0L)
     }
 
     // ==================== HELPERS ====================

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.Info
@@ -60,9 +61,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.AppUpdateState
 import com.example.model.FirmwareSpec
 import com.example.model.LogDirection
 import com.example.model.ThemeMode
+import com.example.ui.components.AppUpdateLayer
 import com.example.ui.components.LocalOtaUpdateLayer
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.viewmodel.SmartSwitchUiState
@@ -74,6 +77,11 @@ private enum class DeviceSubTab(val label: String, val icon: ImageVector) {
     GUIDE("Panduan", Icons.Rounded.Info)
 }
 
+private enum class UpdateSection(val label: String) {
+    APP_APK("Aplikasi (APK)"),
+    ESP32_FIRMWARE("Firmware (ESP32)")
+}
+
 @Composable
 fun DeviceDiagnosticsScreen(
     state: SmartSwitchUiState,
@@ -81,6 +89,7 @@ fun DeviceDiagnosticsScreen(
     onQueryFirmware: () -> Unit,
     onSyncNow: () -> Unit,
     onClearLogs: () -> Unit,
+    onCheckAppUpdate: () -> Unit,
     onDiscoverOtaDevice: () -> Unit,
     onCheckOtaDevice: (String) -> Unit,
     onUploadOtaFirmware: (host: String, fileName: String, bytes: ByteArray) -> Unit,
@@ -88,6 +97,8 @@ fun DeviceDiagnosticsScreen(
     modifier: Modifier = Modifier
 ) {
     var selectedSubTab by rememberSaveable { mutableStateOf(DeviceSubTab.OTA) }
+    var selectedUpdateSection by rememberSaveable { mutableStateOf(UpdateSection.APP_APK) }
+    val hasAppUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable
     val cs = MaterialTheme.colorScheme
     val topGlow = cs.primary.copy(alpha = 0.10f)
     val bgBrush = remember(cs.background, topGlow) {
@@ -177,14 +188,93 @@ fun DeviceDiagnosticsScreen(
                     .weight(1f)
             ) {
                 when (selectedSubTab) {
-                    DeviceSubTab.OTA -> LocalOtaUpdateLayer(
-                        otaHost = state.otaHost,
-                        otaState = state.otaState,
-                        onDiscoverDevice = onDiscoverOtaDevice,
-                        onCheckDevice = onCheckOtaDevice,
-                        onUploadFirmware = onUploadOtaFirmware,
-                        onResetState = onResetOtaState
-                    )
+                    DeviceSubTab.OTA -> Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            UpdateSection.entries.forEach { section ->
+                                val active = selectedUpdateSection == section
+                                val showDot = section == UpdateSection.APP_APK && hasAppUpdate
+                                Surface(
+                                    onClick = { selectedUpdateSection = section },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (active) cs.secondaryContainer else cs.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (active) cs.secondary else cs.outlineVariant
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("update_section_${section.name.lowercase()}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = if (section == UpdateSection.APP_APK) {
+                                                Icons.Rounded.Android
+                                            } else {
+                                                Icons.Rounded.SystemUpdate
+                                            },
+                                            contentDescription = null,
+                                            tint = if (active) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = section.label,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = if (active) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (showDot) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(cs.primary)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            when (selectedUpdateSection) {
+                                UpdateSection.APP_APK -> AppUpdateLayer(
+                                    currentVersionName = state.appVersionName,
+                                    currentVersionCode = state.appVersionCode,
+                                    updateState = state.appUpdateState,
+                                    onCheckUpdate = onCheckAppUpdate
+                                )
+
+                                UpdateSection.ESP32_FIRMWARE -> LocalOtaUpdateLayer(
+                                    otaHost = state.otaHost,
+                                    otaState = state.otaState,
+                                    onDiscoverDevice = onDiscoverOtaDevice,
+                                    onCheckDevice = onCheckOtaDevice,
+                                    onUploadFirmware = onUploadOtaFirmware,
+                                    onResetState = onResetOtaState
+                                )
+                            }
+                        }
+                    }
 
                     DeviceSubTab.CONSOLE -> ProtocolConsoleLayer(
                         state = state,

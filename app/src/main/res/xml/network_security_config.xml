@@ -3,8 +3,10 @@
     <!-- Local LAN HTTP required for ESP32 AP (192.168.4.1) and local WiFi OTA (RFC1918 / .local).
          LocalOtaClient strictly validates private LAN IPs/.local hostnames in code. -->
     <base-config cleartextTrafficPermitted="true" />
-    <!-- Strictly enforce HTTPS for all Blynk Cloud endpoints -->
+    <!-- Strictly enforce HTTPS for Blynk Cloud and GitHub Releases endpoints -->
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">blynk.cloud</domain>
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
     </domain-config>
 </network-security-config>

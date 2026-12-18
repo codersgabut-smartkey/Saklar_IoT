@@ -24,6 +24,8 @@ import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.SettingsInputAntenna
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +55,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.model.AppUpdateState
 import com.example.ui.screens.ConnectSetupScreen
 import com.example.ui.screens.ControlDashboardScreen
 import com.example.ui.screens.DeviceDiagnosticsScreen
@@ -165,16 +168,26 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 containerColor = MaterialTheme.colorScheme.surface,
                                 tonalElevation = 0.dp
                             ) {
+                                val hasAppUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable
                                 AppDestination.entries.forEach { dest ->
                                     val selected = dest == currentDestination
                                     NavigationBarItem(
                                         selected = selected,
                                         onClick = { currentDestination = dest },
                                         icon = {
-                                            Icon(
-                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                contentDescription = stringResource(dest.labelRes)
-                                            )
+                                            if (dest == AppDestination.DEVICE && hasAppUpdate) {
+                                                BadgedBox(badge = { Badge() }) {
+                                                    Icon(
+                                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                        contentDescription = stringResource(dest.labelRes)
+                                                    )
+                                                }
+                                            } else {
+                                                Icon(
+                                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                    contentDescription = stringResource(dest.labelRes)
+                                                )
+                                            }
                                         },
                                         label = { Text(stringResource(dest.labelRes)) },
                                         modifier = Modifier.testTag("nav_${dest.route}")
@@ -191,6 +204,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                         .padding(innerPadding)
                 ) {
                     if (useNavigationRail) {
+                        val hasAppUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable
                         NavigationRail(
                             containerColor = MaterialTheme.colorScheme.surface
                         ) {
@@ -200,10 +214,19 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                     selected = selected,
                                     onClick = { currentDestination = dest },
                                     icon = {
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = stringResource(dest.labelRes)
-                                        )
+                                        if (dest == AppDestination.DEVICE && hasAppUpdate) {
+                                            BadgedBox(badge = { Badge() }) {
+                                                Icon(
+                                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                    contentDescription = stringResource(dest.labelRes)
+                                                )
+                                            }
+                                        } else {
+                                            Icon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = stringResource(dest.labelRes)
+                                            )
+                                        }
                                     },
                                     label = { Text(stringResource(dest.labelRes)) },
                                     modifier = Modifier.testTag("rail_${dest.route}")
@@ -267,6 +290,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onQueryFirmware = viewModel::queryFirmwareVersion,
                                 onSyncNow = viewModel::syncRelaysNow,
                                 onClearLogs = viewModel::clearConsoleLogs,
+                                onCheckAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
                                 onDiscoverOtaDevice = viewModel::discoverLocalOtaDevice,
                                 onCheckOtaDevice = viewModel::checkLocalOtaDevice,
                                 onUploadOtaFirmware = viewModel::uploadLocalOtaFirmware,
