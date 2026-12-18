@@ -97,7 +97,7 @@ class AppUpdateClientTest {
 
         // Newer versionCode
         assertTrue(client.isUpdateAvailable(release, currentVersionCode = 1, currentVersionName = "1.0"))
-        // Same versionCode, installed recently after asset update -> up to date
+        // Same versionCode -> always up to date (1 update only happens 1x)
         assertFalse(
             client.isUpdateAvailable(
                 release,
@@ -106,8 +106,8 @@ class AppUpdateClientTest {
                 installedLastUpdateTimeMs = release.updatedAtEpochMs + 10_000L
             )
         )
-        // Same versionCode, rolling CI build uploaded 1 hour after local APK install -> update available
-        assertTrue(
+        // Same versionCode even with newer CI asset timestamp -> must NOT re-update
+        assertFalse(
             client.isUpdateAvailable(
                 release,
                 currentVersionCode = 2,

@@ -171,8 +171,8 @@ fun SettingsHubScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 860.dp)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             // Elevated Header Row with live transport pill
             Row(
@@ -184,20 +184,20 @@ fun SettingsHubScreen(
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
                     Text(
                         text = "Pengaturan",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = cs.onBackground
                     )
                     Text(
                         text = when (selectedSection) {
-                            SettingsSection.CONNECTIVITY -> "Jalur Bluetooth, Blynk & penyiapan Wi-Fi alat"
-                            SettingsSection.SYSTEM -> "Tema antarmuka, kontrol alat & spesifikasi"
-                            SettingsSection.APP_UPDATE -> "Versi terpasang & pembaruan APK otomatis"
+                            SettingsSection.CONNECTIVITY -> "Bluetooth, Blynk & penyiapan Wi-Fi alat"
+                            SettingsSection.SYSTEM -> "Tema, kontrol alat & spesifikasi"
+                            SettingsSection.APP_UPDATE -> "Versi & pembaruan APK otomatis"
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -341,15 +341,12 @@ private fun SystemAndThemeLayer(
     var showWifiSetupConfirm by remember { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
-        // 1. Live Device Overview Strip
+        // 1. Compact Live Device Overview Strip
         val isConnected = state.isActiveTransportConnected
-        val connText = when (val c = state.activeConnectionState) {
+        val connText = when (state.activeConnectionState) {
             is ConnectionState.Connected -> if (isBlynk) "Terhubung ke Blynk" else "Bluetooth Aktif"
             is ConnectionState.Connecting -> "Menyambungkan…"
             is ConnectionState.Error -> "Koneksi bermasalah"
@@ -363,7 +360,7 @@ private fun SystemAndThemeLayer(
         }
 
         Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(16.dp),
             color = cs.surfaceContainerLow,
             border = BorderStroke(1.dp, cs.outlineVariant),
             modifier = Modifier.fillMaxWidth()
@@ -381,7 +378,7 @@ private fun SystemAndThemeLayer(
                             )
                         )
                     )
-                    .padding(14.dp)
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -390,35 +387,35 @@ private fun SystemAndThemeLayer(
                 ) {
                     Row(
                         modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(11.dp),
                             color = (if (isConnected) palette.activeLed else cs.primary).copy(alpha = 0.16f),
                             border = BorderStroke(
                                 1.dp,
                                 (if (isConnected) palette.activeLed else cs.primary).copy(alpha = 0.35f)
                             ),
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = if (isBlynk) Icons.Rounded.CloudQueue else Icons.Rounded.Bluetooth,
                                 contentDescription = null,
                                 tint = if (isConnected) palette.activeLed else cs.primary,
-                                modifier = Modifier.padding(10.dp)
+                                modifier = Modifier.padding(8.dp)
                             )
                         }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
                                 text = FirmwareSpec.DEVICE_HOSTNAME,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = cs.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(
@@ -689,17 +686,17 @@ private fun ThemePreviewCard(
             .testTag("theme_mode_${mode.name.lowercase()}")
     ) {
         Column(
-            modifier = Modifier.padding(10.dp),
+            modifier = Modifier.padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             // Miniature UI swatch
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, cs.outlineVariant.copy(alpha = 0.8f), RoundedCornerShape(10.dp))
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .border(1.dp, cs.outlineVariant.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
             ) {
                 when (mode) {
                     ThemeMode.DARK -> ThemeSwatchContent(
@@ -841,21 +838,21 @@ private fun SystemActionSettingRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
             shape = CircleShape,
             color = accent.copy(alpha = 0.14f),
             border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
-            modifier = Modifier.size(42.dp)
+            modifier = Modifier.size(36.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = accent,
-                modifier = Modifier.padding(10.dp)
+                modifier = Modifier.padding(8.dp)
             )
         }
 
@@ -950,14 +947,14 @@ private fun SpecTile(
 ) {
     val cs = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(13.dp),
         color = cs.surfaceContainerLow,
         border = BorderStroke(1.dp, cs.outlineVariant),
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

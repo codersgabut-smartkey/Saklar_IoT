@@ -178,6 +178,51 @@ data class ChannelTimer(
         }
 }
 
+/**
+ * Recurring daily schedule evaluated in local time while the app is running.
+ * daysOfWeek uses ISO values: 1 = Sen, 2 = Sel, 3 = Rab, 4 = Kam, 5 = Jum, 6 = Sab, 7 = Min.
+ */
+data class DailySchedule(
+    val id: String,
+    val label: String,
+    val channelIndex: Int,
+    val targetOn: Boolean,
+    val hour: Int,
+    val minute: Int,
+    val daysOfWeek: Set<Int> = setOf(1, 2, 3, 4, 5, 6, 7),
+    val enabled: Boolean = true
+) {
+    val formattedTime: String
+        get() = String.format("%02d:%02d", hour.coerceIn(0, 23), minute.coerceIn(0, 59))
+
+    val daysSummary: String
+        get() {
+            val sorted = daysOfWeek.filter { it in 1..7 }.sorted()
+            return when {
+                sorted.size == 7 -> "Setiap hari"
+                sorted == listOf(1, 2, 3, 4, 5) -> "Hari kerja"
+                sorted == listOf(6, 7) -> "Akhir pekan"
+                sorted.isEmpty() -> "Tidak ada hari"
+                else -> sorted.joinToString(", ") { dayShortLabel(it) }
+            }
+        }
+
+    companion object {
+        val ALL_DAYS = listOf(1, 2, 3, 4, 5, 6, 7)
+
+        fun dayShortLabel(isoDay: Int): String = when (isoDay) {
+            1 -> "Sen"
+            2 -> "Sel"
+            3 -> "Rab"
+            4 -> "Kam"
+            5 -> "Jum"
+            6 -> "Sab"
+            7 -> "Min"
+            else -> ""
+        }
+    }
+}
+
 enum class ControlMode {
     BLUETOOTH,
     CLOUD

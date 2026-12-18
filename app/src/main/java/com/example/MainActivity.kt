@@ -166,7 +166,8 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
     SmartSwitchTheme(themeMode = state.themeMode) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavigationRail = maxWidth >= 600.dp
-            val hasAppUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable
+            val hasAppUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable ||
+                state.appUpdateState is AppUpdateState.ReadyToInstall
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
@@ -259,6 +260,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                     settingsSection = SettingsSection.CONNECTIVITY
                                     currentDestination = AppDestination.SETTINGS
                                 },
+                                onReconnectLastBt = viewModel::reconnectLastBluetooth,
                                 onUpdateChannel = viewModel::updateChannelCustomization,
                                 onSetTimer = viewModel::setChannelTimer,
                                 onCancelTimer = viewModel::cancelChannelTimer,
@@ -273,9 +275,16 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
 
                             AppDestination.SCHEDULES -> ScenesTimersScreen(
                                 state = state,
+                                onOpenConnect = {
+                                    settingsSection = SettingsSection.CONNECTIVITY
+                                    currentDestination = AppDestination.SETTINGS
+                                },
                                 onExecuteScene = viewModel::executeScene,
                                 onSaveScene = viewModel::saveScene,
                                 onDeleteScene = viewModel::deleteScene,
+                                onSaveDailySchedule = viewModel::saveDailySchedule,
+                                onToggleDailySchedule = viewModel::toggleDailySchedule,
+                                onDeleteDailySchedule = viewModel::deleteDailySchedule,
                                 onSetTimer = viewModel::setChannelTimer,
                                 onCancelTimer = viewModel::cancelChannelTimer
                             )
@@ -289,7 +298,11 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onDiscoverOtaDevice = viewModel::discoverLocalOtaDevice,
                                 onCheckOtaDevice = viewModel::checkLocalOtaDevice,
                                 onUploadOtaFirmware = viewModel::uploadLocalOtaFirmware,
-                                onResetOtaState = viewModel::resetLocalOtaState
+                                onResetOtaState = viewModel::resetLocalOtaState,
+                                onOpenConnect = {
+                                    settingsSection = SettingsSection.CONNECTIVITY
+                                    currentDestination = AppDestination.SETTINGS
+                                }
                             )
 
                             AppDestination.SETTINGS -> SettingsHubScreen(

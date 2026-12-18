@@ -2,6 +2,9 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -26,14 +26,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,11 +61,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.ControlMode
+import com.example.model.DailySchedule
 import com.example.model.FirmwareSpec
 import com.example.model.RelayChannel
 import com.example.model.SmartScene
 import com.example.ui.components.ChannelTimerDialog
+import com.example.ui.components.ConnectionAlertBanner
+import com.example.ui.components.DailyScheduleDialog
 import com.example.ui.components.OemMonoBadge
+import com.example.ui.components.OemSectionHeader
 import com.example.ui.components.OemStatusBanner
 import com.example.ui.components.OemVisualState
 import com.example.ui.components.SceneEditorDialog
@@ -75,9 +84,13 @@ import com.example.viewmodel.SmartSwitchUiState
 @Composable
 fun ScenesTimersScreen(
     state: SmartSwitchUiState,
+    onOpenConnect: () -> Unit,
     onExecuteScene: (SmartScene) -> Unit,
     onSaveScene: (SmartScene) -> Unit,
     onDeleteScene: (String) -> Unit,
+    onSaveDailySchedule: (DailySchedule) -> Unit,
+    onToggleDailySchedule: (String, Boolean) -> Unit,
+    onDeleteDailySchedule: (String) -> Unit,
     onSetTimer: (Int, Int, Boolean) -> Unit,
     onCancelTimer: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -93,8 +106,10 @@ fun ScenesTimersScreen(
     var timerTarget by remember { mutableStateOf<RelayChannel?>(null) }
     var editingScene by remember { mutableStateOf<SmartScene?>(null) }
     var creatingScene by remember { mutableStateOf(false) }
+    var editingSchedule by remember { mutableStateOf<DailySchedule?>(null) }
+    var creatingSchedule by remember { mutableStateOf(false) }
 
-    val topGlow = accent.copy(alpha = 0.08f)
+    val topGlow = accent.copy(alpha = if (isDark) 0.12f else 0.08f)
     val bgBrush = remember(cs.background, topGlow) {
         Brush.verticalGradient(colors = listOf(topGlow, cs.background, cs.background))
     }
@@ -109,24 +124,29 @@ fun ScenesTimersScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 860.dp),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // Header
+            // Elevated Header matching Pengaturan style
             item(key = "schedules_header") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                    ) {
                         Text(
                             text = "Jadwal & Skenario",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = cs.onBackground
                         )
                         Text(
-                            text = "Pewaktu otomatis & kendali beberapa saklar sekaligus",
+                            text = "Jadwal harian, hitung mundur & kendali cepat",
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -160,7 +180,7 @@ fun ScenesTimersScreen(
                                 role = Role.Button,
                                 onClick = { creatingScene = true }
                             )
-                            .padding(horizontal = 13.dp)
+                            .padding(horizontal = 14.dp)
                             .testTag("add_scene_button"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -175,7 +195,7 @@ fun ScenesTimersScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Buat",
+                                text = "Skenario",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = onAccent
                             )
@@ -184,186 +204,326 @@ fun ScenesTimersScreen(
                 }
             }
 
-            if (!state.isActiveTransportConnected) {
-                item(key = "schedules_offline_notice") {
-                    OemStatusBanner(
-                        state = OemVisualState.OFFLINE,
-                        title = "Alat Belum Terhubung",
-                        subtitle = "Hubungkan ${FirmwareSpec.DEVICE_HOSTNAME} lewat Bluetooth atau Blynk agar pewaktu & skenario dapat berjalan."
-                    )
+            // Shared prominent disconnect warning banner
+            item(key = "schedules_offline_notice") {
+                ConnectionAlertBanner(
+                    connectionState = state.activeConnectionState,
+                    controlMode = state.controlMode,
+                    actionLabel = "Koneksi",
+                    onAction = onOpenConnect
+                )
+            }
+
+            // Section 1: Recurring Daily Schedules
+            item(key = "daily_schedules_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OemSectionHeader(
+                            icon = Icons.Rounded.Schedule,
+                            title = "Jadwal Harian (${state.dailySchedules.count { it.enabled }})",
+                            accent = cs.primary
+                        )
+                        TextButton(
+                            onClick = { creatingSchedule = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("add_daily_schedule_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Tambah Jadwal",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = cs.surface,
+                        border = BorderStroke(1.dp, cs.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (state.dailySchedules.isEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Belum ada jadwal jam harian (aktif saat aplikasi dibuka).",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        } else {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                state.dailySchedules.forEachIndexed { index, schedule ->
+                                    val channel = state.channels.getOrNull(schedule.channelIndex)
+                                    val chName = channel?.name ?: "Saklar ${schedule.channelIndex + 1}"
+                                    val rowInteraction = remember { MutableInteractionSource() }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(
+                                                interactionSource = rowInteraction,
+                                                indication = ripple(color = cs.primary),
+                                                role = Role.Button,
+                                                onClick = { editingSchedule = schedule }
+                                            )
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                            .testTag("daily_schedule_row_${schedule.id}"),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (schedule.enabled) cs.primaryContainer else cs.surfaceContainerHigh,
+                                            modifier = Modifier.padding(vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = schedule.formattedTime,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = if (schedule.enabled) cs.primary else cs.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = schedule.label.ifBlank { chName },
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = if (schedule.enabled) cs.onSurface else cs.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                OemMonoBadge(
+                                                    text = if (schedule.targetOn) "NYALA" else "MATI",
+                                                    containerColor = if (schedule.targetOn) {
+                                                        cs.secondaryContainer
+                                                    } else {
+                                                        cs.errorContainer
+                                                    },
+                                                    contentColor = if (schedule.targetOn) {
+                                                        cs.secondary
+                                                    } else {
+                                                        cs.error
+                                                    },
+                                                    borderColor = Color.Transparent
+                                                )
+                                            }
+                                            Text(
+                                                text = "$chName • ${schedule.daysSummary}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = cs.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+
+                                        Switch(
+                                            checked = schedule.enabled,
+                                            onCheckedChange = { checked ->
+                                                onToggleDailySchedule(schedule.id, checked)
+                                            },
+                                            modifier = Modifier.testTag("daily_schedule_toggle_${schedule.id}")
+                                        )
+                                    }
+
+                                    if (index < state.dailySchedules.lastIndex) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 16.dp),
+                                            color = cs.outlineVariant.copy(alpha = 0.6f)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Berjalan otomatis saat aplikasi aktif di ponsel.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant.copy(alpha = 0.85f),
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
-            // Section 1: Countdown Timers
+            // Section 2: Countdown Timers
             item(key = "timers_section_card") {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = cs.surface,
-                    border = BorderStroke(1.dp, cs.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(11.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Timer,
-                                    contentDescription = null,
-                                    tint = cs.tertiary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Pewaktu Otomatis",
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = cs.onSurface
-                                )
+                        OemSectionHeader(
+                            icon = Icons.Rounded.Timer,
+                            title = "Pewaktu Hitung Mundur",
+                            accent = cs.tertiary
+                        )
+                        OemMonoBadge(
+                            text = "${state.activeTimers.size} AKTIF",
+                            containerColor = if (state.activeTimers.isNotEmpty()) {
+                                cs.tertiaryContainer
+                            } else {
+                                cs.surfaceContainerHigh
+                            },
+                            contentColor = if (state.activeTimers.isNotEmpty()) {
+                                cs.tertiary
+                            } else {
+                                cs.onSurfaceVariant
+                            },
+                            borderColor = if (state.activeTimers.isNotEmpty()) {
+                                cs.tertiary.copy(alpha = 0.45f)
+                            } else {
+                                cs.outlineVariant
                             }
-                            OemMonoBadge(
-                                text = "${state.activeTimers.size} AKTIF",
-                                containerColor = if (state.activeTimers.isNotEmpty()) {
-                                    cs.tertiaryContainer
-                                } else {
-                                    cs.surfaceContainerHigh
-                                },
-                                contentColor = if (state.activeTimers.isNotEmpty()) {
-                                    cs.tertiary
-                                } else {
-                                    cs.onSurfaceVariant
-                                },
-                                borderColor = if (state.activeTimers.isNotEmpty()) {
-                                    cs.tertiary.copy(alpha = 0.45f)
-                                } else {
-                                    cs.outlineVariant
-                                }
-                            )
-                        }
+                        )
+                    }
 
-                        if (state.activeTimers.isNotEmpty()) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                state.activeTimers.entries.sortedBy { it.key }.forEach { (idx, timer) ->
-                                    val channel = state.channels.getOrNull(idx)
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = cs.tertiaryContainer.copy(alpha = 0.45f),
-                                        border = BorderStroke(1.dp, cs.tertiary.copy(alpha = 0.5f)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = cs.surface,
+                        border = BorderStroke(1.dp, cs.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (state.activeTimers.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    state.activeTimers.entries.sortedBy { it.key }.forEach { (idx, timer) ->
+                                        val channel = state.channels.getOrNull(idx)
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = cs.tertiaryContainer.copy(alpha = 0.45f),
+                                            border = BorderStroke(1.dp, cs.tertiary.copy(alpha = 0.45f)),
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Column(
-                                                modifier = Modifier.weight(1f),
-                                                verticalArrangement = Arrangement.spacedBy(1.dp)
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = channel?.name ?: "Saklar ${idx + 1}",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    color = cs.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "Otomatis ${if (timer.targetOn) "Nyala" else "Mati"} • ${timer.formattedRemaining}",
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontFamily = JetBrainsMonoFontFamily,
-                                                        fontWeight = FontWeight.Bold
-                                                    ),
-                                                    color = cs.tertiary
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { onCancelTimer(idx) },
-                                                modifier = Modifier.testTag("cancel_active_timer_$idx")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = "Batalkan pewaktu ${channel?.name ?: "Saklar ${idx + 1}"}",
-                                                    tint = cs.onSurfaceVariant
-                                                )
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                                ) {
+                                                    Text(
+                                                        text = channel?.name ?: "Saklar ${idx + 1}",
+                                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                        color = cs.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "Otomatis ${if (timer.targetOn) "Nyala" else "Mati"} • ${timer.formattedRemaining}",
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontFamily = JetBrainsMonoFontFamily,
+                                                            fontWeight = FontWeight.Bold
+                                                        ),
+                                                        color = cs.tertiary
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { onCancelTimer(idx) },
+                                                    modifier = Modifier.testTag("cancel_active_timer_$idx")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Close,
+                                                        contentDescription = "Batalkan pewaktu ${channel?.name ?: "Saklar ${idx + 1}"}",
+                                                        tint = cs.onSurfaceVariant
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
+                            } else {
+                                Text(
+                                    text = "Ketuk saklar di bawah untuk mengatur hitung mundur nyala atau mati otomatis.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
                             }
-                        } else {
-                            Text(
-                                text = "Ketuk saklar di bawah untuk mengatur pewaktu nyala atau mati otomatis.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cs.onSurfaceVariant
-                            )
-                        }
 
-                        // Compact 2x4 quick channel timer picker
-                        val channelRows = state.channels.chunked(2)
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            channelRows.forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    pair.forEach { ch ->
-                                        val activeTimer = state.activeTimers[ch.index]
-                                        val chSig = remember(ch.iconType, ch.index, isDark) {
-                                            relayAccentFor(ch.iconType, ch.index, isDark)
-                                        }
-                                        val chAccent = if (activeTimer != null) cs.tertiary else chSig.accent
-                                        val timerInteraction = remember { MutableInteractionSource() }
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(50.dp)
-                                                .tactilePressScale(timerInteraction, pressedScale = 0.96f)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(
-                                                    if (activeTimer != null) {
-                                                        cs.tertiaryContainer.copy(alpha = 0.42f)
-                                                    } else {
-                                                        cs.surfaceContainer
-                                                    }
-                                                )
-                                                .border(
-                                                    1.dp,
-                                                    if (activeTimer != null) cs.tertiary.copy(alpha = 0.65f)
-                                                    else chAccent.copy(alpha = 0.28f),
-                                                    RoundedCornerShape(14.dp)
-                                                )
-                                                .clickable(
-                                                    interactionSource = timerInteraction,
-                                                    indication = ripple(color = chAccent),
-                                                    role = Role.Button,
-                                                    onClick = { timerTarget = ch }
-                                                )
-                                                .padding(horizontal = 8.dp)
-                                                .testTag("schedule_timer_ch_${ch.index}"),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxSize(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            val channelRows = state.channels.chunked(4)
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                channelRows.forEach { group ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        group.forEach { ch ->
+                                            val activeTimer = state.activeTimers[ch.index]
+                                            val chSig = remember(ch.iconType, ch.index, isDark) {
+                                                relayAccentFor(ch.iconType, ch.index, isDark)
+                                            }
+                                            val chAccent = if (activeTimer != null) cs.tertiary else chSig.accent
+                                            val timerInteraction = remember { MutableInteractionSource() }
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .tactilePressScale(timerInteraction, pressedScale = 0.95f)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(
+                                                        if (activeTimer != null) {
+                                                            cs.tertiaryContainer.copy(alpha = 0.42f)
+                                                        } else {
+                                                            cs.surfaceContainerLow
+                                                        }
+                                                    )
+                                                    .border(
+                                                        1.dp,
+                                                        if (activeTimer != null) cs.tertiary.copy(alpha = 0.65f)
+                                                        else cs.outlineVariant,
+                                                        RoundedCornerShape(12.dp)
+                                                    )
+                                                    .clickable(
+                                                        interactionSource = timerInteraction,
+                                                        indication = ripple(color = chAccent),
+                                                        role = Role.Button,
+                                                        onClick = { timerTarget = ch }
+                                                    )
+                                                    .padding(horizontal = 4.dp)
+                                                    .testTag("schedule_timer_ch_${ch.index}"),
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(30.dp)
-                                                        .clip(CircleShape)
-                                                        .background(chAccent.copy(alpha = 0.16f))
-                                                        .border(1.dp, chAccent.copy(alpha = 0.42f), CircleShape),
-                                                    contentAlignment = Alignment.Center
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(1.dp)
                                                 ) {
                                                     Icon(
                                                         imageVector = if (activeTimer != null) {
@@ -373,37 +533,24 @@ fun ScenesTimersScreen(
                                                         },
                                                         contentDescription = null,
                                                         tint = chAccent,
-                                                        modifier = Modifier.size(16.dp)
+                                                        modifier = Modifier.size(15.dp)
                                                     )
-                                                }
-                                                Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        text = ch.name,
-                                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                                        color = cs.onSurface,
+                                                        text = activeTimer?.formattedRemaining ?: "S${ch.channelNumber}",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = JetBrainsMonoFontFamily,
+                                                            fontWeight = FontWeight.Bold
+                                                        ),
+                                                        color = if (activeTimer != null) cs.tertiary else cs.onSurface,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
-                                                    Text(
-                                                        text = activeTimer?.formattedRemaining ?: "Saklar ${ch.channelNumber}",
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontFamily = JetBrainsMonoFontFamily
-                                                        ),
-                                                        color = if (activeTimer != null) cs.tertiary else chAccent.copy(alpha = 0.85f),
-                                                        maxLines = 1
-                                                    )
                                                 }
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Timer,
-                                                    contentDescription = null,
-                                                    tint = cs.onSurfaceVariant.copy(alpha = 0.7f),
-                                                    modifier = Modifier.size(15.dp)
-                                                )
                                             }
                                         }
-                                    }
-                                    if (pair.size == 1) {
-                                        Spacer(modifier = Modifier.weight(1f))
+                                        repeat(4 - group.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
                                     }
                                 }
                             }
@@ -412,21 +559,21 @@ fun ScenesTimersScreen(
                 }
             }
 
-            // Section 2: Smart Scenes Header
+            // Section 3: Smart Scenes Header
             item(key = "scenes_section_title") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Skenario Cepat (${state.scenes.size})",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = cs.onBackground
+                    OemSectionHeader(
+                        icon = Icons.Rounded.AutoAwesome,
+                        title = "Skenario Cepat (${state.scenes.size})",
+                        accent = accent
                     )
                     OemMonoBadge(
                         text = "BERURUTAN AMAN",
-                        containerColor = cs.surfaceContainer,
+                        containerColor = cs.surfaceContainerHigh,
                         contentColor = cs.onSurfaceVariant
                     )
                 }
@@ -437,7 +584,7 @@ fun ScenesTimersScreen(
                     OemStatusBanner(
                         state = OemVisualState.IDLE,
                         title = "Belum Ada Skenario",
-                        subtitle = "Ketuk tombol + Buat di kanan atas untuk membuat kombinasi 8 saklar."
+                        subtitle = "Ketuk tombol + Skenario di kanan atas untuk membuat kombinasi 8 saklar."
                     )
                 }
             } else {
@@ -482,18 +629,18 @@ fun ScenesTimersScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+                                .padding(start = 10.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(46.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
                                         .background(
                                             if (isRunning) {
@@ -513,13 +660,13 @@ fun ScenesTimersScreen(
                                         imageVector = if (isRunning) Icons.Rounded.PlayArrow else sceneIconFor(scene.iconKey),
                                         contentDescription = null,
                                         tint = if (isRunning) onAccent else accent,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
 
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -541,7 +688,6 @@ fun ScenesTimersScreen(
                                         )
                                     }
 
-                                    // 8-channel target preview LED strip with per-channel hardware colors
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         for (chIdx in 0 until FirmwareSpec.RELAY_COUNT) {
                                             val targetOn = scene.channelStates[chIdx] == true
@@ -588,6 +734,28 @@ fun ScenesTimersScreen(
             onDismiss = { timerTarget = null },
             onSetTimer = { mins, turnOn -> onSetTimer(target.index, mins, turnOn) },
             onCancelTimer = { onCancelTimer(target.index) }
+        )
+    }
+
+    if (creatingSchedule || editingSchedule != null) {
+        DailyScheduleDialog(
+            initialSchedule = editingSchedule,
+            channels = state.channels,
+            onDismiss = {
+                creatingSchedule = false
+                editingSchedule = null
+            },
+            onSave = { schedule ->
+                onSaveDailySchedule(schedule)
+                creatingSchedule = false
+                editingSchedule = null
+            },
+            onDelete = editingSchedule?.let { sc ->
+                {
+                    onDeleteDailySchedule(sc.id)
+                    editingSchedule = null
+                }
+            }
         )
     }
 

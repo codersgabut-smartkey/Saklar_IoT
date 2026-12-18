@@ -1,9 +1,20 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,11 +35,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BluetoothDisabled
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
+import androidx.compose.ui.draw.alpha
+import com.example.model.ConnectionState
+import com.example.model.ControlMode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -310,5 +330,206 @@ fun <T> OemSegmentedRail(
                 }
             }
         }
+    }
+}
+
+/**
+ * Shared prominent warning banner displayed across primary tabs whenever the active transport
+ * is disconnected, reconnecting, or reporting a signal/connection error.
+ */
+@Composable
+fun ConnectionAlertBanner(
+    connectionState: ConnectionState,
+    controlMode: ControlMode,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val visible = connectionState !is ConnectionState.Connected
+    val cs = MaterialTheme.colorScheme
+    val isDark = LocalOemPalette.current.isDark
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+        exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+        modifier = modifier
+    ) {
+        val isConnecting = connectionState is ConnectionState.Connecting
+        val isError = connectionState is ConnectionState.Error
+        val accent = when {
+            isError -> cs.error
+            isConnecting -> cs.tertiary
+            else -> cs.error
+        }
+        val bg = when {
+            isError -> cs.errorContainer.copy(alpha = if (isDark) 0.55f else 0.72f)
+            isConnecting -> cs.tertiaryContainer.copy(alpha = if (isDark) 0.52f else 0.70f)
+            else -> cs.errorContainer.copy(alpha = if (isDark) 0.36f else 0.48f)
+        }
+        val onAccent = when {
+            isError -> cs.onError
+            isConnecting -> cs.onTertiary
+            else -> cs.onError
+        }
+        val title = when (connectionState) {
+            is ConnectionState.Connecting -> if (controlMode == ControlMode.CLOUD) {
+                "Menghubungkan ke Blynk…"
+            } else {
+                "Menghubungkan Bluetooth…"
+            }
+            is ConnectionState.Error -> if (controlMode == ControlMode.CLOUD) {
+                "Koneksi Blynk Terkendala"
+            } else {
+                "Sinyal Bluetooth Terputus"
+            }
+            else -> if (controlMode == ControlMode.CLOUD) {
+                "Blynk Belum Terhubung"
+            } else {
+                "Bluetooth Tidak Terhubung"
+            }
+        }
+        val subtitle = when (connectionState) {
+            is ConnectionState.Connecting -> connectionState.detail.ifBlank { "Mohon tunggu sebentar." }
+            is ConnectionState.Error -> connectionState.message
+            else -> if (controlMode == ControlMode.CLOUD) {
+                "Periksa token Blynk dan koneksi internet ponsel."
+            } else {
+                "Pastikan Bluetooth aktif dan Anda berada dekat alat."
+            }
+        }
+        val icon = when {
+            isError -> Icons.Rounded.ErrorOutline
+            isConnecting -> Icons.Rounded.Sync
+            controlMode == ControlMode.CLOUD -> Icons.Rounded.CloudOff
+            else -> Icons.Rounded.BluetoothDisabled
+        }
+
+        val pulse = rememberInfiniteTransition(label = "conn_alert_pulse")
+        val pulseAlpha by pulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.45f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(700, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "conn_alert_alpha"
+        )
+
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = bg,
+            border = BorderStroke(1.dp, accent.copy(alpha = if (isDark) 0.52f else 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("connection_alert_banner")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = if (actionLabel != null && onAction != null) 6.dp else 10.dp, top = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = accent.copy(alpha = 0.16f),
+                    modifier = Modifier
+                        .size(32.dp)
+                        .alpha(if (isConnecting) pulseAlpha else 1f)
+                ) {
+                    if (isConnecting) {
+                        Box(contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = accent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.padding(7.dp)
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (!actionLabel.isNullOrBlank() && onAction != null && !isConnecting) {
+                    val interaction = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .tactilePressScale(interaction, pressedScale = 0.94f)
+                            .clip(CircleShape)
+                            .background(accent)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = ripple(color = onAccent),
+                                role = Role.Button,
+                                onClick = onAction
+                            )
+                            .padding(horizontal = 12.dp)
+                            .testTag("connection_alert_action"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = onAccent,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun OemSectionHeader(
+    icon: ImageVector,
+    title: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = accent,
+            modifier = Modifier.size(16.dp)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+            color = cs.onSurface
+        )
     }
 }

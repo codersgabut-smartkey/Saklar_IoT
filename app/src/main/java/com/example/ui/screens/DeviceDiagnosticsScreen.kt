@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -62,6 +69,7 @@ import com.example.R
 import com.example.model.FirmwareSpec
 import com.example.model.LogDirection
 import com.example.model.OtaUpdateState
+import com.example.ui.components.ConnectionAlertBanner
 import com.example.ui.components.LocalOtaUpdateLayer
 import com.example.ui.components.OemMonoBadge
 import com.example.ui.components.OemSegmentItem
@@ -87,13 +95,20 @@ fun DeviceDiagnosticsScreen(
     onCheckOtaDevice: (String) -> Unit,
     onUploadOtaFirmware: (host: String, fileName: String, bytes: ByteArray) -> Unit,
     onResetOtaState: () -> Unit,
+    onOpenConnect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedSubTab by rememberSaveable { mutableStateOf(DiagnosticsSubTab.OTA) }
     val otaInfo = (state.otaState as? OtaUpdateState.Ready)?.info
 
     val cs = MaterialTheme.colorScheme
-    val topGlow = cs.primary.copy(alpha = 0.08f)
+    val isDark = LocalOemPalette.current.isDark
+    val topGlowTarget = when (selectedSubTab) {
+        DiagnosticsSubTab.OTA -> cs.primary.copy(alpha = if (isDark) 0.12f else 0.08f)
+        DiagnosticsSubTab.CONSOLE -> cs.secondary.copy(alpha = if (isDark) 0.12f else 0.08f)
+        DiagnosticsSubTab.PINOUT -> cs.tertiary.copy(alpha = if (isDark) 0.10f else 0.07f)
+    }
+    val topGlow by animateColorAsState(targetValue = topGlowTarget, label = "diag_top_glow")
     val bgBrush = remember(cs.background, topGlow) {
         Brush.verticalGradient(colors = listOf(topGlow, cs.background, cs.background))
     }
@@ -108,9 +123,16 @@ fun DeviceDiagnosticsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 860.dp)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            ConnectionAlertBanner(
+                connectionState = state.activeConnectionState,
+                controlMode = state.controlMode,
+                actionLabel = "Koneksi",
+                onAction = onOpenConnect
+            )
+
             // OEM Hardware Telemetry Banner: FW Version, Local IP, Free Heap (from /ota/info)
             OemHardwareTelemetryCard(
                 firmwareVersion = otaInfo?.firmwareVersion
@@ -122,25 +144,31 @@ fun DeviceDiagnosticsScreen(
                 onQueryLocalIp = onQueryLocalIp
             )
 
-            // 3-Tab Diagnostics Rail: Update Alat | Log | Pin & LED
+            // 3-Tab Diagnostics Rail: Perbarui | Catatan | Pin & LED
             OemSegmentedRail(
                 items = listOf(
                     OemSegmentItem(
                         value = DiagnosticsSubTab.OTA,
                         label = "Perbarui",
                         icon = Icons.Rounded.SystemUpdate,
+                        accentColor = cs.primary,
+                        onAccentColor = cs.onPrimary,
                         testTag = "device_subtab_ota"
                     ),
                     OemSegmentItem(
                         value = DiagnosticsSubTab.CONSOLE,
                         label = "Catatan",
                         icon = Icons.Rounded.Terminal,
+                        accentColor = cs.secondary,
+                        onAccentColor = cs.onSecondary,
                         testTag = "device_subtab_console"
                     ),
                     OemSegmentItem(
                         value = DiagnosticsSubTab.PINOUT,
                         label = "Pin & LED",
                         icon = Icons.Rounded.DeveloperBoard,
+                        accentColor = cs.tertiary,
+                        onAccentColor = cs.onTertiary,
                         testTag = "device_subtab_pinout"
                     )
                 ),
@@ -153,25 +181,34 @@ fun DeviceDiagnosticsScreen(
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                when (selectedSubTab) {
-                    DiagnosticsSubTab.OTA -> LocalOtaUpdateLayer(
-                        otaHost = state.otaHost,
-                        otaState = state.otaState,
-                        onDiscoverDevice = onDiscoverOtaDevice,
-                        onCheckDevice = onCheckOtaDevice,
-                        onUploadFirmware = onUploadOtaFirmware,
-                        onResetState = onResetOtaState
-                    )
+                AnimatedContent(
+                    targetState = selectedSubTab,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 28 })
+                            .togetherWith(fadeOut(tween(120)))
+                    },
+                    label = "diagnostics_tab_transition"
+                ) { tab ->
+                    when (tab) {
+                        DiagnosticsSubTab.OTA -> LocalOtaUpdateLayer(
+                            otaHost = state.otaHost,
+                            otaState = state.otaState,
+                            onDiscoverDevice = onDiscoverOtaDevice,
+                            onCheckDevice = onCheckOtaDevice,
+                            onUploadFirmware = onUploadOtaFirmware,
+                            onResetState = onResetOtaState
+                        )
 
-                    DiagnosticsSubTab.CONSOLE -> ProtocolConsoleLayer(
-                        state = state,
-                        onSyncNow = onSyncNow,
-                        onQueryFirmware = onQueryFirmware,
-                        onQueryLocalIp = onQueryLocalIp,
-                        onClearLogs = onClearLogs
-                    )
+                        DiagnosticsSubTab.CONSOLE -> ProtocolConsoleLayer(
+                            state = state,
+                            onSyncNow = onSyncNow,
+                            onQueryFirmware = onQueryFirmware,
+                            onQueryLocalIp = onQueryLocalIp,
+                            onClearLogs = onClearLogs
+                        )
 
-                    DiagnosticsSubTab.PINOUT -> HardwarePinoutAndGuideLayer(state = state)
+                        DiagnosticsSubTab.PINOUT -> HardwarePinoutAndGuideLayer(state = state)
+                    }
                 }
             }
         }
@@ -198,7 +235,7 @@ private fun OemHardwareTelemetryCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(68.dp)
+                    .height(52.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_esp32_controller_hero_1797523013914),

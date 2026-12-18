@@ -46,7 +46,6 @@ class AppUpdateClient(
 ) {
 
     companion object {
-        private const val UPDATE_TIME_SKEW_MS = 5 * 60 * 1000L // 5 minutes buffer for rolling CI builds
         private val VERSION_CODE_REGEX = Regex("""(?i)\bversionCode\s*[:=]\s*(\d+)""")
         private val VERSION_NAME_REGEX = Regex("""(?i)\bversionName\s*[:=]\s*v?([0-9]+(?:\.[0-9]+){1,2})""")
         private val SEMVER_REGEX = Regex("""v?(\d+\.\d+(?:\.\d+)?)""")
@@ -194,23 +193,12 @@ class AppUpdateClient(
         installedLastUpdateTimeMs: Long = 0L
     ): Boolean {
         val remoteCode = release.versionCode
-        if (remoteCode != null && remoteCode > currentVersionCode) {
-            return true
-        }
-        if (remoteCode != null && remoteCode < currentVersionCode) {
-            return false
+        if (remoteCode != null) {
+            return remoteCode > currentVersionCode
         }
 
         val semVerCmp = compareSemVer(release.versionName, currentVersionName)
-        if (semVerCmp > 0) return true
-        if (semVerCmp < 0) return false
-
-        // Rolling `latest-apk` release with identical versionCode/versionName:
-        // Compare APK asset build timestamp against installed APK update time.
-        if (installedLastUpdateTimeMs > 0L && release.updatedAtEpochMs > 0L) {
-            return release.updatedAtEpochMs > (installedLastUpdateTimeMs + UPDATE_TIME_SKEW_MS)
-        }
-        return false
+        return semVerCmp > 0
     }
 
     fun validateOfficialGithubUrl(rawUrl: String): String? {

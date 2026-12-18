@@ -26,6 +26,7 @@ import com.example.model.ChannelTimer
 import com.example.model.ConnectionState
 import com.example.model.ConsoleLogEntry
 import com.example.model.ControlMode
+import com.example.model.DailySchedule
 import com.example.model.FirmwareSpec
 import com.example.model.LogDirection
 import com.example.model.OtaUpdateState
@@ -48,6 +49,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
@@ -67,6 +69,7 @@ data class SmartSwitchUiState(
         )
     },
     val scenes: List<SmartScene> = FirmwareSpec.defaultScenes(),
+    val dailySchedules: List<DailySchedule> = emptyList(),
     val activeTimers: Map<Int, ChannelTimer> = emptyMap(),
     val btConnectionState: ConnectionState = ConnectionState.Disconnected,
     val cloudConnectionState: ConnectionState = ConnectionState.Disconnected,
@@ -135,6 +138,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     private var autoFallbackJob: Job? = null
     private var btReturnProbeJob: Job? = null
     private val timerJobs = mutableMapOf<Int, Job>()
+    private val lastScheduleTriggerMinute = mutableMapOf<String, String>()
     private var userManuallyDisconnectedBt = false
     @Volatile
     private var manualIpQueryPending = false
@@ -157,6 +161,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             "Konsol ${FirmwareSpec.PROJECT_NAME} siap (${FirmwareSpec.DEVICE_ID} v${FirmwareSpec.DEFAULT_FW_VERSION})"
         )
         checkForAppUpdate(manual = false)
+        startDailyScheduleChecker()
     }
 
     private fun observeBluetoothAdapterState() {
@@ -230,7 +235,8 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 otaHost = prefs.lastOtaHost,
                 pairedDevices = refreshedPaired,
                 channels = updatedChannels,
-                scenes = prefs.scenes
+                scenes = prefs.scenes,
+                dailySchedules = prefs.dailySchedules
             )
         }
 
@@ -697,6 +703,99 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
         if (!silent) {
             _snackbarMessages.tryEmit("Pewaktu Saklar ${channelIndex + 1} dibatalkan")
+        }
+    }
+
+    // ==================== RECURRING DAILY SCHEDULES ====================
+
+    fun saveDailySchedule(schedule: DailySchedule) {
+        viewModelScope.launch {
+            val current = _uiState.value.dailySchedules.toMutableList()
+            val idx = current.indexOfFirst { it.id == schedule.id }
+            if (idx >= 0) {
+                current[idx] = schedule
+            } else {
+                current.add(schedule)
+            }
+            val sorted = current.sortedWith(compareBy({ it.hour }, { it.minute }, { it.channelIndex }))
+            settingsRepository.saveDailySchedules(sorted)
+            lastScheduleTriggerMinute.remove(schedule.id)
+            val actionWord = if (schedule.targetOn) "Nyala" else "Mati"
+            val chName = _uiState.value.channels.getOrNull(schedule.channelIndex)?.name
+                ?: "Saklar ${schedule.channelIndex + 1}"
+            _snackbarMessages.tryEmit("Jadwal disimpan: $chName $actionWord pukul ${schedule.formattedTime}")
+        }
+    }
+
+    fun toggleDailySchedule(scheduleId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = _uiState.value.dailySchedules.map { item ->
+                if (item.id == scheduleId) item.copy(enabled = enabled) else item
+            }
+            settingsRepository.saveDailySchedules(updated)
+            if (enabled) lastScheduleTriggerMinute.remove(scheduleId)
+        }
+    }
+
+    fun deleteDailySchedule(scheduleId: String) {
+        viewModelScope.launch {
+            val updated = _uiState.value.dailySchedules.filterNot { it.id == scheduleId }
+            settingsRepository.saveDailySchedules(updated)
+            lastScheduleTriggerMinute.remove(scheduleId)
+            _snackbarMessages.tryEmit("Jadwal harian dihapus")
+        }
+    }
+
+    private fun startDailyScheduleChecker() {
+        viewModelScope.launch {
+            while (isActive) {
+                val cal = Calendar.getInstance()
+                val year = cal.get(Calendar.YEAR)
+                val dayOfYear = cal.get(Calendar.DAY_OF_YEAR)
+                val hour = cal.get(Calendar.HOUR_OF_DAY)
+                val minute = cal.get(Calendar.MINUTE)
+                val calDay = cal.get(Calendar.DAY_OF_WEEK)
+                val isoDay = if (calDay == Calendar.SUNDAY) 7 else calDay - 1
+                val minuteKey = "$year-$dayOfYear-$hour-$minute"
+
+                val due = _uiState.value.dailySchedules.filter { s ->
+                    s.enabled &&
+                        isoDay in s.daysOfWeek &&
+                        s.hour == hour &&
+                        s.minute == minute &&
+                        lastScheduleTriggerMinute[s.id] != minuteKey
+                }
+
+                due.forEach { schedule ->
+                    lastScheduleTriggerMinute[schedule.id] = minuteKey
+                    val chName = _uiState.value.channels.getOrNull(schedule.channelIndex)?.name
+                        ?: "Saklar ${schedule.channelIndex + 1}"
+                    val actionWord = if (schedule.targetOn) "Nyala" else "Mati"
+                    val title = schedule.label.ifBlank { chName }
+                    val ok = sendSingleRelayCommand(schedule.channelIndex, schedule.targetOn)
+                    if (ok) {
+                        appendLog(
+                            LogDirection.SYS,
+                            "JADWAL",
+                            "$title (${schedule.formattedTime}) -> $chName $actionWord"
+                        )
+                        _snackbarMessages.tryEmit(
+                            "Jadwal ${schedule.formattedTime}: $chName diatur $actionWord"
+                        )
+                    } else {
+                        appendLog(
+                            LogDirection.ERR,
+                            "JADWAL",
+                            "$title (${schedule.formattedTime}) gagal dikirim: alat tidak terhubung"
+                        )
+                        _snackbarMessages.tryEmit(
+                            "Jadwal ${schedule.formattedTime} gagal: perangkat tidak terhubung"
+                        )
+                    }
+                }
+
+                delay(15_000L)
+            }
         }
     }
 
@@ -1520,6 +1619,16 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     fun downloadAndInstallAppUpdate(release: AppReleaseInfo) {
         if (_uiState.value.appUpdateState is AppUpdateState.Downloading) return
+        val isNewer = appUpdateClient.isUpdateAvailable(
+            release = release,
+            currentVersionCode = BuildConfig.VERSION_CODE,
+            currentVersionName = BuildConfig.VERSION_NAME
+        )
+        if (!isNewer) {
+            _uiState.update { it.copy(appUpdateState = AppUpdateState.UpToDate(release)) }
+            _snackbarMessages.tryEmit("Aplikasi sudah menggunakan versi terbaru (v${BuildConfig.VERSION_NAME}).")
+            return
+        }
         viewModelScope.launch {
             _uiState.update {
                 it.copy(

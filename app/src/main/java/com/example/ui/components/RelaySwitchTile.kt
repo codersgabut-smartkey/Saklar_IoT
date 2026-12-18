@@ -294,29 +294,55 @@ fun RelaySwitchTile(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(
-                                    if (isOn) channelAccent.copy(alpha = 0.18f)
-                                    else channelAccent.copy(alpha = if (isDark) 0.10f else 0.08f)
-                                )
-                                .border(
-                                    1.dp,
-                                    channelAccent.copy(alpha = if (isOn) 0.48f else 0.22f),
-                                    RoundedCornerShape(6.dp)
-                                )
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "S${channel.channelNumber}",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = if (isOn) channelAccent else channelAccent.copy(alpha = 0.85f),
-                                maxLines = 1
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(
+                                        if (isOn) channelAccent.copy(alpha = 0.18f)
+                                        else channelAccent.copy(alpha = if (isDark) 0.10f else 0.08f)
+                                    )
+                                    .border(
+                                        1.dp,
+                                        channelAccent.copy(alpha = if (isOn) 0.48f else 0.22f),
+                                        RoundedCornerShape(6.dp)
+                                    )
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = "S${channel.channelNumber}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = if (isOn) channelAccent else channelAccent.copy(alpha = 0.85f),
+                                    maxLines = 1
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(cs.surfaceContainerHigh.copy(alpha = if (isDark) 0.72f else 0.85f))
+                                    .border(
+                                        0.75.dp,
+                                        cs.outlineVariant.copy(alpha = 0.7f),
+                                        RoundedCornerShape(6.dp)
+                                    )
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = channel.room.label.replace("Grup ", "G"),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                            }
                         }
                         Text(
                             text = if (isBlynk) "Blynk ${channel.virtualPinLabel}" else "BT ${channel.btOnChar}/${channel.btOffChar}",

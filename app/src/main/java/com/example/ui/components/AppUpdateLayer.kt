@@ -18,13 +18,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -116,15 +113,12 @@ fun AppUpdateLayer(
     }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1. Hero App Identity & Installed Version Card
+        // 1. Compact Hero App Identity Card
         Surface(
-            shape = RoundedCornerShape(22.dp),
+            shape = RoundedCornerShape(18.dp),
             color = cs.surface,
             border = BorderStroke(1.dp, heroTint.copy(alpha = 0.35f)),
             modifier = Modifier.fillMaxWidth()
@@ -133,24 +127,24 @@ fun AppUpdateLayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(
-                        Brush.verticalGradient(
+                        Brush.horizontalGradient(
                             colors = listOf(
                                 heroTint.copy(alpha = if (palette.isDark) 0.16f else 0.09f),
                                 Color.Transparent
                             )
                         )
                     )
-                    .padding(16.dp)
+                    .padding(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.5.dp, heroTint.copy(alpha = 0.45f)),
-                        modifier = Modifier.size(64.dp)
+                        modifier = Modifier.size(52.dp)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_smart_lamp_1797613408834),
@@ -162,32 +156,18 @@ fun AppUpdateLayer(
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Smart Switch",
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = cs.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "v$currentVersionName",
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = heroTint
+                                text = "Smart Switch",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             OemMonoBadge(
                                 text = "#$currentVersionCode",
@@ -197,55 +177,68 @@ fun AppUpdateLayer(
                             )
                         }
 
-                        Surface(
-                            shape = CircleShape,
-                            color = statusPill.second,
-                            border = BorderStroke(1.dp, statusPill.third.copy(alpha = 0.35f))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = statusPill.first,
-                                style = MaterialTheme.typography.labelSmall.copy(
+                                text = "v$currentVersionName",
+                                style = MaterialTheme.typography.titleLarge.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                color = statusPill.third,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                color = heroTint
                             )
+                            Surface(
+                                shape = CircleShape,
+                                color = statusPill.second,
+                                border = BorderStroke(1.dp, statusPill.third.copy(alpha = 0.35f))
+                            ) {
+                                Text(
+                                    text = statusPill.first,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = statusPill.third,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 2. Dynamic Update State Card
+        // 2. Dynamic Update State Card (strictly 1 update = 1x; UpToDate has NO redownload button)
         when (updateState) {
             is AppUpdateState.Idle -> {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = cs.surfaceContainerLow,
                     border = BorderStroke(1.dp, cs.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Surface(
                             shape = CircleShape,
                             color = cs.surfaceContainerHigh,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SystemSecurityUpdateGood,
                                 contentDescription = null,
                                 tint = cs.onSurfaceVariant,
-                                modifier = Modifier.padding(10.dp)
+                                modifier = Modifier.padding(8.dp)
                             )
                         }
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Text(
                                 text = "Belum Diperiksa",
@@ -264,20 +257,20 @@ fun AppUpdateLayer(
 
             is AppUpdateState.Checking -> {
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = cs.tertiaryContainer.copy(alpha = 0.45f),
                     border = BorderStroke(1.dp, cs.tertiary.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         CircularProgressIndicator(
                             strokeWidth = 2.5.dp,
                             color = cs.tertiary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = "Memeriksa versi APK terbaru…",
@@ -295,8 +288,7 @@ fun AppUpdateLayer(
             is AppUpdateState.ReadyToInstall -> {
                 ReadyToInstallCard(
                     release = updateState.release,
-                    onInstall = { onInstallReadyApk(updateState.apkPath) },
-                    onRedownload = { onDownloadAndInstall(updateState.release) }
+                    onInstall = { onInstallReadyApk(updateState.apkPath) }
                 )
             }
 
@@ -314,7 +306,7 @@ fun AppUpdateLayer(
                     currentVersionName = currentVersionName,
                     release = updateState.latestRelease,
                     isNewer = false,
-                    onDownloadApk = { onDownloadAndInstall(updateState.latestRelease) }
+                    onDownloadApk = null
                 )
             }
 
@@ -340,13 +332,13 @@ fun AppUpdateLayer(
         // 3. Action Buttons Row
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilledTonalButton(
                 onClick = onCheckUpdate,
                 enabled = !isBusy,
                 shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
@@ -365,7 +357,7 @@ fun AppUpdateLayer(
                     )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Periksa Pembaruan", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Periksa", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             OutlinedButton(
@@ -380,7 +372,7 @@ fun AppUpdateLayer(
                     openSafeUrl(pageUrl)
                 },
                 shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
                     .weight(1f)
                     .height(48.dp)
@@ -396,28 +388,30 @@ fun AppUpdateLayer(
             }
         }
 
-        // 4. Direct Install Info Note Card
+        // 4. Compact Direct Install Info Note
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(14.dp),
             color = cs.surfaceContainerLow,
             border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Rounded.VerifiedUser,
                     contentDescription = null,
                     tint = cs.secondary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "Berkas APK resmi diunduh langsung di dalam aplikasi dari GitHub rilis, lalu pemasang bawaan Android terbuka otomatis.",
+                    text = "Setiap versi baru hanya dipasang 1 kali. APK resmi diunduh langsung lalu pemasang Android terbuka otomatis.",
                     style = MaterialTheme.typography.labelSmall,
-                    color = cs.onSurfaceVariant
+                    color = cs.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -428,14 +422,14 @@ fun AppUpdateLayer(
 private fun DownloadProgressCard(state: AppUpdateState.Downloading) {
     val cs = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = cs.primaryContainer.copy(alpha = 0.45f),
         border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -471,7 +465,7 @@ private fun DownloadProgressCard(state: AppUpdateState.Downloading) {
                     progress = { (state.progressPct / 100f).coerceIn(0f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(10.dp)
+                        .height(8.dp)
                         .clip(CircleShape),
                     color = cs.primary,
                     trackColor = cs.surfaceContainerHighest
@@ -480,7 +474,7 @@ private fun DownloadProgressCard(state: AppUpdateState.Downloading) {
                 LinearProgressIndicator(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(10.dp)
+                        .height(8.dp)
                         .clip(CircleShape),
                     color = cs.primary,
                     trackColor = cs.surfaceContainerHighest
@@ -493,19 +487,18 @@ private fun DownloadProgressCard(state: AppUpdateState.Downloading) {
 @Composable
 private fun ReadyToInstallCard(
     release: AppReleaseInfo,
-    onInstall: () -> Unit,
-    onRedownload: () -> Unit
+    onInstall: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = cs.secondaryContainer.copy(alpha = 0.52f),
         border = BorderStroke(1.dp, cs.secondary.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -514,13 +507,13 @@ private fun ReadyToInstallCard(
                 Surface(
                     shape = CircleShape,
                     color = cs.secondary.copy(alpha = 0.16f),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.InstallMobile,
                         contentDescription = null,
                         tint = cs.secondary,
-                        modifier = Modifier.padding(9.dp)
+                        modifier = Modifier.padding(8.dp)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -532,7 +525,9 @@ private fun ReadyToInstallCard(
                     Text(
                         text = "Unduhan selesai. Ketuk Pasang Sekarang jika pemasang belum terbuka.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSecondaryContainer.copy(alpha = 0.85f)
+                        color = cs.onSecondaryContainer.copy(alpha = 0.85f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -557,16 +552,6 @@ private fun ReadyToInstallCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Pasang Sekarang")
             }
-
-            TextButton(
-                onClick = onRedownload,
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .height(48.dp)
-                    .testTag("app_update_redownload_button")
-            ) {
-                Text("Unduh Ulang")
-            }
         }
     }
 }
@@ -576,7 +561,7 @@ private fun ReleaseDetailCard(
     currentVersionName: String,
     release: AppReleaseInfo,
     isNewer: Boolean,
-    onDownloadApk: () -> Unit
+    onDownloadApk: (() -> Unit)?
 ) {
     val cs = MaterialTheme.colorScheme
     val containerColor = if (isNewer) {
@@ -592,15 +577,21 @@ private fun ReleaseDetailCard(
     val accentColor = if (isNewer) cs.primary else cs.secondary
     val contentColor = if (isNewer) cs.onPrimaryContainer else cs.onSecondaryContainer
 
+    val metaParts = buildList {
+        add(release.apkFileName)
+        if (release.apkSizeBytes > 0L) add(formatFileSizeMb(release.apkSizeBytes))
+        formatLocalDate(release.updatedAtEpochMs)?.let { add(it) }
+    }
+
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -609,113 +600,85 @@ private fun ReleaseDetailCard(
                 Surface(
                     shape = CircleShape,
                     color = accentColor.copy(alpha = 0.16f),
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
                         imageVector = if (isNewer) Icons.Rounded.NewReleases else Icons.Rounded.CloudDone,
                         contentDescription = null,
                         tint = accentColor,
-                        modifier = Modifier.padding(9.dp)
+                        modifier = Modifier.padding(8.dp)
                     )
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
-                        text = if (isNewer) "Pembaruan APK Tersedia!" else "Aplikasi Sudah Terbaru",
+                        text = if (isNewer) "Pembaruan APK Tersedia!" else "Aplikasi Sudah Versi Terbaru",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = contentColor
                     )
-                    if (isNewer) {
-                        Text(
-                            text = "v$currentVersionName → v${release.versionName}",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = accentColor
-                        )
-                    } else {
-                        val metaParts = buildList {
-                            add(release.apkFileName)
-                            if (release.apkSizeBytes > 0L) add(formatFileSizeMb(release.apkSizeBytes))
-                            formatLocalDate(release.updatedAtEpochMs)?.let { add(it) }
-                        }
-                        Text(
-                            text = metaParts.joinToString(" • "),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = contentColor.copy(alpha = 0.85f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = if (isNewer) {
+                            "v$currentVersionName → v${release.versionName}"
+                        } else {
+                            "Tidak perlu memperbarui ulang."
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = if (isNewer) JetBrainsMonoFontFamily else MaterialTheme.typography.labelSmall.fontFamily,
+                            fontWeight = if (isNewer) FontWeight.Bold else FontWeight.Normal
+                        ),
+                        color = if (isNewer) accentColor else contentColor.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
 
-            if (isNewer) {
-                val metaParts = buildList {
-                    add(release.apkFileName)
-                    if (release.apkSizeBytes > 0L) add(formatFileSizeMb(release.apkSizeBytes))
-                    formatLocalDate(release.updatedAtEpochMs)?.let { add(it) }
-                }
-                Text(
-                    text = metaParts.joinToString(" • "),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                    color = contentColor.copy(alpha = 0.85f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = metaParts.joinToString(" • "),
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                color = contentColor.copy(alpha = 0.85f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
 
             if (release.releaseNotes.isNotBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = cs.surface.copy(alpha = 0.72f),
                     border = BorderStroke(1.dp, borderColor.copy(alpha = 0.6f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "CATATAN RILIS",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = accentColor
-                        )
-                        Text(
-                            text = release.releaseNotes,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurface,
-                            maxLines = 5,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    Text(
+                        text = release.releaseNotes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurface,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
                 }
             }
 
-            Button(
-                onClick = onDownloadApk,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accentColor,
-                    contentColor = if (isNewer) cs.onPrimary else cs.onSecondary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("app_update_download_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (isNewer) "Unduh & Pasang" else "Unduh Ulang APK Terbaru"
-                )
+            if (isNewer && onDownloadApk != null) {
+                Button(
+                    onClick = onDownloadApk,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentColor,
+                        contentColor = cs.onPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("app_update_download_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Unduh & Pasang")
+                }
             }
         }
     }
@@ -755,12 +718,12 @@ fun AppUpdateAvailableDialog(
         containerColor = cs.surface,
         icon = {
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(
                     1.5.dp,
                     (if (isReady) cs.secondary else cs.primary).copy(alpha = 0.45f)
                 ),
-                modifier = Modifier.size(52.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_smart_lamp_1797613408834),
@@ -782,7 +745,7 @@ fun AppUpdateAvailableDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OemMonoBadge(
                     text = "v$currentVersionName (#$currentVersionCode) → v${release.versionName}${release.versionCode?.let { " (#$it)" }.orEmpty()}",
                     containerColor = cs.primaryContainer.copy(alpha = 0.6f),
@@ -802,7 +765,7 @@ fun AppUpdateAvailableDialog(
 
                     is AppUpdateState.ReadyToInstall -> {
                         Text(
-                            text = "Berkas APK selesai diunduh. Jika izin pemasangan baru saja diaktifkan, ketuk Pasang Sekarang.",
+                            text = "Berkas APK selesai diunduh. Ketuk Pasang Sekarang untuk melanjutkan.",
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurface
                         )
@@ -817,7 +780,7 @@ fun AppUpdateAvailableDialog(
 
                         if (release.releaseNotes.isNotBlank()) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = cs.surfaceContainerLow,
                                 border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
                                 modifier = Modifier.fillMaxWidth()
@@ -826,9 +789,9 @@ fun AppUpdateAvailableDialog(
                                     text = release.releaseNotes,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = cs.onSurface,
-                                    maxLines = 6,
+                                    maxLines = 4,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(10.dp)
+                                    modifier = Modifier.padding(9.dp)
                                 )
                             }
                         }

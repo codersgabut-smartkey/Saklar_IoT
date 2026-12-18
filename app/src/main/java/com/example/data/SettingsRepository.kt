@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.ControlMode
+import com.example.model.DailySchedule
 import com.example.model.FirmwareSpec
 import com.example.model.RelayIconType
 import com.example.model.RelayRoom
@@ -44,7 +45,8 @@ data class AppPreferences(
             room = FirmwareSpec.defaultRoom(idx)
         )
     },
-    val scenes: List<SmartScene> = FirmwareSpec.defaultScenes()
+    val scenes: List<SmartScene> = FirmwareSpec.defaultScenes(),
+    val dailySchedules: List<DailySchedule> = emptyList()
 )
 
 class SettingsRepository(private val context: Context) {
@@ -59,6 +61,7 @@ class SettingsRepository(private val context: Context) {
         val LAST_BT_NAME = stringPreferencesKey("last_bt_name")
         val LAST_OTA_HOST = stringPreferencesKey("last_ota_host")
         val SCENES_JSON = stringPreferencesKey("smart_scenes_json")
+        val DAILY_SCHEDULES_JSON = stringPreferencesKey("daily_schedules_json")
 
         fun channelName(index: Int) = stringPreferencesKey("channel_${index}_name")
         fun channelIcon(index: Int) = stringPreferencesKey("channel_${index}_icon")
@@ -90,6 +93,9 @@ class SettingsRepository(private val context: Context) {
         val parsedScenes = prefs[Keys.SCENES_JSON]?.let { decodeScenes(it) }
             ?: FirmwareSpec.defaultScenes()
 
+        val parsedSchedules = prefs[Keys.DAILY_SCHEDULES_JSON]?.let { decodeDailySchedules(it) }
+            ?: emptyList()
+
         AppPreferences(
             controlMode = mode,
             themeMode = theme,
@@ -100,7 +106,8 @@ class SettingsRepository(private val context: Context) {
             lastBtName = prefs[Keys.LAST_BT_NAME].orEmpty(),
             lastOtaHost = prefs[Keys.LAST_OTA_HOST]?.takeIf { it.isNotBlank() } ?: FirmwareSpec.DEFAULT_OTA_HOST,
             channelConfigs = configs,
-            scenes = parsedScenes
+            scenes = parsedScenes,
+            dailySchedules = parsedSchedules
         )
     }
 
@@ -167,6 +174,12 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun saveDailySchedules(schedules: List<DailySchedule>) {
+        context.smartSwitchDataStore.edit {
+            it[Keys.DAILY_SCHEDULES_JSON] = encodeDailySchedules(schedules)
+        }
+    }
+
     private fun encodeScenes(scenes: List<SmartScene>): String {
         val array = JSONArray()
         scenes.forEach { scene ->
@@ -208,6 +221,58 @@ class SettingsRepository(private val context: Context) {
                         subtitle = obj.optString("subtitle", ""),
                         iconKey = obj.optString("iconKey", "spark"),
                         channelStates = states
+                    )
+                )
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun encodeDailySchedules(schedules: List<DailySchedule>): String {
+        val array = JSONArray()
+        schedules.forEach { s ->
+            val obj = JSONObject().apply {
+                put("id", s.id)
+                put("label", s.label)
+                put("channelIndex", s.channelIndex)
+                put("targetOn", s.targetOn)
+                put("hour", s.hour)
+                put("minute", s.minute)
+                put("enabled", s.enabled)
+                val daysArr = JSONArray()
+                s.daysOfWeek.filter { it in 1..7 }.sorted().forEach { daysArr.put(it) }
+                put("days", daysArr)
+            }
+            array.put(obj)
+        }
+        return array.toString()
+    }
+
+    private fun decodeDailySchedules(raw: String): List<DailySchedule>? = try {
+        val array = JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val obj = array.getJSONObject(i)
+                val daysArr = obj.optJSONArray("days")
+                val days = mutableSetOf<Int>()
+                if (daysArr != null) {
+                    for (d in 0 until daysArr.length()) {
+                        val dayVal = daysArr.optInt(d, -1)
+                        if (dayVal in 1..7) days.add(dayVal)
+                    }
+                }
+                val chIdx = obj.optInt("channelIndex", 0).coerceIn(0, FirmwareSpec.RELAY_COUNT - 1)
+                add(
+                    DailySchedule(
+                        id = obj.optString("id", "sched_$i"),
+                        label = obj.optString("label", ""),
+                        channelIndex = chIdx,
+                        targetOn = obj.optBoolean("targetOn", true),
+                        hour = obj.optInt("hour", 18).coerceIn(0, 23),
+                        minute = obj.optInt("minute", 0).coerceIn(0, 59),
+                        daysOfWeek = if (days.isEmpty()) DailySchedule.ALL_DAYS.toSet() else days,
+                        enabled = obj.optBoolean("enabled", true)
                     )
                 )
             }
