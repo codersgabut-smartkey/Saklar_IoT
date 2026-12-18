@@ -115,7 +115,7 @@ fun BluetoothConnectLayer(
                         )
                     }
                     Text(
-                        text = "Jarak dekat tanpa internet • Target: ${FirmwareSpec.DEVICE_HOSTNAME}",
+                        text = "Jarak dekat tanpa internet • Perangkat: ${FirmwareSpec.DEVICE_HOSTNAME}",
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
@@ -144,7 +144,7 @@ fun BluetoothConnectLayer(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SettingsBluetooth,
-                            contentDescription = "Pengaturan Bluetooth HP",
+                            contentDescription = "Pengaturan Bluetooth ponsel",
                             tint = cs.onSurfaceVariant
                         )
                     }
@@ -308,7 +308,7 @@ fun BluetoothConnectLayer(
                 !state.isBluetoothSupported -> {
                     EmptyBtBanner(
                         title = "Bluetooth Tidak Tersedia",
-                        body = "HP ini tidak mendukung Bluetooth. Gunakan tab Blynk untuk kendali internet."
+                        body = "Ponsel ini tidak mendukung Bluetooth. Gunakan jalur Blynk untuk kendali lewat internet."
                     )
                 }
 
@@ -324,8 +324,8 @@ fun BluetoothConnectLayer(
 
                 !state.isBluetoothEnabled -> {
                     EmptyBtBanner(
-                        title = "Bluetooth HP Nonaktif",
-                        body = "Aktifkan Bluetooth pada HP Anda untuk menyambung otomatis ke perangkat tersimpan.",
+                        title = "Bluetooth Ponsel Nonaktif",
+                        body = "Aktifkan Bluetooth pada ponsel Anda untuk menyambung otomatis ke perangkat tersimpan.",
                         actionLabel = "Aktifkan Bluetooth",
                         actionTag = "enable_bt_button",
                         onAction = {
@@ -343,7 +343,7 @@ fun BluetoothConnectLayer(
                 nearbyOnly.isEmpty() && state.pairedDevices.isEmpty() -> {
                     EmptyBtBanner(
                         title = if (state.isBtScanning) "Sedang Memindai Perangkat…" else "Belum Ada Perangkat Ditemukan",
-                        body = "Tekan Pindai di atas atau pasangkan ${FirmwareSpec.DEVICE_HOSTNAME} di Pengaturan Bluetooth HP (PIN: ${FirmwareSpec.BT_DEFAULT_PIN}).",
+                        body = "Tekan Pindai di atas atau pasangkan ${FirmwareSpec.DEVICE_HOSTNAME} di Pengaturan Bluetooth ponsel (PIN: ${FirmwareSpec.BT_DEFAULT_PIN}).",
                         actionLabel = "Buka Pengaturan Bluetooth",
                         actionTag = "pair_bt_settings_button",
                         onAction = {

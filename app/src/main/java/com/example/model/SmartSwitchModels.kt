@@ -49,12 +49,12 @@ object FirmwareSpec {
     val SWITCH_GPIOS = listOf(13, 12, 14, 27, 33, 32, 15, 4)
 
     val BLYNK_SERVERS = listOf(
-        BlynkServerOption("Singapura (ID / SEA)", "sgp1.blynk.cloud"),
-        BlynkServerOption("Auto (Global)", "blynk.cloud"),
-        BlynkServerOption("New York (US)", "ny3.blynk.cloud"),
-        BlynkServerOption("Frankfurt (EU)", "fra1.blynk.cloud"),
-        BlynkServerOption("London (UK)", "lon1.blynk.cloud"),
-        BlynkServerOption("Bangalore (IN)", "blr1.blynk.cloud")
+        BlynkServerOption("Singapura (ID / Asia Tenggara)", "sgp1.blynk.cloud"),
+        BlynkServerOption("Otomatis (Global)", "blynk.cloud"),
+        BlynkServerOption("New York (AS)", "ny3.blynk.cloud"),
+        BlynkServerOption("Frankfurt (Eropa)", "fra1.blynk.cloud"),
+        BlynkServerOption("London (Inggris)", "lon1.blynk.cloud"),
+        BlynkServerOption("Bangalore (India)", "blr1.blynk.cloud")
     )
 
     fun defaultChannelName(index: Int): String = "Saklar ${index + 1}"
@@ -71,8 +71,8 @@ object FirmwareSpec {
     fun defaultScenes(): List<SmartScene> = listOf(
         SmartScene(
             id = "scene_preset_1",
-            name = "Preset 1",
-            subtitle = "Saklar 1–4 aktif",
+            name = "Skenario 1",
+            subtitle = "Saklar 1–4 menyala",
             iconKey = "spark",
             channelStates = mapOf(
                 0 to true, 1 to true, 2 to true, 3 to true,
@@ -81,8 +81,8 @@ object FirmwareSpec {
         ),
         SmartScene(
             id = "scene_preset_2",
-            name = "Preset 2",
-            subtitle = "Saklar 5–8 aktif",
+            name = "Skenario 2",
+            subtitle = "Saklar 5–8 menyala",
             iconKey = "spark",
             channelStates = mapOf(
                 0 to false, 1 to false, 2 to false, 3 to false,
@@ -91,8 +91,8 @@ object FirmwareSpec {
         ),
         SmartScene(
             id = "scene_preset_3",
-            name = "Preset 3",
-            subtitle = "Saklar 1, 3, 5, 7 aktif",
+            name = "Skenario 3",
+            subtitle = "Saklar 1, 3, 5, 7 menyala",
             iconKey = "spark",
             channelStates = mapOf(
                 0 to true, 1 to false, 2 to true, 3 to false,
@@ -124,9 +124,9 @@ enum class RelayIconType(val key: String, val label: String) {
     OUTDOOR("outdoor", "Teras"),
     PUMP("pump", "Pompa"),
     GARAGE("garage", "Garasi"),
-    ROUTER("router", "WiFi"),
+    ROUTER("router", "Wi-Fi"),
     APPLIANCE("appliance", "Alat"),
-    POWER("power", "Relay");
+    POWER("power", "Saklar");
 
     companion object {
         fun fromKey(key: String?): RelayIconType =

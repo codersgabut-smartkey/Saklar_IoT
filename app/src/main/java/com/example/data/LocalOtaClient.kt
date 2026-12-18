@@ -78,7 +78,7 @@ class LocalOtaClient {
         if (!isMdnsLocal && !isPrivateIpv4) {
             return Result.failure(
                 IllegalArgumentException(
-                    "Alamat harus berupa IP WiFi lokal (misal 192.168.1.45) atau ${FirmwareSpec.DEFAULT_OTA_HOST}"
+                    "Alamat harus berupa IP Wi-Fi lokal (misal 192.168.1.45) atau ${FirmwareSpec.DEFAULT_OTA_HOST}"
                 )
             )
         }
@@ -88,19 +88,19 @@ class LocalOtaClient {
     fun validateFirmwareBinary(fileName: String, bytes: ByteArray): Result<Unit> {
         if (bytes.size < MIN_FIRMWARE_BYTES) {
             return Result.failure(
-                IllegalArgumentException("Ukuran file terlalu kecil (${bytes.size} byte) untuk firmware ESP32.")
+                IllegalArgumentException("Ukuran berkas terlalu kecil (${bytes.size} bita) untuk sistem alat ESP32.")
             )
         }
         if (bytes.size > MAX_FIRMWARE_BYTES) {
             return Result.failure(
-                IllegalArgumentException("Ukuran file melebihi batas maksimum 4 MB.")
+                IllegalArgumentException("Ukuran berkas melebihi batas maksimum 4 MB.")
             )
         }
         val magic = bytes[0].toInt() and 0xFF
         if (magic != ESP32_IMAGE_MAGIC_BYTE) {
             return Result.failure(
                 IllegalArgumentException(
-                    "File \"$fileName\" bukan firmware ESP32 (.bin) yang valid. Gunakan hasil Export Compiled Binary dari Arduino IDE."
+                    "Berkas \"$fileName\" bukan berkas sistem ESP32 (.bin) yang valid. Gunakan hasil kompilasi biner dari Arduino IDE."
                 )
             )
         }
@@ -125,7 +125,7 @@ class LocalOtaClient {
             onFailure = {
                 Result.failure(
                     IOException(
-                        "Perangkat belum ditemukan otomatis di WiFi ini. Pastikan HP dan ESP32 di WiFi yang sama, atau ketik IP ESP32 secara manual."
+                        "Perangkat belum ditemukan otomatis di Wi-Fi ini. Pastikan ponsel dan ESP32 di Wi-Fi yang sama, atau ketik IP ESP32 secara manual."
                     )
                 )
             }
@@ -144,7 +144,7 @@ class LocalOtaClient {
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
-                        IOException("Perangkat tidak merespons endpoint update (HTTP ${response.code}). Pastikan ESP32 sudah memakai firmware v2.3.0 terbaru.")
+                        IOException("Perangkat tidak merespons layanan pembaruan (HTTP ${response.code}). Pastikan ESP32 sudah memakai versi v2.3.0 terbaru.")
                     )
                 }
                 val json = JSONObject(body)
@@ -161,7 +161,7 @@ class LocalOtaClient {
         } catch (e: Exception) {
             Result.failure(
                 IOException(
-                    "Tidak dapat menjangkau $safeHost. Pastikan HP dan ESP32 terhubung ke WiFi rumah yang sama.",
+                    "Tidak dapat menjangkau $safeHost. Pastikan ponsel dan ESP32 terhubung ke Wi-Fi rumah yang sama.",
                     e
                 )
             )
@@ -207,33 +207,33 @@ class LocalOtaClient {
                     val msg = runCatching {
                         JSONObject(body).optString("message")
                     }.getOrNull()?.takeIf { it.isNotBlank() }
-                        ?: "Firmware berhasil diperbarui! ESP32 sedang restart…"
+                        ?: "Sistem alat berhasil diperbarui! ESP32 sedang memulai ulang…"
                     Result.success(msg)
                 } else {
                     val err = runCatching {
                         JSONObject(body).optString("error")
                     }.getOrNull()?.takeIf { it.isNotBlank() }
-                        ?: "Update gagal (HTTP ${response.code})"
+                        ?: "Pembaruan gagal (HTTP ${response.code})"
                     Result.failure(IOException(err))
                 }
             }
         } catch (e: EOFException) {
             if (lastReportedPct >= 95) {
                 onProgress(100)
-                Result.success("Firmware berhasil dikirim! ESP32 sedang restart…")
+                Result.success("Berkas pembaruan berhasil dikirim! ESP32 sedang memulai ulang…")
             } else {
-                Result.failure(IOException("Koneksi terputus saat mengirim firmware ($lastReportedPct%).", e))
+                Result.failure(IOException("Koneksi terputus saat mengirim berkas ($lastReportedPct%).", e))
             }
         } catch (e: SocketException) {
             if (lastReportedPct >= 95) {
                 onProgress(100)
-                Result.success("Firmware berhasil dikirim! ESP32 sedang restart…")
+                Result.success("Berkas pembaruan berhasil dikirim! ESP32 sedang memulai ulang…")
             } else {
-                Result.failure(IOException("Koneksi WiFi ke $safeHost terputus saat update.", e))
+                Result.failure(IOException("Koneksi Wi-Fi ke $safeHost terputus saat pembaruan.", e))
             }
         } catch (e: Exception) {
             Result.failure(
-                IOException("Gagal mengirim firmware ke $safeHost: ${e.message ?: "periksa koneksi WiFi"}", e)
+                IOException("Gagal mengirim berkas pembaruan ke $safeHost: ${e.message ?: "periksa koneksi Wi-Fi"}", e)
             )
         }
     }

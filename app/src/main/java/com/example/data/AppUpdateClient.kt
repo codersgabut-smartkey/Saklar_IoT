@@ -77,7 +77,7 @@ class AppUpdateClient(
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val message = when (response.code) {
-                        404 -> "Belum ada rilis APK yang dipublikasikan di GitHub Releases."
+                        404 -> "Belum ada rilis APK yang dipublikasikan di GitHub."
                         403, 429 -> "Batas permintaan GitHub tercapai sementara. Coba lagi beberapa menit lagi."
                         else -> "Gagal memeriksa pembaruan aplikasi (HTTP ${response.code})."
                     }
@@ -87,7 +87,7 @@ class AppUpdateClient(
             }
         } catch (e: Exception) {
             Result.failure(
-                IOException("Tidak dapat terhubung ke GitHub Releases. Periksa koneksi internet Anda.", e)
+                IOException("Tidak dapat terhubung ke GitHub. Periksa koneksi internet Anda.", e)
             )
         }
     }
@@ -128,7 +128,7 @@ class AppUpdateClient(
 
             if (apkDownloadUrl.isNullOrBlank()) {
                 return Result.failure(
-                    IOException("Rilis ditemukan ($tagName), tetapi file APK belum tersedia.")
+                    IOException("Rilis ditemukan ($tagName), tetapi berkas APK belum tersedia.")
                 )
             }
 

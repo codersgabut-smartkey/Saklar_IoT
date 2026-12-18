@@ -97,19 +97,19 @@ fun ControlHeaderBar(
     )
 
     val channelTag = when {
-        isApActive -> "WIFI AP"
+        isApActive -> "WI-FI AP"
         isBlynk -> "BLYNK"
         else -> "BT/BLE"
     }
 
     val (dotColor, statusText, isError) = when {
-        isApActive -> Triple(cs.tertiary, "Hotspot ${FirmwareSpec.AP_SSID} aktif", false)
+        isApActive -> Triple(cs.tertiary, "Jaringan ${FirmwareSpec.AP_SSID} aktif", false)
         else -> when (val conn = state.activeConnectionState) {
             is ConnectionState.Connected -> {
                 if (isBlynk && state.cloudHardwareOnline == false) {
-                    Triple(cs.tertiary, "Server aktif • Alat offline", false)
+                    Triple(cs.tertiary, "Layanan aktif • Alat belum tersambung", false)
                 } else if (isBlynk) {
-                    Triple(cs.secondary, "Online (Internet)", false)
+                    Triple(cs.secondary, "Terhubung (Internet)", false)
                 } else {
                     Triple(cs.primary, "Lokal • ${conn.detail}", false)
                 }
@@ -118,7 +118,7 @@ fun ControlHeaderBar(
             is ConnectionState.Error -> Triple(cs.error, "Gagal • Ketuk sambung", true)
             ConnectionState.Disconnected -> Triple(
                 cs.onSurfaceVariant,
-                if (isBlynk) "Belum diatur • Isi Token" else "Terputus • Ketuk pindai",
+                if (isBlynk) "Belum diatur • Isi kunci akses" else "Terputus • Ketuk pindai",
                 false
             )
         }
@@ -167,7 +167,7 @@ fun ControlHeaderBar(
                     )
                     if (state.isAutoSwitchActive) {
                         OemMonoBadge(
-                            text = "AUTO",
+                            text = "OTOMATIS",
                             containerColor = modeAccent.copy(alpha = 0.14f),
                             contentColor = modeAccent,
                             borderColor = modeAccent.copy(alpha = 0.4f)
@@ -298,7 +298,7 @@ fun ControlHeaderBar(
                     HeaderModeCapsule(
                         selected = isBlynk,
                         label = "Blynk",
-                        subLabel = "Cloud",
+                        subLabel = "Internet",
                         icon = Icons.Rounded.Cloud,
                         activeBg = cs.secondary,
                         activeFg = cs.onSecondary,

@@ -6,11 +6,11 @@
     <string name="nav_settings">Pengaturan</string>
     <string name="action_save">Simpan</string>
     <string name="action_cancel">Batal</string>
-    <string name="cd_relay_icon">Ikon channel relay</string>
-    <string name="cd_edit_channel">Ubah nama, ruang, dan ikon channel</string>
-    <string name="cd_sync_relays">Sinkronisasi status relay dari ESP32</string>
+    <string name="cd_relay_icon">Ikon saklar</string>
+    <string name="cd_edit_channel">Ubah nama, grup, dan ikon saklar</string>
+    <string name="cd_sync_relays">Sinkronkan status saklar dari ESP32</string>
     <string name="cd_toggle_password">Tampilkan atau sembunyikan kata sandi</string>
-    <string name="cd_hero_hardware">Perangkat keras ESP32 8-channel smart relay controller</string>
-    <string name="cd_clear_console">Bersihkan log konsol protokol</string>
+    <string name="cd_hero_hardware">Perangkat pengendali 8 saklar ESP32</string>
+    <string name="cd_clear_console">Bersihkan catatan perintah</string>
     <string name="cd_refresh_devices">Segarkan daftar perangkat Bluetooth</string>
 </resources>

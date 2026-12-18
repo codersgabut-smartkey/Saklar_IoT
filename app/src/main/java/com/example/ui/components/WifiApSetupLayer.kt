@@ -118,7 +118,7 @@ fun WifiApSetupLayer(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "Setup Wi-Fi Alat (Mode AP)",
+                        text = "Penyiapan Wi-Fi Alat",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = cs.onSurface
                     )
@@ -130,7 +130,7 @@ fun WifiApSetupLayer(
                     )
                 }
                 Text(
-                    text = "Atur Wi-Fi rumah & Token Blynk di alat (192.168.4.1)",
+                    text = "Atur Wi-Fi rumah & kunci akses Blynk di alat (192.168.4.1)",
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant
                 )
@@ -155,14 +155,14 @@ fun WifiApSetupLayer(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "1. Nyalakan Hotspot ${FirmwareSpec.AP_SSID}",
+                            text = "1. Aktifkan Jaringan ${FirmwareSpec.AP_SSID}",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = cs.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Kirim perintah via $viaLabel (konfirmasi 2x)",
+                            text = "Kirim perintah lewat $viaLabel (konfirmasi 2x)",
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -182,7 +182,7 @@ fun WifiApSetupLayer(
                         if (isSystemActionRunning) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         } else {
-                            Text("Buka AP", maxLines = 1)
+                            Text("Aktifkan", maxLines = 1)
                         }
                     }
                 }
@@ -258,7 +258,7 @@ fun WifiApSetupLayer(
             if (apState is ApProvisioningState.Error) {
                 OemStatusBanner(
                     state = OemVisualState.ERROR,
-                    title = "HP Belum Tersambung ke ${FirmwareSpec.AP_SSID}",
+                    title = "Ponsel Belum Tersambung ke ${FirmwareSpec.AP_SSID}",
                     subtitle = apState.message,
                     icon = Icons.Rounded.ErrorOutline
                 )
@@ -267,8 +267,8 @@ fun WifiApSetupLayer(
             if (apState is ApProvisioningState.Saved) {
                 OemStatusBanner(
                     state = OemVisualState.ACTIVE,
-                    title = "Wi-Fi & Token Berhasil Disimpan",
-                    subtitle = "ESP32 sedang restart ke Wi-Fi rumah. Sambungkan kembali HP ke Wi-Fi utama.",
+                    title = "Wi-Fi & Kunci Akses Berhasil Disimpan",
+                    subtitle = "ESP32 sedang memulai ulang ke Wi-Fi rumah. Sambungkan kembali ponsel ke Wi-Fi utama.",
                     icon = Icons.Rounded.CheckCircle
                 )
                 OutlinedButton(
@@ -284,7 +284,7 @@ fun WifiApSetupLayer(
                 OutlinedTextField(
                     value = ssidInput,
                     onValueChange = { ssidInput = it },
-                    label = { Text("Nama Wi-Fi (SSID)") },
+                    label = { Text("Nama Wi-Fi Rumah") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -323,7 +323,7 @@ fun WifiApSetupLayer(
                 OutlinedTextField(
                     value = apTokenInput,
                     onValueChange = { if (it.length <= 32) apTokenInput = it.trim() },
-                    label = { Text("Token Blynk (${apTokenInput.length}/32)") },
+                    label = { Text("Kunci Akses Blynk (${apTokenInput.length}/32)") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
@@ -339,7 +339,7 @@ fun WifiApSetupLayer(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentPaste,
-                                contentDescription = "Tempel token",
+                                contentDescription = "Tempel kunci akses",
                                 tint = cs.primary
                             )
                         }
@@ -371,7 +371,7 @@ fun WifiApSetupLayer(
                             color = cs.onPrimary
                         )
                     } else {
-                        Text("Simpan & Restart Alat")
+                        Text("Simpan & Mulai Ulang Alat")
                     }
                 }
             }
@@ -380,14 +380,14 @@ fun WifiApSetupLayer(
 
     if (showWifiSetupConfirm) {
         TwoStepSystemActionDialog(
-            title = "Buka Hotspot Setup Wi-Fi",
+            title = "Aktifkan Penyiapan Wi-Fi",
             commandBadge = if (isBlynk) "BLYNK V12 • KONFIRMASI 2X" else "BT 'W' • KONFIRMASI 2X",
-            message = "Wi-Fi lama di alat akan direset lalu hotspot ${FirmwareSpec.AP_SSID} (192.168.4.1) akan aktif. Tekan 2 kali dalam 5 detik untuk konfirmasi.",
+            message = "Pengaturan Wi-Fi lama di alat akan disetel ulang lalu jaringan ${FirmwareSpec.AP_SSID} (192.168.4.1) akan aktif. Tekan 2 kali dalam 5 detik untuk konfirmasi.",
             icon = Icons.Rounded.Wifi,
             accentColor = cs.tertiary,
             onAccentColor = cs.onTertiary,
             armButtonText = "1. Siapkan",
-            confirmButtonText = "2. Buka Hotspot",
+            confirmButtonText = "2. Aktifkan",
             confirmTestTag = "confirm_ap_layer_yes",
             dismissTestTag = "confirm_ap_layer_no",
             onConfirmed = {

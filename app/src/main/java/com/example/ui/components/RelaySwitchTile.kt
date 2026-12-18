@@ -309,7 +309,7 @@ fun RelaySwitchTile(
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
-                                text = "CH${channel.channelNumber}",
+                                text = "S${channel.channelNumber}",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontWeight = FontWeight.Bold
@@ -319,7 +319,7 @@ fun RelaySwitchTile(
                             )
                         }
                         Text(
-                            text = if (isBlynk) "Cloud ${channel.virtualPinLabel}" else "BT ${channel.btOnChar}/${channel.btOffChar}",
+                            text = if (isBlynk) "Blynk ${channel.virtualPinLabel}" else "BT ${channel.btOnChar}/${channel.btOffChar}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = cs.onSurfaceVariant.copy(alpha = 0.82f),
                             maxLines = 1

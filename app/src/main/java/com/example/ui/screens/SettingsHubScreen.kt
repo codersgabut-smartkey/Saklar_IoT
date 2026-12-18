@@ -141,7 +141,7 @@ fun SettingsHubScreen(
                         color = cs.onBackground
                     )
                     Text(
-                        text = "${FirmwareSpec.DEVICE_HOSTNAME} • Koneksi, Tema, Sistem & Update",
+                        text = "${FirmwareSpec.DEVICE_HOSTNAME} • Koneksi, Tema, Sistem & Pembaruan",
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
@@ -273,7 +273,7 @@ private fun SystemAndThemeLayer(
                             color = cs.onSurface
                         )
                         Text(
-                            text = "Pilih mode Gelap, Terang, atau ikuti HP",
+                            text = "Pilih tampilan Gelap, Terang, atau ikuti ponsel",
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant
                         )
@@ -340,32 +340,32 @@ private fun SystemAndThemeLayer(
                 }
 
                 Text(
-                    text = "Butuh 2x tekan dalam 5 detik agar alat tidak restart atau reset Wi-Fi secara tidak sengaja.",
+                    text = "Butuh 2x tekan dalam 5 detik agar alat tidak mulai ulang atau menyetel ulang Wi-Fi secara tidak sengaja.",
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant
                 )
 
                 SystemActionCardRow(
-                    title = "Restart Alat ESP32",
-                    subtitle = "Mulai ulang ${FirmwareSpec.DEVICE_HOSTNAME} via ${if (isBlynk) "Blynk V11" else "BT 'X'"}",
+                    title = "Mulai Ulang Alat ESP32",
+                    subtitle = "Muat ulang ${FirmwareSpec.DEVICE_HOSTNAME} lewat ${if (isBlynk) "Blynk V11" else "BT 'X'"}",
                     codeBadge = if (isBlynk) "V11" else "X",
                     icon = Icons.Rounded.RestartAlt,
                     accent = cs.error,
                     onAccent = cs.onError,
-                    buttonLabel = "Restart",
+                    buttonLabel = "Mulai Ulang",
                     busy = isBusy,
                     testTag = "reboot_esp32_button",
                     onClick = { showRebootConfirm = true }
                 )
 
                 SystemActionCardRow(
-                    title = "Buka Hotspot Setup Wi-Fi",
-                    subtitle = "Reset Wi-Fi & buka ${FirmwareSpec.AP_SSID} via ${if (isBlynk) "Blynk V12" else "BT 'W'"}",
+                    title = "Buka Penyiapan Wi-Fi Alat",
+                    subtitle = "Setel ulang Wi-Fi & buka ${FirmwareSpec.AP_SSID} lewat ${if (isBlynk) "Blynk V12" else "BT 'W'"}",
                     codeBadge = if (isBlynk) "V12" else "W",
                     icon = Icons.Rounded.Wifi,
                     accent = cs.tertiary,
                     onAccent = cs.onTertiary,
-                    buttonLabel = "Setup AP",
+                    buttonLabel = "Atur Wi-Fi",
                     busy = isBusy,
                     testTag = "settings_wifi_setup_button",
                     onClick = { showWifiSetupConfirm = true }
@@ -385,15 +385,15 @@ private fun SystemAndThemeLayer(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "Info Perangkat & Aplikasi",
+                    text = "Informasi Perangkat & Aplikasi",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = cs.onSurface
                 )
                 HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.55f))
-                IdentitySpecRow("Aplikasi", "v${state.appVersionName} (Build ${state.appVersionCode})")
-                IdentitySpecRow("Firmware Target", "SmartSwitch_Sarama_v${FirmwareSpec.DEFAULT_FW_VERSION}")
+                IdentitySpecRow("Aplikasi", "v${state.appVersionName} (Kode ${state.appVersionCode})")
+                IdentitySpecRow("Sistem Alat", "SmartSwitch_Sarama_v${FirmwareSpec.DEFAULT_FW_VERSION}")
                 IdentitySpecRow("Nama & PIN BT", "${FirmwareSpec.DEVICE_HOSTNAME} • PIN ${FirmwareSpec.BT_DEFAULT_PIN}")
-                IdentitySpecRow("Hotspot Setup", "${FirmwareSpec.AP_SSID} (192.168.4.1)")
+                IdentitySpecRow("Jaringan Wi-Fi Alat", "${FirmwareSpec.AP_SSID} (192.168.4.1)")
                 IdentitySpecRow("Pengembang", "${FirmwareSpec.COMPANY} • ${FirmwareSpec.AUTHOR} © ${FirmwareSpec.YEAR}")
             }
         }
@@ -401,14 +401,14 @@ private fun SystemAndThemeLayer(
 
     if (showRebootConfirm) {
         TwoStepSystemActionDialog(
-            title = "Restart Alat ESP32",
+            title = "Mulai Ulang Alat ESP32",
             commandBadge = if (isBlynk) "BLYNK V11 • KONFIRMASI 2X" else "BT 'X' • KONFIRMASI 2X",
             message = "ESP32 (${FirmwareSpec.DEVICE_HOSTNAME}) akan dimuat ulang. Tekan 2 kali dalam 5 detik untuk konfirmasi.",
             icon = Icons.Rounded.RestartAlt,
             accentColor = cs.error,
             onAccentColor = cs.onError,
             armButtonText = "1. Siapkan",
-            confirmButtonText = "2. Restart",
+            confirmButtonText = "2. Mulai Ulang",
             confirmTestTag = "confirm_reboot_yes",
             dismissTestTag = "confirm_reboot_no",
             onConfirmed = {
@@ -421,14 +421,14 @@ private fun SystemAndThemeLayer(
 
     if (showWifiSetupConfirm) {
         TwoStepSystemActionDialog(
-            title = "Buka Hotspot Setup Wi-Fi",
+            title = "Aktifkan Penyiapan Wi-Fi",
             commandBadge = if (isBlynk) "BLYNK V12 • KONFIRMASI 2X" else "BT 'W' • KONFIRMASI 2X",
-            message = "Wi-Fi lama di alat akan direset lalu hotspot ${FirmwareSpec.AP_SSID} (192.168.4.1) akan aktif. Tekan 2 kali dalam 5 detik untuk konfirmasi.",
+            message = "Pengaturan Wi-Fi lama di alat akan disetel ulang lalu jaringan ${FirmwareSpec.AP_SSID} (192.168.4.1) akan aktif. Tekan 2 kali dalam 5 detik untuk konfirmasi.",
             icon = Icons.Rounded.Wifi,
             accentColor = cs.tertiary,
             onAccentColor = cs.onTertiary,
             armButtonText = "1. Siapkan",
-            confirmButtonText = "2. Buka Hotspot",
+            confirmButtonText = "2. Aktifkan",
             confirmTestTag = "confirm_ap_yes",
             dismissTestTag = "confirm_ap_no",
             onConfirmed = {

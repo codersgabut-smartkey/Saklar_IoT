@@ -23,7 +23,7 @@ class BlynkCloudClient {
         withContext(Dispatchers.IO) {
             val cleanToken = token.trim()
             if (cleanToken.isEmpty()) {
-                return@withContext Result.failure(IllegalArgumentException("Blynk Auth Token is empty"))
+                return@withContext Result.failure(IllegalArgumentException("Kunci Akses Blynk belum diisi"))
             }
 
             val url = HttpUrl.Builder()
@@ -42,7 +42,7 @@ class BlynkCloudClient {
         withContext(Dispatchers.IO) {
             val cleanToken = token.trim()
             if (cleanToken.isEmpty()) {
-                return@withContext Result.failure(IllegalArgumentException("Blynk Auth Token is empty"))
+                return@withContext Result.failure(IllegalArgumentException("Kunci Akses Blynk belum diisi"))
             }
 
             val urlBuilder = HttpUrl.Builder()
@@ -85,7 +85,7 @@ class BlynkCloudClient {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val cleanToken = token.trim()
         if (cleanToken.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException("Blynk Auth Token is empty"))
+            return@withContext Result.failure(IllegalArgumentException("Kunci Akses Blynk belum diisi"))
         }
         val pinName = "v${channelIndex + 1}"
         val value = if (isOn) "1" else "0"
@@ -113,7 +113,7 @@ class BlynkCloudClient {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val cleanToken = token.trim()
         if (cleanToken.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException("Blynk Auth Token is empty"))
+            return@withContext Result.failure(IllegalArgumentException("Kunci Akses Blynk belum diisi"))
         }
         val pinName = "v$virtualPinNumber"
         val safeHost = sanitizeHost(host)
@@ -162,7 +162,7 @@ class BlynkCloudClient {
                 }
             }
         } catch (e: IOException) {
-            Result.failure(IOException("Network error: ${e.message ?: "Unable to reach Blynk Cloud"}", e))
+            Result.failure(IOException("Gangguan jaringan: ${e.message ?: "Tidak dapat terhubung ke layanan Blynk"}", e))
         }
     }
 
@@ -180,8 +180,8 @@ class BlynkCloudClient {
             errObj?.optString("message")?.takeIf { it.isNotBlank() }
                 ?: "Blynk HTTP $code"
         } catch (_: Exception) {
-            if (code == 400) "Invalid Blynk Auth Token or server region"
-            else "Blynk Cloud error (HTTP $code)"
+            if (code == 400) "Kunci Akses Blynk atau wilayah layanan tidak valid"
+            else "Layanan Blynk gagal merespons (HTTP $code)"
         }
     }
 

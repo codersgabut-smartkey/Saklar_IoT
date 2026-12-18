@@ -36,7 +36,7 @@ class ApProvisioningClient {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
-                        IOException("AP scan failed (HTTP ${response.code})")
+                        IOException("Gagal memindai Wi-Fi dari alat (HTTP ${response.code})")
                     )
                 }
                 val body = response.body?.string().orEmpty().trim()
@@ -54,7 +54,7 @@ class ApProvisioningClient {
         } catch (e: Exception) {
             Result.failure(
                 IOException(
-                    "Could not reach ${FirmwareSpec.AP_BASE_URL}. Connect your phone to WiFi \"${FirmwareSpec.AP_SSID}\" first.",
+                    "Tidak dapat menjangkau ${FirmwareSpec.AP_BASE_URL}. Hubungkan ponsel ke Wi-Fi \"${FirmwareSpec.AP_SSID}\" terlebih dahulu.",
                     e
                 )
             )
@@ -82,7 +82,7 @@ class ApProvisioningClient {
                 if (response.isSuccessful) {
                     Result.success(Unit)
                 } else {
-                    Result.failure(IOException("AP save failed (HTTP ${response.code})"))
+                    Result.failure(IOException("Gagal menyimpan pengaturan Wi-Fi alat (HTTP ${response.code})"))
                 }
             }
         } catch (e: EOFException) {
@@ -97,7 +97,7 @@ class ApProvisioningClient {
             } else {
                 Result.failure(
                     IOException(
-                        "Failed to send config to ${FirmwareSpec.AP_BASE_URL}. Make sure you are connected to \"${FirmwareSpec.AP_SSID}\".",
+                        "Gagal mengirim pengaturan ke ${FirmwareSpec.AP_BASE_URL}. Pastikan ponsel terhubung ke \"${FirmwareSpec.AP_SSID}\".",
                         e
                     )
                 )
@@ -105,7 +105,7 @@ class ApProvisioningClient {
         } catch (e: IOException) {
             Result.failure(
                 IOException(
-                    "Failed to reach ${FirmwareSpec.AP_BASE_URL}. Connect to \"${FirmwareSpec.AP_SSID}\" first.",
+                    "Tidak dapat menjangkau ${FirmwareSpec.AP_BASE_URL}. Hubungkan ponsel ke \"${FirmwareSpec.AP_SSID}\" terlebih dahulu.",
                     e
                 )
             )

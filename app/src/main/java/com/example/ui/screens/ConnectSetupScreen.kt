@@ -149,7 +149,7 @@ fun ConnectSetupScreen(
                 ),
                 OemSegmentItem(
                     value = ConnectSubTab.AP,
-                    label = "Wi-Fi AP",
+                    label = "Atur Wi-Fi",
                     icon = Icons.Rounded.Wifi,
                     accentColor = cs.tertiary,
                     onAccentColor = cs.onTertiary,

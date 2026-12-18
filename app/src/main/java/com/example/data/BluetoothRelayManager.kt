@@ -320,9 +320,9 @@ class BluetoothRelayManager(context: Context) {
             return Result.failure(SecurityException("Izin pemindaian Bluetooth diperlukan"))
         }
         val adapter = bluetoothAdapter
-            ?: return Result.failure(IllegalStateException("HP ini tidak mendukung Bluetooth"))
+            ?: return Result.failure(IllegalStateException("Ponsel ini tidak mendukung Bluetooth"))
         if (!adapter.isEnabled) {
-            return Result.failure(IllegalStateException("Aktifkan Bluetooth HP terlebih dahulu"))
+            return Result.failure(IllegalStateException("Aktifkan Bluetooth ponsel terlebih dahulu"))
         }
 
         stopScan()
@@ -454,13 +454,13 @@ class BluetoothRelayManager(context: Context) {
 
             val adapter = bluetoothAdapter
             if (adapter == null) {
-                val err = "HP ini tidak mendukung Bluetooth"
+                val err = "Ponsel ini tidak mendukung Bluetooth"
                 _connectionState.value = ConnectionState.Error(err)
                 return@withLock Result.failure(IllegalStateException(err))
             }
 
             if (!adapter.isEnabled) {
-                val err = "Bluetooth HP sedang nonaktif"
+                val err = "Bluetooth ponsel sedang nonaktif"
                 _connectionState.value = ConnectionState.Error(err)
                 return@withLock Result.failure(IllegalStateException(err))
             }
@@ -480,7 +480,7 @@ class BluetoothRelayManager(context: Context) {
 
                 if (useBleOnly) {
                     val bleRes = bleClient.connect(device)
-                    if (bleRes.isFailure) throw bleRes.exceptionOrNull() ?: IOException("Gagal terhubung via BLE")
+                    if (bleRes.isFailure) throw bleRes.exceptionOrNull() ?: IOException("Gagal terhubung lewat BLE")
                     startBleWriterLoop()
                 } else {
                     val rfcommAttempt = runCatching { openRfcommSocketFast(device) }
@@ -499,7 +499,7 @@ class BluetoothRelayManager(context: Context) {
                         }
                         startBleWriterLoop()
                     } else {
-                        throw rfcommAttempt.exceptionOrNull() ?: IOException("Koneksi Serial SPP gagal")
+                        throw rfcommAttempt.exceptionOrNull() ?: IOException("Koneksi Bluetooth Serial gagal")
                     }
                 }
 

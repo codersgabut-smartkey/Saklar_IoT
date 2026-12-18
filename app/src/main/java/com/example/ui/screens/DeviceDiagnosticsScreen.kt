@@ -122,13 +122,13 @@ fun DeviceDiagnosticsScreen(
                 items = listOf(
                     OemSegmentItem(
                         value = DiagnosticsSubTab.OTA,
-                        label = "Update Alat",
+                        label = "Perbarui",
                         icon = Icons.Rounded.SystemUpdate,
                         testTag = "device_subtab_ota"
                     ),
                     OemSegmentItem(
                         value = DiagnosticsSubTab.CONSOLE,
-                        label = "Log",
+                        label = "Catatan",
                         icon = Icons.Rounded.Terminal,
                         testTag = "device_subtab_console"
                     ),
@@ -279,13 +279,13 @@ private fun OemHardwareTelemetryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TelemetryMetricCell(
-                    label = "FIRMWARE",
+                    label = "VERSI ALAT",
                     value = "v$firmwareVersion",
                     accentColor = cs.primary,
                     modifier = Modifier.weight(0.9f)
                 )
                 TelemetryMetricCell(
-                    label = "IP WI-FI ALAT",
+                    label = "ALAMAT IP",
                     value = localIp.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST },
                     accentColor = cs.onSurface,
                     modifier = Modifier.weight(1.4f)
@@ -421,7 +421,7 @@ private fun ProtocolConsoleLayer(
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Text(
-                            text = "> Siap mencatat perintah Bluetooth/BLE & Blynk Cloud.",
+                            text = "> Siap mencatat perintah Bluetooth/BLE & Blynk (Internet).",
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = oem.terminalSys
                         )
@@ -474,15 +474,15 @@ private fun HardwarePinoutAndGuideLayer(state: SmartSwitchUiState) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = "Daftar Pin ESP32 (8 Saklar Aktif-LOW)",
+                    text = "Daftar Pin ESP32 (8 Saklar Aktif-Rendah)",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = cs.onSurface
                 )
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    Text("CH", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(0.55f))
+                    Text("NO", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(0.55f))
                     Text("NAMA", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1.75f))
-                    Text("RELAY", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(0.9f))
-                    Text("SAKLAR", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(0.9f))
+                    Text("RELAI", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(0.9f))
+                    Text("TOMBOL", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(0.9f))
                     Text("BT / BLYNK", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1.15f))
                 }
                 HorizontalDivider(color = cs.outlineVariant)
@@ -543,7 +543,7 @@ private fun HardwarePinoutAndGuideLayer(state: SmartSwitchUiState) {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Perintah: Z/V9 Nyala Semua • z/V10 Mati Semua • X/V11 Restart • W/V12 Setup AP • R Status • M Versi • I IP",
+                    text = "Perintah: Z/V9 Nyala Semua • z/V10 Mati Semua • X/V11 Mulai Ulang • W/V12 Atur Wi-Fi • R Status • M Versi • I IP",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                     color = cs.onSurfaceVariant,
                     modifier = Modifier.padding(8.dp)
@@ -558,20 +558,20 @@ private fun HardwarePinoutAndGuideLayer(state: SmartSwitchUiState) {
                 color = cs.onSurface
             )
 
-            LedGuideRow(cs.primary, "Kedip 1 dtk", "Mode Setup Hotspot (${FirmwareSpec.AP_SSID})")
+            LedGuideRow(cs.primary, "Kedip 1 dtk", "Penyiapan Wi-Fi (${FirmwareSpec.AP_SSID})")
             LedGuideRow(cs.tertiary, "Kedip Cepat", "Sedang mencari Wi-Fi rumah")
-            LedGuideRow(cs.secondary, "Nyala Terus", "Online (Wi-Fi, Blynk & Update OTA siap)")
-            LedGuideRow(cs.error, "Kedip Sangat Cepat", "Update firmware sedang berjalan")
+            LedGuideRow(cs.secondary, "Nyala Terus", "Terhubung (Wi-Fi, Blynk & pembaruan siap)")
+            LedGuideRow(cs.error, "Kedip Sangat Cepat", "Pembaruan sistem alat sedang berjalan")
 
             HorizontalDivider(color = cs.outlineVariant)
 
             Text(
-                text = "Tombol Fisik BOOT di Alat (GPIO ${FirmwareSpec.BOOT_BUTTON_GPIO})",
+                text = "Tombol Fisik di Alat (GPIO ${FirmwareSpec.BOOT_BUTTON_GPIO})",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = cs.onSurface
             )
             Text(
-                text = "• Tahan 3–8 dtk: reset Wi-Fi & buka hotspot ${FirmwareSpec.AP_SSID}.\n• Tahan 8+ dtk: reset penuh ke setelan pabrik.",
+                text = "• Tahan 3–8 dtk: setel ulang Wi-Fi & buka jaringan ${FirmwareSpec.AP_SSID}.\n• Tahan 8+ dtk: setel ulang penuh ke setelan pabrik.",
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant
             )

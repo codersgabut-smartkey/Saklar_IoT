@@ -126,7 +126,7 @@ fun ScenesTimersScreen(
                             color = cs.onBackground
                         )
                         Text(
-                            text = "Timer otomatis & nyala/mati beberapa saklar sekaligus",
+                            text = "Pewaktu otomatis & kendali beberapa saklar sekaligus",
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -189,7 +189,7 @@ fun ScenesTimersScreen(
                     OemStatusBanner(
                         state = OemVisualState.OFFLINE,
                         title = "Alat Belum Terhubung",
-                        subtitle = "Hubungkan ${FirmwareSpec.DEVICE_HOSTNAME} via Bluetooth atau Blynk agar timer & skenario bisa berjalan."
+                        subtitle = "Hubungkan ${FirmwareSpec.DEVICE_HOSTNAME} lewat Bluetooth atau Blynk agar pewaktu & skenario dapat berjalan."
                     )
                 }
             }
@@ -224,7 +224,7 @@ fun ScenesTimersScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Timer Otomatis",
+                                    text = "Pewaktu Otomatis",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = cs.onSurface
                                 )
@@ -292,7 +292,7 @@ fun ScenesTimersScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Close,
-                                                    contentDescription = "Batalkan timer ${channel?.name ?: "CH${idx + 1}"}",
+                                                    contentDescription = "Batalkan pewaktu ${channel?.name ?: "Saklar ${idx + 1}"}",
                                                     tint = cs.onSurfaceVariant
                                                 )
                                             }
@@ -302,7 +302,7 @@ fun ScenesTimersScreen(
                             }
                         } else {
                             Text(
-                                text = "Ketuk saklar di bawah untuk setel timer nyala atau mati otomatis.",
+                                text = "Ketuk saklar di bawah untuk mengatur pewaktu nyala atau mati otomatis.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = cs.onSurfaceVariant
                             )
@@ -385,7 +385,7 @@ fun ScenesTimersScreen(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(
-                                                        text = activeTimer?.formattedRemaining ?: "CH${ch.channelNumber}",
+                                                        text = activeTimer?.formattedRemaining ?: "Saklar ${ch.channelNumber}",
                                                         style = MaterialTheme.typography.labelSmall.copy(
                                                             fontFamily = JetBrainsMonoFontFamily
                                                         ),

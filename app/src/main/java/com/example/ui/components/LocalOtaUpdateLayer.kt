@@ -90,12 +90,12 @@ fun LocalOtaUpdateLayer(
         runCatching {
             val resolvedName = resolveDisplayName(context, uri)
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: error("Tidak bisa membaca file yang dipilih")
+                ?: error("Tidak bisa membaca berkas yang dipilih")
             selectedFileName = resolvedName
             selectedFileBytes = bytes
             onResetState()
         }.onFailure { err ->
-            fileReadError = err.message ?: "Gagal membaca file firmware"
+            fileReadError = err.message ?: "Gagal membaca berkas sistem alat"
             selectedFileBytes = null
             selectedFileName = ""
         }
@@ -141,18 +141,18 @@ fun LocalOtaUpdateLayer(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Update Firmware Alat (Wi-Fi)",
+                            text = "Pembaruan Sistem Alat (Wi-Fi)",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = cs.onSurface
                         )
                         OemMonoBadge(
-                            text = "OTA LOKAL",
+                            text = "WI-FI LOKAL",
                             containerColor = cs.surfaceContainerHigh,
                             contentColor = cs.primary
                         )
                     }
                     Text(
-                        text = "HP & ESP32 harus di Wi-Fi yang sama (/ota/info & /ota/update)",
+                        text = "Ponsel & ESP32 harus di Wi-Fi yang sama (/ota/info & /ota/update)",
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant
                     )
@@ -173,7 +173,7 @@ fun LocalOtaUpdateLayer(
                     enabled = !isUploading,
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
-                    label = { Text("IP Lokal atau Hostname") },
+                    label = { Text("Alamat IP Lokal atau Nama Perangkat") },
                     placeholder = { Text(FirmwareSpec.DEFAULT_OTA_HOST) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -262,7 +262,7 @@ fun LocalOtaUpdateLayer(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "ESP32 Siap Update • ${otaState.info.hostname}",
+                                    text = "ESP32 Siap Diperbarui • ${otaState.info.hostname}",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = cs.onSecondaryContainer
                                 )
@@ -272,12 +272,12 @@ fun LocalOtaUpdateLayer(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 OtaTelemetryChip(
-                                    label = "FIRMWARE",
+                                    label = "VERSI ALAT",
                                     value = "v${otaState.info.firmwareVersion}",
                                     modifier = Modifier.weight(1f)
                                 )
                                 OtaTelemetryChip(
-                                    label = "IP WI-FI",
+                                    label = "ALAMAT IP",
                                     value = otaState.info.ipAddress,
                                     modifier = Modifier.weight(1.25f)
                                 )
@@ -336,7 +336,7 @@ fun LocalOtaUpdateLayer(
                                     .clip(RoundedCornerShape(4.dp))
                             )
                             Text(
-                                text = "Jangan matikan daya ESP32 hingga perangkat restart otomatis.",
+                                text = "Jangan matikan daya ESP32 hingga perangkat selesai memulai ulang otomatis.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = cs.onSurfaceVariant
                             )
@@ -347,7 +347,7 @@ fun LocalOtaUpdateLayer(
                 is OtaUpdateState.Success -> {
                     OemStatusBanner(
                         state = OemVisualState.ACTIVE,
-                        title = "Update Firmware Berhasil",
+                        title = "Pembaruan Sistem Alat Berhasil",
                         subtitle = otaState.message,
                         icon = Icons.Rounded.CheckCircle
                     )
@@ -356,7 +356,7 @@ fun LocalOtaUpdateLayer(
                 is OtaUpdateState.Error -> {
                     OemStatusBanner(
                         state = OemVisualState.ERROR,
-                        title = "Update Firmware Gagal",
+                        title = "Pembaruan Sistem Alat Gagal",
                         subtitle = otaState.message,
                         icon = Icons.Rounded.ErrorOutline
                     )
@@ -370,7 +370,7 @@ fun LocalOtaUpdateLayer(
             // Step 2: Select .bin Firmware File
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
-                    text = "2. Pilih File Firmware (.bin)",
+                    text = "2. Pilih Berkas Sistem Alat (.bin)",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = cs.onSurface
                 )
@@ -391,7 +391,7 @@ fun LocalOtaUpdateLayer(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (selectedFileName.isBlank()) "Pilih File (.bin)"
+                        text = if (selectedFileName.isBlank()) "Pilih Berkas (.bin)"
                         else "$selectedFileName (${(selectedFileBytes?.size ?: 0) / 1024} KB)",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -427,11 +427,11 @@ fun LocalOtaUpdateLayer(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Kirim & Pasang Firmware")
+                Text("Kirim & Pasang Pembaruan")
             }
 
             Text(
-                text = "Gunakan file .bin hasil Export Compiled Binary dari Arduino IDE, atau flash via ArduinoOTA (${FirmwareSpec.DEFAULT_OTA_HOST}:3232).",
+                text = "Gunakan berkas .bin hasil kompilasi Arduino IDE, atau kirim lewat ArduinoOTA (${FirmwareSpec.DEFAULT_OTA_HOST}:3232).",
                 style = MaterialTheme.typography.labelSmall,
                 color = cs.onSurfaceVariant
             )
@@ -441,11 +441,11 @@ fun LocalOtaUpdateLayer(
     if (showConfirmFlash) {
         val bytes = selectedFileBytes
         ConfirmActionDialog(
-            title = "Mulai Update Firmware?",
-            message = "File \"$selectedFileName\" akan dipasang ke ESP32 ($hostInput). Semua saklar terkunci sementara hingga ESP32 selesai restart.",
+            title = "Mulai Pembaruan Alat?",
+            message = "Berkas \"$selectedFileName\" akan dipasang ke ESP32 ($hostInput). Semua saklar terkunci sementara hingga ESP32 selesai memulai ulang.",
             icon = Icons.Rounded.SystemUpdate,
             accentColor = cs.primary,
-            onConfirmText = "Ya, Update",
+            onConfirmText = "Ya, Perbarui",
             confirmColor = cs.primary,
             confirmContentColor = cs.onPrimary,
             confirmTestTag = "confirm_ota_yes",

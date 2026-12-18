@@ -153,9 +153,9 @@ fun ControlMasterDock(
                     )
                     Text(
                         text = if (isBlynk) {
-                            "Mode Blynk Cloud • Kontrol jarak jauh (Internet)"
+                            "Jalur Blynk (Internet) • Kendali jarak jauh"
                         } else {
-                            "Mode Bluetooth / BLE • Kontrol jarak dekat (Tanpa internet)"
+                            "Jalur Bluetooth / BLE (Lokal) • Jarak dekat tanpa internet"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = modeAccent,
@@ -292,9 +292,9 @@ fun ControlMasterDock(
                                 Icon(
                                     imageVector = if (safetyLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                     contentDescription = if (safetyLocked) {
-                                        "Buka kunci tombol master"
+                                        "Buka kunci tombol utama"
                                     } else {
-                                        "Kunci tombol master"
+                                        "Kunci tombol utama"
                                     },
                                     tint = lockFg,
                                     modifier = Modifier.size(15.dp)

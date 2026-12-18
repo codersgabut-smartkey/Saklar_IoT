@@ -185,7 +185,7 @@ fun SceneEditorDialog(
                                         color = cs.onSurface
                                     )
                                     Text(
-                                        text = "CH${ch.channelNumber} • ${ch.btOnChar}/${ch.btOffChar} • ${ch.virtualPinLabel}",
+                                        text = "Saklar ${ch.channelNumber} • BT ${ch.btOnChar}/${ch.btOffChar} • Blynk ${ch.virtualPinLabel}",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                         color = cs.onSurfaceVariant
                                     )
@@ -206,7 +206,7 @@ fun SceneEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val trimmed = name.trim().ifBlank { "Skenario Kustom" }
+                    val trimmed = name.trim().ifBlank { "Skenario Khusus" }
                     val id = initialScene?.id ?: "scene_${System.currentTimeMillis()}"
                     onSave(
                         SmartScene(
@@ -272,7 +272,7 @@ fun ChannelTimerDialog(
         },
         title = {
             Text(
-                text = "Timer • ${channel.name}",
+                text = "Pewaktu • ${channel.name}",
                 style = MaterialTheme.typography.titleLarge,
                 color = cs.onSurface
             )
@@ -282,7 +282,7 @@ fun ChannelTimerDialog(
                 if (activeTimer != null) {
                     OemStatusBanner(
                         state = OemVisualState.PENDING,
-                        title = "Timer Aktif: Otomatis ${if (activeTimer.targetOn) "Nyala" else "Mati"}",
+                        title = "Pewaktu Aktif: Otomatis ${if (activeTimer.targetOn) "Nyala" else "Mati"}",
                         subtitle = "Sisa waktu: ${activeTimer.formattedRemaining}",
                         icon = Icons.Rounded.Timer
                     )
@@ -297,7 +297,7 @@ fun ChannelTimerDialog(
                             .height(48.dp)
                             .testTag("cancel_timer_button")
                     ) {
-                        Text("Batalkan Timer")
+                        Text("Batalkan Pewaktu")
                     }
                 }
 
@@ -367,7 +367,7 @@ fun ChannelTimerDialog(
                     .height(48.dp)
                     .testTag("start_timer_button")
             ) {
-                Text("Mulai Timer")
+                Text("Mulai Pewaktu")
             }
         },
         dismissButton = {

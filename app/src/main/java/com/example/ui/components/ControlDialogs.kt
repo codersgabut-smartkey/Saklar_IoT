@@ -361,7 +361,7 @@ fun ChannelCustomizationDialog(
                     color = cs.onSurface
                 )
                 OemMonoBadge(
-                    text = "IO${channel.relayGpio} • SW IO${channel.switchGpio} • BT ${channel.btOnChar}/${channel.btOffChar} • Cloud ${channel.virtualPinLabel}",
+                    text = "IO${channel.relayGpio} • Tombol IO${channel.switchGpio} • BT ${channel.btOnChar}/${channel.btOffChar} • Blynk ${channel.virtualPinLabel}",
                     containerColor = cs.surfaceContainerHigh,
                     contentColor = cs.onSurfaceVariant
                 )
@@ -385,9 +385,9 @@ fun ChannelCustomizationDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (activeTimer != null) {
-                            "Timer Aktif: ${if (activeTimer.targetOn) "Nyala" else "Mati"} (${activeTimer.formattedRemaining})"
+                            "Pewaktu Aktif: ${if (activeTimer.targetOn) "Nyala" else "Mati"} (${activeTimer.formattedRemaining})"
                         } else {
-                            "Atur Timer Otomatis"
+                            "Atur Pewaktu Otomatis"
                         }
                     )
                 }

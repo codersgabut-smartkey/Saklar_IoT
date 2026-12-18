@@ -87,7 +87,7 @@ class BleSerialClient(
                         val wasConnected = connected
                         connected = false
                         if (!readySignal.isCompleted) {
-                            readySignal.complete(Result.failure(IOException("Perangkat BLE terputus saat handshake")))
+                            readySignal.complete(Result.failure(IOException("Perangkat BLE terputus saat penyambungan awal")))
                         }
                         closeGattInternal(gatt)
                         if (wasConnected) onUnexpectedDisconnect()

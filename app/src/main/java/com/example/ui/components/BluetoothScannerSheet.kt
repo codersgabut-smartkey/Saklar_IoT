@@ -139,7 +139,7 @@ fun BluetoothScannerSheetContent(
                             is ConnectionState.Connected -> "Terhubung langsung • ${conn.detail}"
                             is ConnectionState.Connecting -> "Menghubungkan ke ${conn.detail}…"
                             is ConnectionState.Error -> conn.message
-                            ConnectionState.Disconnected -> "Jarak dekat tanpa internet • Target: ${FirmwareSpec.DEVICE_HOSTNAME}"
+                            ConnectionState.Disconnected -> "Jarak dekat tanpa internet • Perangkat: ${FirmwareSpec.DEVICE_HOSTNAME}"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = when (state.btConnectionState) {
@@ -163,7 +163,7 @@ fun BluetoothScannerSheetContent(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SettingsBluetooth,
-                    contentDescription = "Pengaturan Bluetooth HP",
+                    contentDescription = "Pengaturan Bluetooth ponsel",
                     tint = cs.onSurfaceVariant
                 )
             }
@@ -245,7 +245,7 @@ fun BluetoothScannerSheetContent(
             !state.isBluetoothSupported -> {
                 ScannerNoticeCard(
                     title = "Bluetooth Tidak Didukung",
-                    body = "Perangkat ini tidak memiliki modul Bluetooth. Gunakan mode Blynk Cloud dari bilah atas."
+                    body = "Perangkat ini tidak memiliki modul Bluetooth. Gunakan jalur Blynk (Internet) dari bilah atas."
                 )
             }
 
@@ -261,8 +261,8 @@ fun BluetoothScannerSheetContent(
 
             !state.isBluetoothEnabled -> {
                 ScannerNoticeCard(
-                    title = "Bluetooth HP Nonaktif",
-                    body = "Aktifkan Bluetooth pada HP Anda untuk memindai ${FirmwareSpec.DEVICE_HOSTNAME} (PIN ${FirmwareSpec.BT_DEFAULT_PIN}).",
+                    title = "Bluetooth Ponsel Nonaktif",
+                    body = "Aktifkan Bluetooth pada ponsel Anda untuk memindai ${FirmwareSpec.DEVICE_HOSTNAME} (PIN ${FirmwareSpec.BT_DEFAULT_PIN}).",
                     actionLabel = "Aktifkan Bluetooth",
                     actionTag = "sheet_enable_bt_button",
                     onAction = {
@@ -361,7 +361,7 @@ fun BluetoothScannerSheetContent(
                 .height(48.dp)
                 .testTag("sheet_open_full_connect_button")
         ) {
-            Text("Atur Blynk Cloud & Wi-Fi AP")
+            Text("Atur Blynk Internet & Wi-Fi Alat")
         }
     }
 }

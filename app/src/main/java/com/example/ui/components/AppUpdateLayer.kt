@@ -72,7 +72,7 @@ fun AppUpdateLayer(
         browserOpenError = null
         val opened = openOfficialGithubUrl(context, url)
         if (!opened) {
-            browserOpenError = "Tidak dapat membuka browser untuk tautan pembaruan."
+            browserOpenError = "Tidak dapat membuka peramban untuk tautan pembaruan."
         }
     }
 
@@ -116,12 +116,12 @@ fun AppUpdateLayer(
                     }
                     Column {
                         Text(
-                            text = "Update Aplikasi Android",
+                            text = "Pembaruan Aplikasi Android",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = cs.onSurface
                         )
                         Text(
-                            text = "Cek & unduh versi APK terbaru dari GitHub",
+                            text = "Periksa & unduh versi APK terbaru dari GitHub",
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant
                         )
@@ -140,7 +140,7 @@ fun AppUpdateLayer(
                     OemStatusBanner(
                         state = OemVisualState.IDLE,
                         title = "Belum diperiksa",
-                        subtitle = "Ketuk Cek Update untuk memeriksa versi APK terbaru."
+                        subtitle = "Ketuk Periksa Pembaruan untuk mengecek versi APK terbaru."
                     )
                 }
 
@@ -231,7 +231,7 @@ fun AppUpdateLayer(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Cek Update", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Periksa Pembaruan", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 OutlinedButton(
@@ -263,7 +263,7 @@ fun AppUpdateLayer(
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
 
             Text(
-                text = "File APK diunduh lewat browser lalu dipasang dengan pemasang bawaan Android.",
+                text = "Berkas APK diunduh lewat peramban lalu dipasang dengan pemasang bawaan Android.",
                 style = MaterialTheme.typography.labelSmall,
                 color = cs.onSurfaceVariant
             )
@@ -313,7 +313,7 @@ private fun ReleaseDetailCard(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isNewer) "Update APK Tersedia!" else "Aplikasi Sudah Versi Terbaru",
+                        text = if (isNewer) "Pembaruan APK Tersedia!" else "Aplikasi Sudah Versi Terbaru",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = contentColor
                     )
@@ -363,7 +363,7 @@ private fun ReleaseDetailCard(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = if (isNewer) "Unduh Update APK" else "Unduh Ulang APK Terbaru"
+                    text = if (isNewer) "Unduh Pembaruan APK" else "Unduh Ulang APK Terbaru"
                 )
             }
         }

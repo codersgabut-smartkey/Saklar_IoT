@@ -111,7 +111,7 @@ fun BlynkConnectLayer(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Blynk Cloud (Internet)",
+                            text = "Blynk (Internet)",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = cs.onSurface
                         )
@@ -123,7 +123,7 @@ fun BlynkConnectLayer(
                         )
                     }
                     Text(
-                        text = "Kontrol jarak jauh via internet • ${FirmwareSpec.BLYNK_TEMPLATE_ID}",
+                        text = "Kendali jarak jauh lewat internet • ${FirmwareSpec.BLYNK_TEMPLATE_ID}",
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
@@ -161,14 +161,14 @@ fun BlynkConnectLayer(
             val (cloudBannerState, cloudTitle) = when (val c = state.cloudConnectionState) {
                 is ConnectionState.Connected -> {
                     if (state.cloudHardwareOnline == true) {
-                        OemVisualState.ACTIVE to "Terhubung • ESP32 online di $selectedHost"
+                        OemVisualState.ACTIVE to "Terhubung • ESP32 aktif di $selectedHost"
                     } else {
-                        OemVisualState.PENDING to "Server Blynk aktif • ESP32 belum online di Wi-Fi"
+                        OemVisualState.PENDING to "Layanan Blynk aktif • ESP32 belum terhubung ke Wi-Fi"
                     }
                 }
                 is ConnectionState.Error -> OemVisualState.ERROR to c.message
-                is ConnectionState.Connecting -> OemVisualState.PENDING to "Menghubungkan ke server Blynk…"
-                ConnectionState.Disconnected -> OemVisualState.OFFLINE to "Belum aktif • Isi 32 karakter Token Blynk lalu simpan"
+                is ConnectionState.Connecting -> OemVisualState.PENDING to "Menghubungkan ke layanan Blynk…"
+                ConnectionState.Disconnected -> OemVisualState.OFFLINE to "Belum aktif • Isi 32 karakter Kunci Akses Blynk lalu simpan"
             }
             OemStatusBanner(state = cloudBannerState, title = cloudTitle)
 
@@ -176,7 +176,7 @@ fun BlynkConnectLayer(
 
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = "Server Blynk",
+                    text = "Wilayah Layanan Blynk",
                     style = MaterialTheme.typography.labelLarge,
                     color = cs.onSurface
                 )
@@ -202,8 +202,8 @@ fun BlynkConnectLayer(
             OutlinedTextField(
                 value = tokenInput,
                 onValueChange = { if (it.length <= 32) tokenInput = it.trim() },
-                label = { Text("Auth Token (${tokenInput.length}/32)") },
-                placeholder = { Text("Tempel 32 karakter token Blynk") },
+                label = { Text("Kunci Akses Blynk (${tokenInput.length}/32)") },
+                placeholder = { Text("Tempel 32 karakter kunci akses Blynk") },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
@@ -225,7 +225,7 @@ fun BlynkConnectLayer(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ContentPaste,
-                                contentDescription = "Tempel token",
+                                contentDescription = "Tempel kunci akses",
                                 tint = cs.secondary
                             )
                         }
@@ -242,7 +242,7 @@ fun BlynkConnectLayer(
                     }
                 },
                 supportingText = {
-                    Text("Salin 32 karakter Token dari Device Info di aplikasi Blynk")
+                    Text("Salin 32 karakter kunci akses dari menu Info Perangkat di aplikasi Blynk")
                 },
                 modifier = Modifier
                     .fillMaxWidth()
