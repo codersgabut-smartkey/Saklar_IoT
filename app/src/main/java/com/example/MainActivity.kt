@@ -281,6 +281,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                             AppDestination.DIAGNOSTICS -> DeviceDiagnosticsScreen(
                                 state = state,
                                 onQueryFirmware = viewModel::queryFirmwareVersion,
+                                onQueryLocalIp = viewModel::queryLocalIp,
                                 onSyncNow = viewModel::syncRelaysNow,
                                 onClearLogs = viewModel::clearConsoleLogs,
                                 onDiscoverOtaDevice = viewModel::discoverLocalOtaDevice,

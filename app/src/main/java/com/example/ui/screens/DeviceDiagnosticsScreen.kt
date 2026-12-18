@@ -22,12 +22,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +80,7 @@ private enum class DiagnosticsSubTab {
 fun DeviceDiagnosticsScreen(
     state: SmartSwitchUiState,
     onQueryFirmware: () -> Unit,
+    onQueryLocalIp: () -> Unit,
     onSyncNow: () -> Unit,
     onClearLogs: () -> Unit,
     onDiscoverOtaDevice: () -> Unit,
@@ -114,7 +118,8 @@ fun DeviceDiagnosticsScreen(
                     ?: FirmwareSpec.DEFAULT_FW_VERSION,
                 localIp = otaInfo?.ipAddress ?: state.otaHost,
                 freeHeapBytes = otaInfo?.freeHeap,
-                onQueryFirmware = onQueryFirmware
+                onQueryFirmware = onQueryFirmware,
+                onQueryLocalIp = onQueryLocalIp
             )
 
             // 3-Tab Diagnostics Rail: Update Alat | Log | Pin & LED
@@ -162,6 +167,7 @@ fun DeviceDiagnosticsScreen(
                         state = state,
                         onSyncNow = onSyncNow,
                         onQueryFirmware = onQueryFirmware,
+                        onQueryLocalIp = onQueryLocalIp,
                         onClearLogs = onClearLogs
                     )
 
@@ -177,7 +183,8 @@ private fun OemHardwareTelemetryCard(
     firmwareVersion: String,
     localIp: String,
     freeHeapBytes: Long?,
-    onQueryFirmware: () -> Unit
+    onQueryFirmware: () -> Unit,
+    onQueryLocalIp: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
 
@@ -275,8 +282,9 @@ private fun OemHardwareTelemetryCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(cs.surfaceContainerLow)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 TelemetryMetricCell(
                     label = "VERSI ALAT",
@@ -288,7 +296,17 @@ private fun OemHardwareTelemetryCard(
                     label = "ALAMAT IP",
                     value = localIp.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST },
                     accentColor = cs.onSurface,
-                    modifier = Modifier.weight(1.4f)
+                    showActionIcon = true,
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(
+                            onClickLabel = "Cek alamat IP lewat Bluetooth",
+                            onClick = onQueryLocalIp
+                        )
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                        .testTag("query_ip_button")
                 )
                 TelemetryMetricCell(
                     label = "SISA RAM",
@@ -310,19 +328,33 @@ private fun TelemetryMetricCell(
     label: String,
     value: String,
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showActionIcon: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = cs.onSurfaceVariant,
-            maxLines = 1
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1
+            )
+            if (showActionIcon) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Cek alamat IP lewat Bluetooth",
+                    tint = cs.primary,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+        }
         Text(
             text = value,
             style = MaterialTheme.typography.labelMedium.copy(
@@ -341,6 +373,7 @@ private fun ProtocolConsoleLayer(
     state: SmartSwitchUiState,
     onSyncNow: () -> Unit,
     onQueryFirmware: () -> Unit,
+    onQueryLocalIp: () -> Unit,
     onClearLogs: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -360,37 +393,49 @@ private fun ProtocolConsoleLayer(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
                     onClick = onSyncNow,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1.1f)
                         .height(48.dp)
                         .testTag("console_sync_button")
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Sync,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Baca Status (R)", maxLines = 1)
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text("Status (R)", maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = onQueryFirmware,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                         .testTag("console_fw_button")
                 ) {
-                    Text("Cek Versi (M)", maxLines = 1)
+                    Text("Versi (M)", maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onQueryLocalIp,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .height(48.dp)
+                        .testTag("console_ip_button")
+                ) {
+                    Text("IP (I)", maxLines = 1)
                 }
 
                 IconButton(

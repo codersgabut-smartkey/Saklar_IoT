@@ -133,6 +133,8 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     private var btReturnProbeJob: Job? = null
     private val timerJobs = mutableMapOf<Int, Job>()
     private var userManuallyDisconnectedBt = false
+    @Volatile
+    private var manualIpQueryPending = false
 
     private val mutationCounter = AtomicLong(0L)
     private val localOverrideUntilMs = LongArray(FirmwareSpec.RELAY_COUNT)
@@ -305,7 +307,16 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                         viewModelScope.launch {
                             settingsRepository.saveLastOtaHost(event.ipAddress)
                         }
-                        appendLog(LogDirection.SYS, "OTA", "IP WiFi ESP32 terdeteksi: ${event.ipAddress}")
+                        appendLog(LogDirection.SYS, "OTA", "IP Wi-Fi ESP32 terdeteksi: ${event.ipAddress}")
+                        if (manualIpQueryPending) {
+                            manualIpQueryPending = false
+                            val msg = if (event.ipAddress == "0.0.0.0") {
+                                "ESP32 belum terhubung ke Wi-Fi rumah (IP: 0.0.0.0)"
+                            } else {
+                                "Alamat IP ESP32: ${event.ipAddress}"
+                            }
+                            _snackbarMessages.tryEmit(msg)
+                        }
                     }
                     BtProtocolEvent.RebootArmed -> {
                         appendLog(LogDirection.SYS, "BT", "ESP32 siap mulai ulang, mengirim konfirmasi…")
@@ -751,6 +762,20 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
         viewModelScope.launch {
             sendBtCommand(BtCommand.QueryFirmware)
+        }
+    }
+
+    fun queryLocalIp() {
+        if (_uiState.value.btConnectionState !is ConnectionState.Connected) {
+            _snackbarMessages.tryEmit("Hubungkan Bluetooth untuk memeriksa alamat IP alat")
+            return
+        }
+        manualIpQueryPending = true
+        viewModelScope.launch {
+            val sent = sendBtCommand(BtCommand.QueryLocalIp)
+            if (!sent) {
+                manualIpQueryPending = false
+            }
         }
     }
 

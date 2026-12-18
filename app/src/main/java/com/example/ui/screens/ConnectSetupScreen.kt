@@ -18,8 +18,11 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,12 +75,17 @@ fun ConnectSetupScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         // Smart Auto-Switch Strip
+        val isAutoPaused = state.smartAutoSwitch && state.manualModeOverride
         Surface(
             shape = RoundedCornerShape(14.dp),
             color = cs.surface,
             border = BorderStroke(
                 1.dp,
-                if (state.smartAutoSwitch) cs.primary.copy(alpha = 0.45f) else cs.outlineVariant
+                when {
+                    isAutoPaused -> cs.tertiary.copy(alpha = 0.6f)
+                    state.smartAutoSwitch -> cs.primary.copy(alpha = 0.45f)
+                    else -> cs.outlineVariant
+                }
             ),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -95,13 +103,21 @@ fun ConnectSetupScreen(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = if (state.smartAutoSwitch) cs.primaryContainer else cs.surfaceContainer,
+                        color = when {
+                            isAutoPaused -> cs.tertiaryContainer
+                            state.smartAutoSwitch -> cs.primaryContainer
+                            else -> cs.surfaceContainer
+                        },
                         modifier = Modifier.size(34.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoMode,
                             contentDescription = null,
-                            tint = if (state.smartAutoSwitch) cs.primary else cs.onSurfaceVariant,
+                            tint = when {
+                                isAutoPaused -> cs.tertiary
+                                state.smartAutoSwitch -> cs.primary
+                                else -> cs.onSurfaceVariant
+                            },
                             modifier = Modifier.padding(7.dp)
                         )
                     }
@@ -112,19 +128,43 @@ fun ConnectSetupScreen(
                             color = cs.onSurface
                         )
                         Text(
-                            text = "Bluetooth saat dekat • Blynk saat jauh",
+                            text = if (isAutoPaused) {
+                                "Dijeda sementara • Jalur dipilih manual"
+                            } else {
+                                "Bluetooth saat dekat • Blynk saat jauh"
+                            },
                             style = MaterialTheme.typography.labelSmall,
-                            color = cs.onSurfaceVariant,
+                            color = if (isAutoPaused) cs.tertiary else cs.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                Switch(
-                    checked = state.smartAutoSwitch,
-                    onCheckedChange = onToggleSmartAutoSwitch,
-                    modifier = Modifier.testTag("smart_auto_switch_toggle")
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (isAutoPaused) {
+                        TextButton(
+                            onClick = { onToggleSmartAutoSwitch(true) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("resume_auto_switch_button")
+                        ) {
+                            Text(
+                                text = "Lanjutkan",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = cs.tertiary
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = state.smartAutoSwitch,
+                        onCheckedChange = onToggleSmartAutoSwitch,
+                        modifier = Modifier.testTag("smart_auto_switch_toggle")
+                    )
+                }
             }
         }
 
