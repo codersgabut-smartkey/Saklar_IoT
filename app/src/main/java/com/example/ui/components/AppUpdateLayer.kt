@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -370,7 +372,158 @@ private fun ReleaseDetailCard(
     }
 }
 
-private fun openOfficialGithubUrl(context: Context, url: String): Boolean {
+@Composable
+fun AppUpdateAvailableDialog(
+    currentVersionName: String,
+    currentVersionCode: Int,
+    release: AppReleaseInfo,
+    onDismiss: () -> Unit,
+    onOpenReleasesTab: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    var openError by remember { mutableStateOf<String?>(null) }
+
+    val metaParts = buildList {
+        add(release.apkFileName)
+        if (release.apkSizeBytes > 0L) {
+            add(formatFileSizeMb(release.apkSizeBytes))
+        }
+        formatLocalDate(release.updatedAtEpochMs)?.let { add(it) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = cs.surface,
+        icon = {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = cs.primaryContainer,
+                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.size(44.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.NewReleases,
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.padding(10.dp)
+                )
+            }
+        },
+        title = {
+            Text(
+                text = "Pembaruan Aplikasi Tersedia",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = cs.onSurface
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OemMonoBadge(
+                    text = "v$currentVersionName (#$currentVersionCode) → v${release.versionName}${release.versionCode?.let { " (#$it)" }.orEmpty()}",
+                    containerColor = cs.primaryContainer.copy(alpha = 0.6f),
+                    contentColor = cs.onPrimaryContainer,
+                    borderColor = cs.primary.copy(alpha = 0.3f)
+                )
+
+                Text(
+                    text = metaParts.joinToString(" • "),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                    color = cs.onSurfaceVariant
+                )
+
+                if (release.releaseNotes.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = cs.surfaceContainerLow,
+                        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = release.releaseNotes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurface,
+                            maxLines = 6,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Ketuk Unduh & Pasang untuk mengunduh APK resmi GitHub lewat peramban lalu memasangnya dengan pemasang bawaan Android.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant
+                )
+
+                if (openError != null) {
+                    Text(
+                        text = openError.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.error
+                    )
+                }
+
+                TextButton(
+                    onClick = {
+                        onDismiss()
+                        onOpenReleasesTab()
+                    },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("auto_update_details_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Lihat Detail Pembaruan")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("auto_update_dismiss_button")
+            ) {
+                Text("Nanti")
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    openError = null
+                    val opened = openOfficialGithubUrl(context, release.apkDownloadUrl)
+                    if (opened) {
+                        onDismiss()
+                    } else {
+                        openError = "Tidak dapat membuka peramban untuk mengunduh APK."
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("auto_update_download_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Unduh & Pasang")
+            }
+        }
+    )
+}
+
+internal fun openOfficialGithubUrl(context: Context, url: String): Boolean {
     val trimmed = url.trim()
     val allowed = trimmed.startsWith(
         "https://github.com/${FirmwareSpec.GITHUB_OWNER}/${FirmwareSpec.GITHUB_REPO}/releases",
@@ -389,12 +542,12 @@ private fun openOfficialGithubUrl(context: Context, url: String): Boolean {
     }.getOrDefault(false)
 }
 
-private fun formatFileSizeMb(bytes: Long): String {
+internal fun formatFileSizeMb(bytes: Long): String {
     val mb = bytes / (1024.0 * 1024.0)
     return String.format(Locale.US, "%.1f MB", mb)
 }
 
-private fun formatLocalDate(epochMs: Long): String? {
+internal fun formatLocalDate(epochMs: Long): String? {
     if (epochMs <= 0L) return null
     return runCatching {
         val fmt = SimpleDateFormat("dd MMM yyyy HH:mm", Locale.getDefault())

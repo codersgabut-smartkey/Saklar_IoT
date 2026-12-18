@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.AppUpdateState
+import com.example.ui.components.AppUpdateAvailableDialog
 import com.example.ui.screens.ControlDashboardScreen
 import com.example.ui.screens.DeviceDiagnosticsScreen
 import com.example.ui.screens.ScenesTimersScreen
@@ -116,6 +117,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.CONTROL) }
     var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.CONNECTIVITY) }
+    var dismissedUpdateKey by rememberSaveable { mutableStateOf("") }
 
     val btPermissions = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -317,6 +319,23 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                         }
                     }
                 }
+            }
+
+            val availableRelease = (state.appUpdateState as? AppUpdateState.UpdateAvailable)?.release
+            val releaseKey = availableRelease?.let {
+                "${it.tagName}_${it.versionName}_${it.versionCode}_${it.updatedAtEpochMs}"
+            }
+            if (availableRelease != null && releaseKey != null && dismissedUpdateKey != releaseKey) {
+                AppUpdateAvailableDialog(
+                    currentVersionName = state.appVersionName,
+                    currentVersionCode = state.appVersionCode,
+                    release = availableRelease,
+                    onDismiss = { dismissedUpdateKey = releaseKey },
+                    onOpenReleasesTab = {
+                        settingsSection = SettingsSection.APP_UPDATE
+                        currentDestination = AppDestination.SETTINGS
+                    }
+                )
             }
         }
     }
