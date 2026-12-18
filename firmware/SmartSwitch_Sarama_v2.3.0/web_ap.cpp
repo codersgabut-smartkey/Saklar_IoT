@@ -2,6 +2,7 @@
 #include "config.h"
 #include <WiFi.h>
 #include <WebServer.h>
+#include <esp_task_wdt.h>
 
 static WebServer server(80);
 
@@ -129,7 +130,9 @@ void startAP() {
   });
 
   server.on("/scan", HTTP_GET, []() {
+    esp_task_wdt_reset();
     int n = WiFi.scanNetworks();
+    esp_task_wdt_reset();
     String j = "[";
     if (n > 0) {
       j.reserve(n * 24 + 8);

@@ -5,6 +5,9 @@
 #include "web_ap.h"
 #include <WiFi.h>
 #include <BluetoothSerial.h>
+#if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
+#include <esp_gap_bt_api.h>
+#endif
 #include <ArduinoOTA.h>
 #include <WebServer.h>
 #include <Update.h>
@@ -21,6 +24,7 @@ static bool otaServerStarted = false;
 static bool arduinoOtaStarted = false;
 static bool mdnsStarted = false;
 static uint32_t lastOtaIpRaw = 0;
+static uint32_t otaLastActivityMs = 0;
 static bool btReady = false;
 static bool blynkFirstConnect = true;
 
@@ -28,6 +32,7 @@ static char ssid[33] = "";
 static char pass[65] = "";
 static char token[41] = "";
 
+static bool wifiSetupArmed = false;
 static uint32_t wifiSetupArmAt = 0;
 
 static void sendBtStatus(uint8_t i) {
@@ -76,7 +81,8 @@ static void requestWifiSetup(const char* source) {
   if (otaActive || seqActive) return;
 
   uint32_t now = millis();
-  if (wifiSetupArmAt == 0 || (now - wifiSetupArmAt) >= REBOOT_ARM_WINDOW_MS) {
+  if (!wifiSetupArmed || (now - wifiSetupArmAt) >= REBOOT_ARM_WINDOW_MS) {
+    wifiSetupArmed = true;
     wifiSetupArmAt = now;
     if (btReady && SerialBT.hasClient()) {
       SerialBT.println("WIFI SETUP ARMED (press again within 5s)");
@@ -85,6 +91,7 @@ static void requestWifiSetup(const char* source) {
     return;
   }
 
+  wifiSetupArmed = false;
   wifiSetupArmAt = 0;
   Serial.printf("WIFI SETUP EXECUTED from %s -> AP MODE...\n", source);
   if (btReady && SerialBT.hasClient()) {
@@ -147,40 +154,51 @@ BLYNK_CONNECTED() {
   }
 }
 
+static bool shouldTriggerBlynkPulse(int val, bool& lastHigh, uint32_t& lastTriggerMs) {
+  bool nowHigh = (val != 0);
+  if (!nowHigh) {
+    lastHigh = false;
+    return false;
+  }
+  uint32_t now = millis();
+  if (!lastHigh || (now - lastTriggerMs) >= BLYNK_PULSE_COOLDOWN_MS) {
+    lastHigh = true;
+    lastTriggerMs = now;
+    return true;
+  }
+  return false;
+}
+
 BLYNK_WRITE(VPIN_ALL_ON) {
   static bool last = false;
-  bool now = (param.asInt() != 0);
-  if (now && !last) {
+  static uint32_t lastMs = 0;
+  if (shouldTriggerBlynkPulse(param.asInt(), last, lastMs)) {
     setAllRelay(true);
   }
-  last = now;
 }
 
 BLYNK_WRITE(VPIN_ALL_OFF) {
   static bool last = false;
-  bool now = (param.asInt() != 0);
-  if (now && !last) {
+  static uint32_t lastMs = 0;
+  if (shouldTriggerBlynkPulse(param.asInt(), last, lastMs)) {
     setAllRelay(false);
   }
-  last = now;
 }
 
 BLYNK_WRITE(VPIN_REBOOT) {
   static bool last = false;
-  bool now = (param.asInt() != 0);
-  if (now && !last) {
+  static uint32_t lastMs = 0;
+  if (shouldTriggerBlynkPulse(param.asInt(), last, lastMs)) {
     requestReboot("BLYNK");
   }
-  last = now;
 }
 
 BLYNK_WRITE(VPIN_WIFI_SETUP) {
   static bool last = false;
-  bool now = (param.asInt() != 0);
-  if (now && !last) {
+  static uint32_t lastMs = 0;
+  if (shouldTriggerBlynkPulse(param.asInt(), last, lastMs)) {
     requestWifiSetup("BLYNK");
   }
-  last = now;
 }
 
 static void setupOTA() {
@@ -188,7 +206,15 @@ static void setupOTA() {
 
   ArduinoOTA.onStart([]() {
     otaActive = true;
+    otaLastActivityMs = millis();
     Serial.println("OTA Start...");
+  });
+
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    (void)progress;
+    (void)total;
+    otaLastActivityMs = millis();
+    esp_task_wdt_reset();
   });
 
   ArduinoOTA.onEnd([]() {
@@ -224,7 +250,7 @@ static void startLocalOtaServer() {
     HTTP_POST,
     []() {
       esp_task_wdt_reset();
-      if (Update.hasError()) {
+      if (Update.hasError() || !Update.isFinished()) {
         otaActive = false;
         otaServer.send(500, "application/json", "{\"ok\":false,\"error\":\"Update firmware gagal ditulis ke flash\"}");
       } else {
@@ -240,6 +266,7 @@ static void startLocalOtaServer() {
 
       if (upload.status == UPLOAD_FILE_START) {
         otaActive = true;
+        otaLastActivityMs = millis();
         ledState = LED_OTA;
         Serial.printf("[HTTP-OTA] Start: %s\n", upload.filename.c_str());
         if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
@@ -247,13 +274,17 @@ static void startLocalOtaServer() {
           otaActive = false;
         }
       } else if (upload.status == UPLOAD_FILE_WRITE) {
+        otaLastActivityMs = millis();
         if (Update.isRunning()) {
           if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
             Update.printError(Serial);
+            Update.abort();
+            otaActive = false;
           }
           ledTask();
         }
       } else if (upload.status == UPLOAD_FILE_END) {
+        otaLastActivityMs = millis();
         if (Update.end(true)) {
           Serial.printf("[HTTP-OTA] Success: %u bytes\n", upload.totalSize);
         } else {
@@ -313,6 +344,13 @@ static void startOrRefreshNetworkOta(IPAddress currentIp) {
 
 void handleOTA() {
   if (systemState != STATE_NORMAL) return;
+  if (otaActive && (millis() - otaLastActivityMs) >= OTA_INACTIVITY_TIMEOUT_MS) {
+    Serial.println("[OTA] Timeout tanpa aktivitas (30s) -> membatalkan OTA agar saklar tetap aktif.");
+    if (Update.isRunning()) {
+      Update.abort();
+    }
+    otaActive = false;
+  }
   if (arduinoOtaStarted) {
     ArduinoOTA.handle();
   }
@@ -361,16 +399,27 @@ void startNormal() {
     return;
   }
 
-#if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
-  SerialBT.setPin("1234", 4);
-#else
-  SerialBT.setPin("1234");
-#endif
   btReady = SerialBT.begin(DEVICE_HOSTNAME);
+  if (btReady) {
+#if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
+    SerialBT.setPin("1234", 4);
+#else
+    SerialBT.setPin("1234");
+#endif
+#if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
+    esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
+#endif
+    Serial.printf("Bluetooth Classic AKTIF: %s (PIN: 1234) | Free Heap: %u bytes\n",
+                  DEVICE_HOSTNAME, ESP.getFreeHeap());
+  } else {
+    Serial.printf("ERROR: Bluetooth Classic GAGAL start! Free Heap: %u bytes\n",
+                  ESP.getFreeHeap());
+  }
 
   WiFi.mode(WIFI_STA);
   WiFi.setHostname(DEVICE_HOSTNAME);
-  WiFi.setSleep(false);
+  // WiFi modem-sleep wajib aktif saat coexistence bersama Bluetooth Classic di ESP32
+  WiFi.setSleep(true);
   WiFi.setAutoReconnect(true);
   WiFi.persistent(false);
   WiFi.setTxPower(WIFI_POWER_11dBm);
@@ -388,6 +437,7 @@ void handleWiFi() {
 
   static uint32_t lastWifiRetry = 0;
   static uint32_t lastBlynkRetry = 0;
+  static bool wifiFailActive = false;
   static uint32_t failStart = 0;
   uint32_t now = millis();
 
@@ -395,8 +445,30 @@ void handleWiFi() {
     wifiConnectedFlag = false;
     wifiState = WIFI_CONNECTING;
 
-    if (failStart == 0) {
+    if (!wifiFailActive) {
+      wifiFailActive = true;
       failStart = now;
+    }
+
+    if ((now - failStart) >= WIFI_FAIL_RESTART_MS) {
+      // Reset stack WiFi secara bersih tanpa me-reboot ESP32 agar Bluetooth & saklar fisik tidak terputus
+      failStart = now;
+      lastWifiRetry = now;
+      lastOtaIpRaw = 0;
+      Serial.println("[WiFi] 10 menit terputus -> reset driver WiFi (Bluetooth & saklar tetap aktif)...");
+      esp_task_wdt_reset();
+      WiFi.disconnect(false, false);
+      WiFi.mode(WIFI_OFF);
+      delay(100);
+      WiFi.mode(WIFI_STA);
+      WiFi.setHostname(DEVICE_HOSTNAME);
+      WiFi.setSleep(true);
+      WiFi.setAutoReconnect(true);
+      WiFi.persistent(false);
+      WiFi.setTxPower(WIFI_POWER_11dBm);
+      WiFi.begin(ssid, pass);
+      esp_task_wdt_reset();
+      return;
     }
 
     if ((now - lastWifiRetry) >= WIFI_RETRY_INTERVAL_MS) {
@@ -405,13 +477,10 @@ void handleWiFi() {
       WiFi.disconnect(false);
       WiFi.begin(ssid, pass);
     }
-
-    if ((now - failStart) >= WIFI_FAIL_RESTART_MS) {
-      restartDevice("WIFI_TIMEOUT_10M");
-    }
     return;
   }
 
+  wifiFailActive = false;
   failStart = 0;
   wifiState = WIFI_CONNECTED;
   wifiConnectedFlag = true;
@@ -423,7 +492,9 @@ void handleWiFi() {
       blynkFirstConnect = false;
       lastBlynkRetry = now;
       Serial.println("Connect/Reconnect Blynk...");
-      Blynk.connect(0);
+      esp_task_wdt_reset();
+      Blynk.connect(1500);
+      esp_task_wdt_reset();
     }
   }
 }

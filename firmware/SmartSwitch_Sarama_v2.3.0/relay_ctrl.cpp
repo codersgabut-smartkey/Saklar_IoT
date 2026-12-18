@@ -20,6 +20,7 @@ static bool seqTarget = false;
 static int8_t seqIndex = 0;
 static uint32_t seqTimer = 0;
 
+static bool bootPressed = false;
 static uint32_t bootTime = 0;
 static bool bootWifiArmedLogged = false;
 static bool bootDone = false;
@@ -83,13 +84,15 @@ void processSeq() {
   }
 
   uint8_t idx = (uint8_t)seqIndex;
-  relayState[idx] = seqTarget;
-  applyRelayPin(idx);
-  saveRelayState(idx, seqTarget);
-  notifyRelayChanged(idx, seqTarget);
+  if (relayState[idx] != seqTarget) {
+    relayState[idx] = seqTarget;
+    applyRelayPin(idx);
+    saveRelayState(idx, seqTarget);
+    notifyRelayChanged(idx, seqTarget);
+    seqTimer = millis();
+  }
 
   seqIndex += seqTarget ? 1 : -1;
-  seqTimer = millis();
 }
 
 void readSwitch() {
@@ -127,7 +130,8 @@ void handleBoot() {
   uint32_t now = millis();
 
   if (pressed) {
-    if (bootTime == 0) {
+    if (!bootPressed) {
+      bootPressed = true;
       bootTime = now;
       bootWifiArmedLogged = false;
       bootDone = false;
@@ -148,7 +152,7 @@ void handleBoot() {
   }
 
   // Button released: trigger WiFi Reset if held between 3s and 8s
-  if (bootTime != 0 && !bootDone) {
+  if (bootPressed && !bootDone) {
     uint32_t heldMs = now - bootTime;
     if (heldMs >= WIFI_RESET_MS) {
       bootDone = true;
@@ -159,6 +163,7 @@ void handleBoot() {
     }
   }
 
+  bootPressed = false;
   bootTime = 0;
   bootWifiArmedLogged = false;
   bootDone = false;
