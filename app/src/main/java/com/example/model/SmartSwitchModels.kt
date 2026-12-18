@@ -196,10 +196,19 @@ sealed interface ConnectionState {
     data class Error(val message: String) : ConnectionState
 }
 
+enum class BluetoothTransportType(val badge: String) {
+    CLASSIC_SPP("Serial SPP"),
+    BLE_SERIAL("BLE"),
+    DUAL("Serial / BLE")
+}
+
 data class BluetoothDeviceInfo(
     val name: String,
     val address: String,
-    val isSavedDevice: Boolean = false
+    val isSavedDevice: Boolean = false,
+    val isPaired: Boolean = true,
+    val rssi: Int? = null,
+    val transportType: BluetoothTransportType = BluetoothTransportType.CLASSIC_SPP
 )
 
 data class BlynkServerOption(

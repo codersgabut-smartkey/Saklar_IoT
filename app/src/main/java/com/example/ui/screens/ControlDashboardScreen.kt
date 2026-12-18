@@ -34,12 +34,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import com.example.model.BluetoothDeviceInfo
 import com.example.model.ControlMode
 import com.example.model.FirmwareSpec
 import com.example.model.RelayChannel
 import com.example.model.RelayIconType
 import com.example.model.RelayRoom
 import com.example.model.SmartScene
+import com.example.ui.components.BluetoothScannerSheetContent
 import com.example.ui.components.ChannelCustomizationDialog
 import com.example.ui.components.ChannelTimerDialog
 import com.example.ui.components.ConfirmActionDialog
@@ -70,6 +72,11 @@ fun ControlDashboardScreen(
     onCancelTimer: (Int) -> Unit,
     onRoomFilterChange: (RelayRoom?) -> Unit,
     onToggleActiveFilter: () -> Unit,
+    onRequestBtPermissions: () -> Unit,
+    onStartBtScan: () -> Unit,
+    onStopBtScan: () -> Unit,
+    onConnectBt: (BluetoothDeviceInfo) -> Unit,
+    onDisconnectBt: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -79,6 +86,7 @@ fun ControlDashboardScreen(
     var editingChannel by remember { mutableStateOf<RelayChannel?>(null) }
     var timerChannel by remember { mutableStateOf<RelayChannel?>(null) }
     var showScenesSheet by remember { mutableStateOf(false) }
+    var showBtScannerSheet by remember { mutableStateOf(false) }
     var editingScene by remember { mutableStateOf<SmartScene?>(null) }
     var creatingScene by remember { mutableStateOf(false) }
     var showRebootConfirm by remember { mutableStateOf(false) }
@@ -114,7 +122,13 @@ fun ControlDashboardScreen(
             ControlHeaderBar(
                 state = state,
                 onModeChange = onModeChange,
-                onOpenConnect = onOpenConnect
+                onOpenConnect = onOpenConnect,
+                onOpenBtScanner = {
+                    showBtScannerSheet = true
+                    if (state.isBluetoothEnabled && state.hasBtScanPermission && !state.isBtScanning) {
+                        onStartBtScan()
+                    }
+                }
             )
 
             ControlMasterDock(
@@ -178,6 +192,34 @@ fun ControlDashboardScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showBtScannerSheet) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                showBtScannerSheet = false
+                if (state.isBtScanning) onStopBtScan()
+            },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = cs.surface
+        ) {
+            BluetoothScannerSheetContent(
+                state = state,
+                onRequestBtPermissions = onRequestBtPermissions,
+                onStartScan = onStartBtScan,
+                onStopScan = onStopBtScan,
+                onConnectBt = { device ->
+                    onConnectBt(device)
+                    showBtScannerSheet = false
+                },
+                onDisconnectBt = onDisconnectBt,
+                onOpenFullConnectTab = {
+                    showBtScannerSheet = false
+                    if (state.isBtScanning) onStopBtScan()
+                    onOpenConnect()
+                }
+            )
         }
     }
 

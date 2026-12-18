@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,20 +21,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.BluetoothDisabled
+import androidx.compose.material.icons.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SettingsBluetooth
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.BluetoothDeviceInfo
 import com.example.model.ConnectionState
+import com.example.model.FirmwareSpec
 import com.example.viewmodel.SmartSwitchUiState
 
 @Composable
@@ -57,6 +60,8 @@ fun BluetoothConnectLayer(
     state: SmartSwitchUiState,
     onRequestBtPermissions: () -> Unit,
     onRefreshPairedDevices: () -> Unit,
+    onStartScan: () -> Unit,
+    onStopScan: () -> Unit,
     onConnectBt: (BluetoothDeviceInfo) -> Unit,
     onReconnectLastBt: () -> Unit,
     onForgetSavedBt: () -> Unit,
@@ -65,6 +70,11 @@ fun BluetoothConnectLayer(
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
+    val connectedDetail = (state.btConnectionState as? ConnectionState.Connected)?.detail
+
+    val nearbyOnly = state.discoveredDevices.filterNot { found ->
+        state.pairedDevices.any { paired -> paired.address.equals(found.address, ignoreCase = true) }
+    }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -86,7 +96,7 @@ fun BluetoothConnectLayer(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Koneksi Bluetooth",
+                        text = "Koneksi Bluetooth Serial & BLE",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = cs.onSurface
                     )
@@ -95,7 +105,7 @@ fun BluetoothConnectLayer(
                             is ConnectionState.Connected -> "Terhubung ke ${conn.detail}"
                             is ConnectionState.Connecting -> "Menghubungkan ke ${conn.detail}…"
                             is ConnectionState.Error -> conn.message
-                            ConnectionState.Disconnected -> "Pilih perangkat dari daftar di bawah"
+                            ConnectionState.Disconnected -> "Pindai atau pilih perangkat di bawah"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = when (state.btConnectionState) {
@@ -133,6 +143,50 @@ fun BluetoothConnectLayer(
                             tint = cs.onSurfaceVariant
                         )
                     }
+                }
+            }
+
+            // Active Scan Button & Progress
+            if (state.isBluetoothSupported && state.hasBtPermission && state.isBluetoothEnabled) {
+                Button(
+                    onClick = {
+                        if (!state.hasBtScanPermission) {
+                            onRequestBtPermissions()
+                        } else if (state.isBtScanning) {
+                            onStopScan()
+                        } else {
+                            onStartScan()
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (state.isBtScanning) cs.tertiary else cs.primary,
+                        contentColor = if (state.isBtScanning) cs.onTertiary else cs.onPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("bt_scan_toggle_button")
+                ) {
+                    Icon(
+                        imageVector = if (state.isBtScanning) Icons.Rounded.StopCircle else Icons.Rounded.BluetoothSearching,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (state.isBtScanning) "Hentikan Pemindaian" else "Pindai Perangkat Sekitar (Serial / BLE)",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                AnimatedVisibility(visible = state.isBtScanning) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = cs.primary,
+                        trackColor = cs.surfaceContainerHighest
+                    )
                 }
             }
 
@@ -244,7 +298,7 @@ fun BluetoothConnectLayer(
                 !state.hasBtPermission -> {
                     EmptyStateBanner(
                         title = "Izin Bluetooth Diperlukan",
-                        body = "Izinkan aplikasi mengakses Bluetooth agar bisa menemukan dan menghubungkan saklar pintar.",
+                        body = "Izinkan aplikasi mengakses Bluetooth agar bisa memindai dan menghubungkan saklar pintar.",
                         actionLabel = "Izinkan Bluetooth",
                         actionTag = "grant_bt_permission_button",
                         onAction = onRequestBtPermissions
@@ -265,10 +319,10 @@ fun BluetoothConnectLayer(
                     )
                 }
 
-                state.pairedDevices.isEmpty() -> {
+                nearbyOnly.isEmpty() && state.pairedDevices.isEmpty() -> {
                     EmptyStateBanner(
-                        title = "Belum Ada Perangkat Terpasang",
-                        body = "Pasangkan perangkat di Pengaturan Bluetooth HP (PIN bawaan: 1234), lalu kembali ke sini.",
+                        title = if (state.isBtScanning) "Sedang Memindai Perangkat…" else "Belum Ada Perangkat Ditemukan",
+                        body = "Tekan tombol Pindai di atas atau pasangkan ${FirmwareSpec.DEVICE_HOSTNAME} di Pengaturan Bluetooth HP (PIN: ${FirmwareSpec.BT_DEFAULT_PIN}).",
                         actionLabel = "Buka Pengaturan Bluetooth",
                         actionTag = "pair_bt_settings_button",
                         onAction = {
@@ -286,106 +340,53 @@ fun BluetoothConnectLayer(
                             .weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(state.pairedDevices, key = { it.address }) { device ->
-                            PairedDeviceRow(
-                                device = device,
-                                isConnecting = state.btConnectionState is ConnectionState.Connecting,
-                                isConnectedHere = (state.btConnectionState as? ConnectionState.Connected)?.detail == device.name,
-                                onConnect = { onConnectBt(device) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PairedDeviceRow(
-    device: BluetoothDeviceInfo,
-    isConnecting: Boolean,
-    isConnectedHere: Boolean,
-    onConnect: () -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = if (device.isSavedDevice) cs.primaryContainer.copy(alpha = 0.35f) else cs.surfaceContainer,
-        border = BorderStroke(
-            1.dp,
-            if (isConnectedHere) cs.primary
-            else if (device.isSavedDevice) cs.primary.copy(alpha = 0.5f)
-            else cs.outlineVariant
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(
-                    imageVector = if (isConnectedHere) Icons.Rounded.BluetoothConnected else Icons.Rounded.Bluetooth,
-                    contentDescription = null,
-                    tint = if (isConnectedHere || device.isSavedDevice) cs.primary else cs.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp)
-                )
-                Column {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = device.name,
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                            color = cs.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (device.isSavedDevice) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = cs.primaryContainer
-                            ) {
+                        if (nearbyOnly.isNotEmpty()) {
+                            item(key = "section_nearby") {
                                 Text(
-                                    text = "Tersimpan",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = cs.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    text = "PERANGKAT TERDETEKSI (${nearbyOnly.size})",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = cs.primary
+                                )
+                            }
+                            items(nearbyOnly, key = { "discovered_${it.address}" }) { device ->
+                                BluetoothDeviceCardRow(
+                                    device = device,
+                                    isConnecting = state.btConnectionState is ConnectionState.Connecting,
+                                    isConnectedHere = connectedDetail == device.name,
+                                    onConnect = { onConnectBt(device) },
+                                    tagPrefix = "connect_discovered_bt"
+                                )
+                            }
+                        }
+
+                        if (state.pairedDevices.isNotEmpty()) {
+                            item(key = "section_paired") {
+                                Text(
+                                    text = "PERANGKAT TERPASANG (${state.pairedDevices.size})",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = if (nearbyOnly.isNotEmpty()) 4.dp else 0.dp)
+                                )
+                            }
+                            items(state.pairedDevices, key = { it.address }) { device ->
+                                val liveMatch = state.discoveredDevices.firstOrNull {
+                                    it.address.equals(device.address, ignoreCase = true)
+                                }
+                                BluetoothDeviceCardRow(
+                                    device = if (liveMatch != null) {
+                                        device.copy(rssi = liveMatch.rssi, transportType = liveMatch.transportType)
+                                    } else {
+                                        device
+                                    },
+                                    isConnecting = state.btConnectionState is ConnectionState.Connecting,
+                                    isConnectedHere = connectedDetail == device.name,
+                                    onConnect = { onConnectBt(device) },
+                                    tagPrefix = "connect_bt"
                                 )
                             }
                         }
                     }
-                    Text(
-                        text = device.address,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant
-                    )
                 }
-            }
-
-            Button(
-                onClick = onConnect,
-                enabled = !isConnecting && !isConnectedHere,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = cs.primary,
-                    contentColor = cs.onPrimary
-                ),
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("connect_bt_${device.address}")
-            ) {
-                Text(if (isConnectedHere) "Aktif" else "Pilih")
             }
         }
     }

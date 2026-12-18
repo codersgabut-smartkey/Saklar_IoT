@@ -71,7 +71,10 @@ data class SmartSwitchUiState(
     val isSyncing: Boolean = false,
     val isSystemActionRunning: Boolean = false,
     val pairedDevices: List<BluetoothDeviceInfo> = emptyList(),
+    val discoveredDevices: List<BluetoothDeviceInfo> = emptyList(),
+    val isBtScanning: Boolean = false,
     val hasBtPermission: Boolean = false,
+    val hasBtScanPermission: Boolean = false,
     val isBluetoothSupported: Boolean = true,
     val isBluetoothEnabled: Boolean = false,
     val blynkToken: String = "",
@@ -140,6 +143,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         refreshBluetoothEnvironment()
         observePreferences()
         observeBluetoothAdapterState()
+        observeBluetoothScanState()
         observeBluetoothConnection()
         observeBluetoothEvents()
         appendLog(
@@ -164,6 +168,19 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                         scheduleAutoFallbackToCloud(delayMs = 400L)
                     }
                 }
+            }
+        }
+    }
+
+    private fun observeBluetoothScanState() {
+        viewModelScope.launch {
+            btManager.isScanning.collect { scanning ->
+                _uiState.update { it.copy(isBtScanning = scanning) }
+            }
+        }
+        viewModelScope.launch {
+            btManager.discoveredDevices.collect { found ->
+                _uiState.update { it.copy(discoveredDevices = found) }
             }
         }
     }
@@ -304,6 +321,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         val supported = btManager.isBluetoothSupported()
         val enabled = btManager.isBluetoothEnabled()
         val permitted = btManager.hasRequiredPermissions()
+        val scanPermitted = btManager.hasScanPermissions()
         val savedAddr = _uiState.value.lastBtAddress
         val paired = if (permitted && enabled) btManager.getPairedDevices(savedAddr) else emptyList()
 
@@ -312,6 +330,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 isBluetoothSupported = supported,
                 isBluetoothEnabled = enabled,
                 hasBtPermission = permitted,
+                hasBtScanPermission = scanPermitted,
                 pairedDevices = paired
             )
         }
@@ -319,6 +338,21 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         if (enabled && permitted) {
             maybeAutoConnectSavedBluetooth()
         }
+    }
+
+    fun startBluetoothScan() {
+        val res = btManager.startScan(_uiState.value.lastBtAddress)
+        res.onSuccess {
+            appendLog(LogDirection.SYS, "BT", "Memindai perangkat Bluetooth Serial & BLE…")
+        }.onFailure { err ->
+            val msg = err.message ?: "Gagal memulai pemindaian Bluetooth"
+            appendLog(LogDirection.ERR, "BT", msg)
+            _snackbarMessages.tryEmit(msg)
+        }
+    }
+
+    fun stopBluetoothScan() {
+        btManager.stopScan()
     }
 
     fun onAppForegroundChanged(inForeground: Boolean) {
@@ -344,6 +378,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
         } else {
+            btManager.stopScan()
             autoFallbackJob?.cancel()
             stopBtReturnProbe()
             stopCloudPolling()
@@ -666,10 +701,16 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun connectBluetoothDevice(device: BluetoothDeviceInfo) {
         userManuallyDisconnectedBt = false
         autoConnectJob?.cancel()
+        btManager.stopScan()
         viewModelScope.launch {
             settingsRepository.saveLastBtDevice(device.address, device.name)
-            val result = btManager.connect(device.address, device.name)
+            val result = btManager.connect(
+                address = device.address,
+                displayName = device.name,
+                preferredTransport = device.transportType
+            )
             result.onSuccess {
+                refreshBluetoothEnvironment()
                 _snackbarMessages.tryEmit("Terhubung & disimpan: ${device.name}")
             }.onFailure { err ->
                 _snackbarMessages.tryEmit(err.message ?: "Koneksi Bluetooth gagal")

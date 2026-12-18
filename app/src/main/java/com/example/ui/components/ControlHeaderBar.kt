@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +45,7 @@ fun ControlHeaderBar(
     state: SmartSwitchUiState,
     onModeChange: (ControlMode) -> Unit,
     onOpenConnect: () -> Unit,
+    onOpenBtScanner: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -63,9 +65,9 @@ fun ControlHeaderBar(
             }
         }
         is ConnectionState.Connecting -> modeAccent to "Menghubungkan otomatis…"
-        is ConnectionState.Error -> cs.error to "Gagal terhubung • Ketuk untuk cek"
+        is ConnectionState.Error -> cs.error to "Gagal terhubung • Ketuk untuk pindai"
         ConnectionState.Disconnected -> cs.onSurfaceVariant to if (!isBlynk) {
-            if (state.lastBtName.isNotBlank()) "Terputus • ${state.lastBtName}" else "Ketuk untuk pilih Bluetooth"
+            if (state.lastBtName.isNotBlank()) "Terputus • Ketuk untuk pindai" else "Ketuk untuk pindai Bluetooth"
         } else {
             "Ketuk untuk atur Token Blynk"
         }
@@ -80,7 +82,7 @@ fun ControlHeaderBar(
             modifier = Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onOpenConnect)
+                .clickable(onClick = if (isBlynk) onOpenConnect else onOpenBtScanner)
                 .padding(vertical = 2.dp, horizontal = 2.dp)
                 .testTag("connection_status_strip"),
             verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -102,7 +104,7 @@ fun ControlHeaderBar(
                     border = BorderStroke(1.dp, modeAccent.copy(alpha = 0.45f))
                 ) {
                     Text(
-                        text = if (isBlynk) "BLYNK" else "BLUETOOTH",
+                        text = if (isBlynk) "BLYNK" else "BT / BLE",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = modeOnContainer,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -145,7 +147,32 @@ fun ControlHeaderBar(
             }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+
+        if (!isBlynk) {
+            Surface(
+                onClick = onOpenBtScanner,
+                shape = RoundedCornerShape(14.dp),
+                color = if (state.isBtScanning) cs.primaryContainer else cs.surface,
+                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("dashboard_bt_scanner_button")
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.BluetoothSearching,
+                        contentDescription = "Pindai perangkat Bluetooth",
+                        tint = cs.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+        }
 
         Surface(
             shape = RoundedCornerShape(14.dp),

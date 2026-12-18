@@ -111,7 +111,8 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
         } else {
             arrayOf(
                 Manifest.permission.BLUETOOTH,
-                Manifest.permission.BLUETOOTH_ADMIN
+                Manifest.permission.BLUETOOTH_ADMIN,
+                Manifest.permission.ACCESS_FINE_LOCATION
             )
         }
     }
@@ -230,7 +231,14 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onSetTimer = viewModel::setChannelTimer,
                                 onCancelTimer = viewModel::cancelChannelTimer,
                                 onRoomFilterChange = viewModel::setRoomFilter,
-                                onToggleActiveFilter = viewModel::toggleActiveOnlyFilter
+                                onToggleActiveFilter = viewModel::toggleActiveOnlyFilter,
+                                onRequestBtPermissions = {
+                                    btPermissionLauncher.launch(btPermissions)
+                                },
+                                onStartBtScan = viewModel::startBluetoothScan,
+                                onStopBtScan = viewModel::stopBluetoothScan,
+                                onConnectBt = viewModel::connectBluetoothDevice,
+                                onDisconnectBt = viewModel::disconnectBluetooth
                             )
 
                             AppDestination.CONNECT -> ConnectSetupScreen(
@@ -239,6 +247,8 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                     btPermissionLauncher.launch(btPermissions)
                                 },
                                 onRefreshPairedDevices = viewModel::refreshBluetoothEnvironment,
+                                onStartBtScan = viewModel::startBluetoothScan,
+                                onStopBtScan = viewModel::stopBluetoothScan,
                                 onConnectBt = viewModel::connectBluetoothDevice,
                                 onReconnectLastBt = viewModel::reconnectLastBluetooth,
                                 onForgetSavedBt = viewModel::forgetSavedBluetoothDevice,
