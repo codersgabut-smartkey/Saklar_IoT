@@ -73,10 +73,13 @@ jobs:
             echo "KEY_PASSWORD=${KEY_PASS}"
           } >> "$GITHUB_ENV"
 
-      - name: Build Release APK
+      - name: Run unit tests
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon
+          ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build Release APK
+        run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Package APK output
         run: |
