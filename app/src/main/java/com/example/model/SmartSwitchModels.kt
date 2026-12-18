@@ -14,7 +14,6 @@ object FirmwareSpec {
     const val DEVICE_HOSTNAME = "Sarama_IoT"
     const val BT_DEFAULT_PIN = "1234"
     const val BLYNK_TEMPLATE_ID = "TMPL6eTWNwgx6"
-    const val BLYNK_TEMPLATE_NAME = "ESP32BULD"
     const val AP_SSID = "SWITCH_SETUP"
     const val AP_BASE_URL = "http://192.168.4.1"
 
@@ -24,8 +23,6 @@ object FirmwareSpec {
 
     const val SEQ_DELAY_MS = 200L
     const val REBOOT_ARM_WINDOW_MS = 5000L
-    const val WIFI_RESET_HOLD_MS = 3000L
-    const val FACTORY_RESET_HOLD_MS = 8000L
 
     // Virtual pins in firmware
     const val VPIN_ALL_ON = 9
@@ -147,7 +144,6 @@ data class RelayChannel(
     val channelNumber: Int get() = index + 1
     val relayGpio: Int get() = FirmwareSpec.RELAY_GPIOS.getOrElse(index) { 0 }
     val switchGpio: Int get() = FirmwareSpec.SWITCH_GPIOS.getOrElse(index) { 0 }
-    val virtualPinNumber: Int get() = index + 1
     val virtualPinLabel: String get() = "V${index + 1}"
     val btOnChar: Char get() = ('A'.code + index).toChar()
     val btOffChar: Char get() = ('a'.code + index).toChar()

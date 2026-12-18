@@ -596,21 +596,6 @@ class BluetoothRelayManager(context: Context) {
 
     // ==================== TYPED COMMAND API ====================
 
-    suspend fun setRelay(index: Int, turnOn: Boolean): Result<Unit> =
-        sendTypedCommand(BtCommand.SetRelay(index, turnOn))
-
-    suspend fun setAllRelays(turnOn: Boolean): Result<Unit> =
-        sendTypedCommand(if (turnOn) BtCommand.AllOn else BtCommand.AllOff)
-
-    suspend fun requestReboot(): Result<Unit> =
-        sendTypedCommand(BtCommand.Reboot)
-
-    suspend fun requestStatusSync(): Result<Unit> =
-        sendTypedCommand(BtCommand.RefreshStatus)
-
-    suspend fun requestFirmwareVersion(): Result<Unit> =
-        sendTypedCommand(BtCommand.QueryFirmware)
-
     suspend fun sendTypedCommand(command: BtCommand): Result<Unit> =
         sendCommand(BtProtocolCodec.encode(command))
 

@@ -47,6 +47,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.FirmwareSpec
 import com.example.model.OtaUpdateState
+import com.example.ui.theme.JetBrainsMonoFontFamily
 
 @Composable
 fun LocalOtaUpdateLayer(
@@ -112,28 +114,45 @@ fun LocalOtaUpdateLayer(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             // Header
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.SystemUpdate,
-                    contentDescription = null,
-                    tint = cs.primary,
-                    modifier = Modifier.size(22.dp)
-                )
-                Column {
-                    Text(
-                        text = "Update Firmware WiFi Lokal",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = cs.onSurface
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.primaryContainer,
+                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.padding(8.dp)
                     )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Update Firmware Alat (Wi-Fi)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = cs.onSurface
+                        )
+                        OemMonoBadge(
+                            text = "OTA LOKAL",
+                            containerColor = cs.surfaceContainerHigh,
+                            contentColor = cs.primary
+                        )
+                    }
                     Text(
-                        text = "Kirim file .bin ke ESP32 dalam 1 jaringan WiFi rumah yang sama.",
+                        text = "HP & ESP32 harus di Wi-Fi yang sama (/ota/info & /ota/update)",
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant
                     )
@@ -141,9 +160,9 @@ fun LocalOtaUpdateLayer(
             }
 
             // Step 1: Locate ESP32 on Home WiFi
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
-                    text = "1. Alamat ESP32 di WiFi Rumah",
+                    text = "1. Temukan Alamat ESP32",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = cs.onSurface
                 )
@@ -153,6 +172,7 @@ fun LocalOtaUpdateLayer(
                     onValueChange = { hostInput = it },
                     enabled = !isUploading,
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     label = { Text("IP Lokal atau Hostname") },
                     placeholder = { Text(FirmwareSpec.DEFAULT_OTA_HOST) },
                     modifier = Modifier
@@ -167,6 +187,7 @@ fun LocalOtaUpdateLayer(
                     FilledTonalButton(
                         onClick = onDiscoverDevice,
                         enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -186,12 +207,13 @@ fun LocalOtaUpdateLayer(
                             )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cari Otomatis", maxLines = 1)
+                        Text("Cari Otomatis", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
                     OutlinedButton(
                         onClick = { onCheckDevice(hostInput) },
                         enabled = !isBusy && hostInput.isNotBlank(),
+                        shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -211,45 +233,73 @@ fun LocalOtaUpdateLayer(
                             )
                         }
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cek Perangkat", maxLines = 1)
+                        Text("Cek Alat", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
 
-            // Live device / progress / result banner
+            // Live /ota/info telemetry, upload progress, or status banner
             when (otaState) {
                 is OtaUpdateState.Ready -> {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = cs.secondaryContainer.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, cs.secondary.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(14.dp),
+                        color = cs.secondaryContainer.copy(alpha = 0.48f),
+                        border = BorderStroke(1.dp, cs.secondary.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = cs.secondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Siap update • ${otaState.info.hostname} (${otaState.info.ipAddress}) • FW v${otaState.info.firmwareVersion}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = cs.onSecondaryContainer
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = cs.secondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "ESP32 Siap Update • ${otaState.info.hostname}",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = cs.onSecondaryContainer
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OtaTelemetryChip(
+                                    label = "FIRMWARE",
+                                    value = "v${otaState.info.firmwareVersion}",
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OtaTelemetryChip(
+                                    label = "IP WI-FI",
+                                    value = otaState.info.ipAddress,
+                                    modifier = Modifier.weight(1.25f)
+                                )
+                                OtaTelemetryChip(
+                                    label = "SISA RAM",
+                                    value = if (otaState.info.freeHeap > 0L) {
+                                        "${otaState.info.freeHeap / 1024} KB"
+                                    } else {
+                                        "—"
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
 
                 is OtaUpdateState.Uploading -> {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = cs.primaryContainer.copy(alpha = 0.5f),
-                        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(14.dp),
+                        color = cs.tertiaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, cs.tertiary.copy(alpha = 0.5f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -263,23 +313,30 @@ fun LocalOtaUpdateLayer(
                                 Text(
                                     text = "Mengirim ${otaState.fileName}…",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = cs.onPrimaryContainer,
+                                    color = cs.onTertiaryContainer,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(
                                     text = "${otaState.progressPct}%",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = cs.primary
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = cs.tertiary
                                 )
                             }
                             LinearProgressIndicator(
                                 progress = { otaState.progressPct / 100f },
-                                modifier = Modifier.fillMaxWidth()
+                                color = cs.tertiary,
+                                trackColor = cs.surfaceContainerHighest,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(4.dp))
                             )
                             Text(
-                                text = "Jangan matikan listrik ESP32 atau tutup aplikasi hingga selesai.",
+                                text = "Jangan matikan daya ESP32 hingga perangkat restart otomatis.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = cs.onSurfaceVariant
                             )
@@ -288,66 +345,30 @@ fun LocalOtaUpdateLayer(
                 }
 
                 is OtaUpdateState.Success -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = cs.secondaryContainer.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, cs.secondary.copy(alpha = 0.5f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = cs.secondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = otaState.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSecondaryContainer
-                            )
-                        }
-                    }
+                    OemStatusBanner(
+                        state = OemVisualState.ACTIVE,
+                        title = "Update Firmware Berhasil",
+                        subtitle = otaState.message,
+                        icon = Icons.Rounded.CheckCircle
+                    )
                 }
 
                 is OtaUpdateState.Error -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = cs.errorContainer.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, cs.error.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = cs.error,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = otaState.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onErrorContainer
-                            )
-                        }
-                    }
+                    OemStatusBanner(
+                        state = OemVisualState.ERROR,
+                        title = "Update Firmware Gagal",
+                        subtitle = otaState.message,
+                        icon = Icons.Rounded.ErrorOutline
+                    )
                 }
 
                 else -> Unit
             }
 
-            HorizontalDivider(color = cs.outlineVariant)
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
 
             // Step 2: Select .bin Firmware File
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
                     text = "2. Pilih File Firmware (.bin)",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
@@ -357,6 +378,7 @@ fun LocalOtaUpdateLayer(
                 OutlinedButton(
                     onClick = { binPickerLauncher.launch(arrayOf("*/*")) },
                     enabled = !isUploading,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -369,7 +391,7 @@ fun LocalOtaUpdateLayer(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (selectedFileName.isBlank()) "Pilih File Firmware (.bin)"
+                        text = if (selectedFileName.isBlank()) "Pilih File (.bin)"
                         else "$selectedFileName (${(selectedFileBytes?.size ?: 0) / 1024} KB)",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -389,6 +411,7 @@ fun LocalOtaUpdateLayer(
             Button(
                 onClick = { showConfirmFlash = true },
                 enabled = !isBusy && selectedFileBytes != null && hostInput.isNotBlank(),
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = cs.primary,
                     contentColor = cs.onPrimary
@@ -404,11 +427,11 @@ fun LocalOtaUpdateLayer(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Mulai Update Firmware")
+                Text("Kirim & Pasang Firmware")
             }
 
             Text(
-                text = "Cara buat file .bin: di Arduino IDE pilih Sketch → Export Compiled Binary, lalu kirim file .bin ke HP Anda.",
+                text = "Gunakan file .bin hasil Export Compiled Binary dari Arduino IDE, atau flash via ArduinoOTA (${FirmwareSpec.DEFAULT_OTA_HOST}:3232).",
                 style = MaterialTheme.typography.labelSmall,
                 color = cs.onSurfaceVariant
             )
@@ -419,7 +442,7 @@ fun LocalOtaUpdateLayer(
         val bytes = selectedFileBytes
         ConfirmActionDialog(
             title = "Mulai Update Firmware?",
-            message = "File \"$selectedFileName\" akan dipasang ke ESP32 ($hostInput). Semua saklar sementara terkunci dan perangkat akan restart otomatis. Lanjutkan?",
+            message = "File \"$selectedFileName\" akan dipasang ke ESP32 ($hostInput). Semua saklar terkunci sementara hingga ESP32 selesai restart.",
             icon = Icons.Rounded.SystemUpdate,
             accentColor = cs.primary,
             onConfirmText = "Ya, Update",
@@ -435,6 +458,43 @@ fun LocalOtaUpdateLayer(
             },
             onDismiss = { showConfirmFlash = false }
         )
+    }
+}
+
+@Composable
+private fun OtaTelemetryChip(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = cs.surface.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, cs.outlineVariant),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+                maxLines = 1
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = cs.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 

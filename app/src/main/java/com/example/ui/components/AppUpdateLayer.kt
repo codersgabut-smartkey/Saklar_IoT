@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.AppReleaseInfo
 import com.example.model.AppUpdateState
 import com.example.model.FirmwareSpec
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,101 +88,83 @@ fun AppUpdateLayer(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Android,
-                        contentDescription = null,
-                        tint = cs.primary,
-                        modifier = Modifier.size(22.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = cs.primaryContainer,
+                        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Android,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
                     Column {
                         Text(
                             text = "Update Aplikasi Android",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = cs.onSurface
                         )
                         Text(
-                            text = "Periksa & unduh APK terbaru langsung dari GitHub Releases.",
+                            text = "Cek & unduh versi APK terbaru dari GitHub",
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant
                         )
                     }
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = cs.surfaceContainer,
-                    border = BorderStroke(1.dp, cs.outlineVariant)
-                ) {
-                    Text(
-                        text = "v$currentVersionName (Build $currentVersionCode)",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = cs.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
-                }
+                OemMonoBadge(
+                    text = "v$currentVersionName • #$currentVersionCode",
+                    containerColor = cs.surfaceContainerHigh,
+                    contentColor = cs.onSurface
+                )
             }
 
-            // Status Card
             when (updateState) {
                 is AppUpdateState.Idle -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = cs.surfaceContainer,
-                        border = BorderStroke(1.dp, cs.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Siap memeriksa pembaruan",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                                color = cs.onSurface
-                            )
-                            Text(
-                                text = "Tekan Cek Pembaruan untuk melihat apakah ada rilis APK baru di repositori ${FirmwareSpec.GITHUB_OWNER}/${FirmwareSpec.GITHUB_REPO}.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant
-                            )
-                        }
-                    }
+                    OemStatusBanner(
+                        state = OemVisualState.IDLE,
+                        title = "Belum diperiksa",
+                        subtitle = "Ketuk Cek Update untuk memeriksa versi APK terbaru."
+                    )
                 }
 
                 is AppUpdateState.Checking -> {
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = cs.primaryContainer.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(14.dp),
+                        color = cs.tertiaryContainer.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, cs.tertiary.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(10.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             CircularProgressIndicator(
                                 strokeWidth = 2.5.dp,
+                                color = cs.tertiary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
-                                text = "Memeriksa rilis terbaru di GitHub Releases…",
+                                text = "Memeriksa versi APK terbaru…",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = cs.onPrimaryContainer
+                                color = cs.onTertiaryContainer
                             )
                         }
                     }
@@ -204,30 +187,12 @@ fun AppUpdateLayer(
                 }
 
                 is AppUpdateState.Error -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = cs.errorContainer.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, cs.error.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ErrorOutline,
-                                contentDescription = null,
-                                tint = cs.error,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = updateState.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onErrorContainer
-                            )
-                        }
-                    }
+                    OemStatusBanner(
+                        state = OemVisualState.ERROR,
+                        title = "Gagal Memeriksa Pembaruan",
+                        subtitle = updateState.message,
+                        icon = Icons.Rounded.ErrorOutline
+                    )
                 }
             }
 
@@ -239,7 +204,6 @@ fun AppUpdateLayer(
                 )
             }
 
-            // Action Buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -247,6 +211,7 @@ fun AppUpdateLayer(
                 FilledTonalButton(
                     onClick = onCheckUpdate,
                     enabled = !isChecking,
+                    shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -266,7 +231,7 @@ fun AppUpdateLayer(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Cek Pembaruan", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Cek Update", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 OutlinedButton(
@@ -278,6 +243,7 @@ fun AppUpdateLayer(
                         }
                         openSafeUrl(pageUrl)
                     },
+                    shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -290,14 +256,14 @@ fun AppUpdateLayer(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("GitHub Releases", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Halaman Rilis", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
-            HorizontalDivider(color = cs.outlineVariant)
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
 
             Text(
-                text = "Unduhan APK dibuka aman melalui browser & pemasang sistem Android. Setelah selesai diunduh, ketuk file APK untuk memasang pembaruan.",
+                text = "File APK diunduh lewat browser lalu dipasang dengan pemasang bawaan Android.",
                 style = MaterialTheme.typography.labelSmall,
                 color = cs.onSurfaceVariant
             )
@@ -313,9 +279,9 @@ private fun ReleaseDetailCard(
 ) {
     val cs = MaterialTheme.colorScheme
     val containerColor = if (isNewer) {
-        cs.primaryContainer.copy(alpha = 0.55f)
+        cs.primaryContainer.copy(alpha = 0.52f)
     } else {
-        cs.secondaryContainer.copy(alpha = 0.50f)
+        cs.secondaryContainer.copy(alpha = 0.48f)
     }
     val borderColor = if (isNewer) {
         cs.primary.copy(alpha = 0.5f)
@@ -360,7 +326,7 @@ private fun ReleaseDetailCard(
                     }
                     Text(
                         text = metaParts.joinToString(" • "),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                         color = contentColor.copy(alpha = 0.85f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -380,6 +346,7 @@ private fun ReleaseDetailCard(
 
             Button(
                 onClick = onDownloadApk,
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isNewer) cs.primary else cs.secondary,
                     contentColor = if (isNewer) cs.onPrimary else cs.onSecondary
@@ -405,7 +372,10 @@ private fun ReleaseDetailCard(
 
 private fun openOfficialGithubUrl(context: Context, url: String): Boolean {
     val trimmed = url.trim()
-    val allowed = trimmed.startsWith("https://github.com/${FirmwareSpec.GITHUB_OWNER}/${FirmwareSpec.GITHUB_REPO}/releases", ignoreCase = true) ||
+    val allowed = trimmed.startsWith(
+        "https://github.com/${FirmwareSpec.GITHUB_OWNER}/${FirmwareSpec.GITHUB_REPO}/releases",
+        ignoreCase = true
+    ) ||
         trimmed.startsWith("https://objects.githubusercontent.com/", ignoreCase = true) ||
         trimmed.startsWith("https://release-assets.githubusercontent.com/", ignoreCase = true)
     if (!allowed) return false

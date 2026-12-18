@@ -18,12 +18,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeveloperBoard
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.SettingsInputAntenna
-import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.SettingsInputAntenna
+import androidx.compose.material.icons.rounded.MonitorHeart
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
@@ -49,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -56,9 +59,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.AppUpdateState
-import com.example.ui.screens.ConnectSetupScreen
 import com.example.ui.screens.ControlDashboardScreen
 import com.example.ui.screens.DeviceDiagnosticsScreen
+import com.example.ui.screens.ScenesTimersScreen
+import com.example.ui.screens.SettingsHubScreen
+import com.example.ui.screens.SettingsSection
 import com.example.ui.theme.SmartSwitchTheme
 import com.example.viewmodel.SmartSwitchViewModel
 
@@ -74,17 +79,23 @@ private enum class AppDestination(
         selectedIcon = Icons.Rounded.GridView,
         unselectedIcon = Icons.Outlined.GridView
     ),
-    CONNECT(
-        route = "connect_setup",
-        labelRes = R.string.nav_connect,
-        selectedIcon = Icons.Rounded.SettingsInputAntenna,
-        unselectedIcon = Icons.Outlined.SettingsInputAntenna
+    SCHEDULES(
+        route = "schedules_scenes",
+        labelRes = R.string.nav_schedules,
+        selectedIcon = Icons.Rounded.AutoAwesome,
+        unselectedIcon = Icons.Outlined.AutoAwesome
     ),
-    DEVICE(
+    DIAGNOSTICS(
         route = "device_diagnostics",
-        labelRes = R.string.nav_device,
-        selectedIcon = Icons.Rounded.DeveloperBoard,
-        unselectedIcon = Icons.Outlined.DeveloperBoard
+        labelRes = R.string.nav_diagnostics,
+        selectedIcon = Icons.Rounded.MonitorHeart,
+        unselectedIcon = Icons.Outlined.MonitorHeart
+    ),
+    SETTINGS(
+        route = "settings_hub",
+        labelRes = R.string.nav_settings,
+        selectedIcon = Icons.Rounded.Tune,
+        unselectedIcon = Icons.Outlined.Tune
     )
 }
 
@@ -104,6 +115,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.CONTROL) }
+    var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.CONNECTIVITY) }
 
     val btPermissions = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -152,6 +164,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
     SmartSwitchTheme(themeMode = state.themeMode) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavigationRail = maxWidth >= 600.dp
+            val hasAppUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
@@ -162,34 +175,32 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                         Column {
                             HorizontalDivider(
                                 thickness = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                             )
                             NavigationBar(
                                 containerColor = MaterialTheme.colorScheme.surface,
                                 tonalElevation = 0.dp
                             ) {
-                                val hasAppUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable
                                 AppDestination.entries.forEach { dest ->
                                     val selected = dest == currentDestination
+                                    val showUpdateDot = dest == AppDestination.SETTINGS && hasAppUpdate
                                     NavigationBarItem(
                                         selected = selected,
                                         onClick = { currentDestination = dest },
                                         icon = {
-                                            if (dest == AppDestination.DEVICE && hasAppUpdate) {
-                                                BadgedBox(badge = { Badge() }) {
-                                                    Icon(
-                                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                        contentDescription = stringResource(dest.labelRes)
-                                                    )
-                                                }
-                                            } else {
-                                                Icon(
-                                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                    contentDescription = stringResource(dest.labelRes)
-                                                )
-                                            }
+                                            DestinationNavIcon(
+                                                dest = dest,
+                                                selected = selected,
+                                                showBadge = showUpdateDot
+                                            )
                                         },
-                                        label = { Text(stringResource(dest.labelRes)) },
+                                        label = {
+                                            Text(
+                                                text = stringResource(dest.labelRes),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
                                         modifier = Modifier.testTag("nav_${dest.route}")
                                     )
                                 }
@@ -204,31 +215,29 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                         .padding(innerPadding)
                 ) {
                     if (useNavigationRail) {
-                        val hasAppUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable
                         NavigationRail(
                             containerColor = MaterialTheme.colorScheme.surface
                         ) {
                             AppDestination.entries.forEach { dest ->
                                 val selected = dest == currentDestination
+                                val showUpdateDot = dest == AppDestination.SETTINGS && hasAppUpdate
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { currentDestination = dest },
                                     icon = {
-                                        if (dest == AppDestination.DEVICE && hasAppUpdate) {
-                                            BadgedBox(badge = { Badge() }) {
-                                                Icon(
-                                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                    contentDescription = stringResource(dest.labelRes)
-                                                )
-                                            }
-                                        } else {
-                                            Icon(
-                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                                contentDescription = stringResource(dest.labelRes)
-                                            )
-                                        }
+                                        DestinationNavIcon(
+                                            dest = dest,
+                                            selected = selected,
+                                            showBadge = showUpdateDot
+                                        )
                                     },
-                                    label = { Text(stringResource(dest.labelRes)) },
+                                    label = {
+                                        Text(
+                                            text = stringResource(dest.labelRes),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     modifier = Modifier.testTag("rail_${dest.route}")
                                 )
                             }
@@ -244,17 +253,13 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onAllOn = { viewModel.setAllRelays(true) },
                                 onAllOff = { viewModel.setAllRelays(false) },
                                 onSync = viewModel::syncRelaysNow,
-                                onRebootRequest = viewModel::requestEsp32Reboot,
-                                onWifiSetupRequest = viewModel::requestEsp32WifiSetup,
-                                onOpenConnect = { currentDestination = AppDestination.CONNECT },
+                                onOpenConnect = {
+                                    settingsSection = SettingsSection.CONNECTIVITY
+                                    currentDestination = AppDestination.SETTINGS
+                                },
                                 onUpdateChannel = viewModel::updateChannelCustomization,
-                                onExecuteScene = viewModel::executeScene,
-                                onSaveScene = viewModel::saveScene,
-                                onDeleteScene = viewModel::deleteScene,
                                 onSetTimer = viewModel::setChannelTimer,
                                 onCancelTimer = viewModel::cancelChannelTimer,
-                                onRoomFilterChange = viewModel::setRoomFilter,
-                                onToggleActiveFilter = viewModel::toggleActiveOnlyFilter,
                                 onRequestBtPermissions = {
                                     btPermissionLauncher.launch(btPermissions)
                                 },
@@ -264,8 +269,34 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onDisconnectBt = viewModel::disconnectBluetooth
                             )
 
-                            AppDestination.CONNECT -> ConnectSetupScreen(
+                            AppDestination.SCHEDULES -> ScenesTimersScreen(
                                 state = state,
+                                onExecuteScene = viewModel::executeScene,
+                                onSaveScene = viewModel::saveScene,
+                                onDeleteScene = viewModel::deleteScene,
+                                onSetTimer = viewModel::setChannelTimer,
+                                onCancelTimer = viewModel::cancelChannelTimer
+                            )
+
+                            AppDestination.DIAGNOSTICS -> DeviceDiagnosticsScreen(
+                                state = state,
+                                onQueryFirmware = viewModel::queryFirmwareVersion,
+                                onSyncNow = viewModel::syncRelaysNow,
+                                onClearLogs = viewModel::clearConsoleLogs,
+                                onDiscoverOtaDevice = viewModel::discoverLocalOtaDevice,
+                                onCheckOtaDevice = viewModel::checkLocalOtaDevice,
+                                onUploadOtaFirmware = viewModel::uploadLocalOtaFirmware,
+                                onResetOtaState = viewModel::resetLocalOtaState
+                            )
+
+                            AppDestination.SETTINGS -> SettingsHubScreen(
+                                state = state,
+                                selectedSection = settingsSection,
+                                onSelectSection = { settingsSection = it },
+                                onThemeChange = viewModel::setThemeMode,
+                                onRebootRequest = viewModel::requestEsp32Reboot,
+                                onWifiSetupRequest = viewModel::requestEsp32WifiSetup,
+                                onCheckAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
                                 onRequestBtPermissions = {
                                     btPermissionLauncher.launch(btPermissions)
                                 },
@@ -280,26 +311,29 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onScanApWifi = viewModel::scanApWifiNetworks,
                                 onSubmitApConfig = viewModel::submitApProvisioning,
                                 onResetApState = viewModel::resetApProvisioningState,
-                                onRequestWifiSetup = viewModel::requestEsp32WifiSetup,
                                 onToggleSmartAutoSwitch = viewModel::setSmartAutoSwitch
-                            )
-
-                            AppDestination.DEVICE -> DeviceDiagnosticsScreen(
-                                state = state,
-                                onThemeChange = viewModel::setThemeMode,
-                                onQueryFirmware = viewModel::queryFirmwareVersion,
-                                onSyncNow = viewModel::syncRelaysNow,
-                                onClearLogs = viewModel::clearConsoleLogs,
-                                onCheckAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
-                                onDiscoverOtaDevice = viewModel::discoverLocalOtaDevice,
-                                onCheckOtaDevice = viewModel::checkLocalOtaDevice,
-                                onUploadOtaFirmware = viewModel::uploadLocalOtaFirmware,
-                                onResetOtaState = viewModel::resetLocalOtaState
                             )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DestinationNavIcon(
+    dest: AppDestination,
+    selected: Boolean,
+    showBadge: Boolean
+) {
+    val iconVector = if (selected) dest.selectedIcon else dest.unselectedIcon
+    val desc = stringResource(dest.labelRes)
+    if (showBadge) {
+        BadgedBox(badge = { Badge() }) {
+            Icon(imageVector = iconVector, contentDescription = desc)
+        }
+    } else {
+        Icon(imageVector = iconVector, contentDescription = desc)
     }
 }

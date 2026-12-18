@@ -4,7 +4,6 @@
 Preferences pref;
 
 SystemState systemState = STATE_AP;
-WifiState wifiState = WIFI_IDLE;
 LedState ledState = LED_AP;
 
 bool otaActive = false;
@@ -49,11 +48,6 @@ void initRelayHardware() {
     applyRelayPin(i);
     pinMode(switchPin[i], INPUT_PULLUP);
   }
-}
-
-void syncRelayOutputs(uint8_t i) {
-  if (i >= RELAY_COUNT) return;
-  notifyRelayChanged(i, relayState[i]);
 }
 
 void setRelay(uint8_t i, bool s) {
@@ -169,7 +163,7 @@ void handleBoot() {
   bootDone = false;
 }
 
-void restartDevice(const char* source) {
+static void restartDevice(const char* source) {
   Serial.printf("REBOOT EXECUTED from %s (Free Heap: %u)\n", source, ESP.getFreeHeap());
   notifyRebootExecuting();
   delay(300);

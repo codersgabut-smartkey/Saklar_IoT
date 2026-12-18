@@ -1,12 +1,15 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +25,7 @@ import androidx.compose.material.icons.rounded.Weekend
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -41,10 +45,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.ChannelTimer
 import com.example.model.RelayChannel
 import com.example.model.SmartScene
+import com.example.ui.theme.JetBrainsMonoFontFamily
 
 fun sceneIconFor(key: String): ImageVector = when (key) {
     "night" -> Icons.Rounded.Bedtime
@@ -63,11 +69,9 @@ fun SceneEditorDialog(
 ) {
     val cs = MaterialTheme.colorScheme
     var name by remember(initialScene?.id) {
-        mutableStateOf(initialScene?.name ?: "Preset Baru")
+        mutableStateOf(initialScene?.name ?: "Skenario Baru")
     }
-    var iconKey by remember(initialScene?.id) {
-        mutableStateOf(initialScene?.iconKey ?: "spark")
-    }
+    val iconKey = initialScene?.iconKey ?: "spark"
     val channelStates = remember(initialScene?.id) {
         mutableStateMapOf<Int, Boolean>().apply {
             channels.forEach { ch ->
@@ -78,12 +82,24 @@ fun SceneEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = cs.surface,
+        shape = RoundedCornerShape(24.dp),
         icon = {
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                tint = cs.primary
-            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = cs.primaryContainer,
+                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.size(46.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
         },
         title = {
             Row(
@@ -92,8 +108,9 @@ fun SceneEditorDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (initialScene == null) "Buat Preset" else "Ubah Preset",
-                    style = MaterialTheme.typography.titleLarge
+                    text = if (initialScene == null) "Buat Skenario" else "Ubah Skenario",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = cs.onSurface
                 )
                 if (initialScene != null && onDelete != null) {
                     IconButton(
@@ -102,7 +119,7 @@ fun SceneEditorDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Delete,
-                            contentDescription = "Hapus preset",
+                            contentDescription = "Hapus skenario",
                             tint = cs.error
                         )
                     }
@@ -119,42 +136,69 @@ fun SceneEditorDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { if (it.length <= 24) name = it },
-                    label = { Text("Nama Preset") },
+                    label = { Text("Nama Skenario") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("scene_name_input")
                 )
 
-                Text(
-                    text = "Target Status 8 Saklar",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = cs.onSurface
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Pilih Saklar yang Menyala",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = cs.onSurface
+                    )
+                    OemMonoBadge(
+                        text = "${channelStates.count { it.value }}/8 Nyala",
+                        containerColor = cs.primaryContainer,
+                        contentColor = cs.primary,
+                        borderColor = cs.primary.copy(alpha = 0.4f)
+                    )
+                }
 
-                channels.forEach { ch ->
-                    val checked = channelStates[ch.index] == true
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = ch.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = cs.onSurface
-                            )
-                            Text(
-                                text = "CH${ch.channelNumber} • ${ch.virtualPinLabel}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cs.onSurfaceVariant
-                            )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = cs.surfaceContainer,
+                    border = BorderStroke(1.dp, cs.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        channels.forEachIndexed { idx, ch ->
+                            val checked = channelStates[ch.index] == true
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = ch.name,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = cs.onSurface
+                                    )
+                                    Text(
+                                        text = "CH${ch.channelNumber} • ${ch.btOnChar}/${ch.btOffChar} • ${ch.virtualPinLabel}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                        color = cs.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = checked,
+                                    onCheckedChange = { channelStates[ch.index] = it }
+                                )
+                            }
+                            if (idx < channels.lastIndex) {
+                                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                            }
                         }
-                        Switch(
-                            checked = checked,
-                            onCheckedChange = { channelStates[ch.index] = it }
-                        )
                     }
                 }
             }
@@ -162,25 +206,31 @@ fun SceneEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val trimmed = name.trim().ifBlank { "Preset Kustom" }
+                    val trimmed = name.trim().ifBlank { "Skenario Kustom" }
                     val id = initialScene?.id ?: "scene_${System.currentTimeMillis()}"
                     onSave(
                         SmartScene(
                             id = id,
                             name = trimmed,
-                            subtitle = "${channelStates.count { it.value }} saklar ON",
+                            subtitle = "${channelStates.count { it.value }} saklar menyala",
                             iconKey = iconKey,
                             channelStates = channelStates.toMap()
                         )
                     )
                 },
-                modifier = Modifier.testTag("save_scene_button")
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("save_scene_button")
             ) {
                 Text("Simpan")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.height(48.dp)
+            ) {
                 Text("Batal")
             }
         }
@@ -201,59 +251,58 @@ fun ChannelTimerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = cs.surface,
+        shape = RoundedCornerShape(24.dp),
         icon = {
-            Icon(
-                imageVector = if (activeTimer != null) Icons.Rounded.Timer else Icons.Outlined.Timer,
-                contentDescription = null,
-                tint = cs.primary
-            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = cs.tertiaryContainer.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, cs.tertiary.copy(alpha = 0.4f)),
+                modifier = Modifier.size(46.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (activeTimer != null) Icons.Rounded.Timer else Icons.Outlined.Timer,
+                        contentDescription = null,
+                        tint = cs.tertiary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
         },
         title = {
             Text(
                 text = "Timer • ${channel.name}",
-                style = MaterialTheme.typography.titleLarge
+                style = MaterialTheme.typography.titleLarge,
+                color = cs.onSurface
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 if (activeTimer != null) {
-                    Surface(
+                    OemStatusBanner(
+                        state = OemVisualState.PENDING,
+                        title = "Timer Aktif: Otomatis ${if (activeTimer.targetOn) "Nyala" else "Mati"}",
+                        subtitle = "Sisa waktu: ${activeTimer.formattedRemaining}",
+                        icon = Icons.Rounded.Timer
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            onCancelTimer()
+                            onDismiss()
+                        },
                         shape = RoundedCornerShape(12.dp),
-                        color = cs.tertiaryContainer.copy(alpha = 0.55f),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("cancel_timer_button")
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Timer Aktif: Auto-${if (activeTimer.targetOn) "ON" else "OFF"}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = cs.onSurface
-                            )
-                            Text(
-                                text = "Sisa waktu: ${activeTimer.formattedRemaining}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = cs.tertiary
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    onCancelTimer()
-                                    onDismiss()
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("cancel_timer_button")
-                            ) {
-                                Text("Batalkan Timer")
-                            }
-                        }
+                        Text("Batalkan Timer")
                     }
                 }
 
                 Text(
-                    text = "Aksi Saat Waktu Habis",
+                    text = "Saat Waktu Habis",
                     style = MaterialTheme.typography.labelLarge,
                     color = cs.onSurface
                 )
@@ -265,7 +314,7 @@ fun ChannelTimerDialog(
                     FilterChip(
                         selected = !targetOn,
                         onClick = { targetOn = false },
-                        label = { Text("Matikan (OFF)") },
+                        label = { Text("Matikan") },
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -273,7 +322,7 @@ fun ChannelTimerDialog(
                     FilterChip(
                         selected = targetOn,
                         onClick = { targetOn = true },
-                        label = { Text("Nyalakan (ON)") },
+                        label = { Text("Nyalakan") },
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -281,7 +330,7 @@ fun ChannelTimerDialog(
                 }
 
                 Text(
-                    text = "Durasi Hitung Mundur",
+                    text = "Waktu Tunggu",
                     style = MaterialTheme.typography.labelLarge,
                     color = cs.onSurface
                 )
@@ -290,7 +339,7 @@ fun ChannelTimerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(1, 5, 15, 30, 60, 120).forEach { mins ->
                         FilterChip(
@@ -313,13 +362,19 @@ fun ChannelTimerDialog(
                     onSetTimer(selectedMinutes, targetOn)
                     onDismiss()
                 },
-                modifier = Modifier.testTag("start_timer_button")
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("start_timer_button")
             ) {
                 Text("Mulai Timer")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.height(48.dp)
+            ) {
                 Text("Tutup")
             }
         }

@@ -43,9 +43,6 @@
 /* ===================== SYSTEM STATES ===================== */
 enum SystemState { STATE_AP,
                    STATE_NORMAL };
-enum WifiState { WIFI_IDLE,
-                 WIFI_CONNECTING,
-                 WIFI_CONNECTED };
 enum LedState { LED_AP,
                 LED_CONNECTING,
                 LED_ONLINE,
@@ -54,7 +51,6 @@ enum LedState { LED_AP,
 extern Preferences pref;
 
 extern SystemState systemState;
-extern WifiState wifiState;
 extern LedState ledState;
 
 extern bool otaActive;

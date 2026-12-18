@@ -1,7 +1,7 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,8 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -30,14 +29,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,13 +49,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ChannelTimer
+import com.example.model.FirmwareSpec
 import com.example.model.RelayChannel
 import com.example.model.RelayIconType
 import com.example.model.RelayRoom
-import com.example.model.SmartScene
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import kotlinx.coroutines.delay
 
 @Composable
 fun ConfirmActionDialog(
@@ -70,33 +74,63 @@ fun ConfirmActionDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = cs.surface,
+        shape = RoundedCornerShape(24.dp),
         icon = {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accentColor
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = accentColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        },
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = cs.onSurface
             )
         },
-        title = { Text(title) },
-        text = { Text(message) },
+        text = {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = cs.onSurfaceVariant
+            )
+        },
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                modifier = Modifier.testTag(dismissTestTag)
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag(dismissTestTag)
             ) {
-                Text("Tidak")
+                Text("Batal")
             }
         },
         confirmButton = {
             Button(
                 onClick = onConfirm,
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = confirmColor,
                     contentColor = confirmContentColor
                 ),
-                modifier = Modifier.testTag(confirmTestTag)
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag(confirmTestTag)
             ) {
                 Text(onConfirmText)
             }
@@ -104,122 +138,182 @@ fun ConfirmActionDialog(
     )
 }
 
+/**
+ * OEM 2-step system action dialog modeling the firmware's 5-second arming window
+ * (Reboot X/V11 & Wi-Fi Setup AP W/V12).
+ */
 @Composable
-fun ScenesBottomSheetContent(
-    scenes: List<SmartScene>,
-    activeSceneLabel: String?,
-    enabled: Boolean,
-    onExecute: (SmartScene) -> Unit,
-    onEdit: (SmartScene) -> Unit,
-    onCreate: () -> Unit
+fun TwoStepSystemActionDialog(
+    title: String,
+    commandBadge: String,
+    message: String,
+    icon: ImageVector,
+    accentColor: Color,
+    onAccentColor: Color,
+    armButtonText: String,
+    confirmButtonText: String,
+    confirmTestTag: String,
+    dismissTestTag: String,
+    onConfirmed: () -> Unit,
+    onDismiss: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
+    val windowSec = (FirmwareSpec.REBOOT_ARM_WINDOW_MS / 1000L).toInt().coerceAtLeast(5)
+    var isArmed by remember { mutableStateOf(false) }
+    var remainingMs by remember { mutableIntStateOf(windowSec * 1000) }
+
+    LaunchedEffect(isArmed) {
+        if (!isArmed) {
+            remainingMs = windowSec * 1000
+            return@LaunchedEffect
+        }
+        remainingMs = windowSec * 1000
+        while (remainingMs > 0) {
+            delay(100L)
+            remainingMs = (remainingMs - 100).coerceAtLeast(0)
+        }
+        isArmed = false
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = cs.surface,
+        shape = RoundedCornerShape(24.dp),
+        icon = {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = accentColor.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)),
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        },
+        title = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OemMonoBadge(
+                    text = commandBadge,
+                    containerColor = accentColor.copy(alpha = 0.14f),
+                    contentColor = accentColor,
+                    borderColor = accentColor.copy(alpha = 0.38f)
+                )
                 Text(
-                    text = "Preset Cepat",
+                    text = title,
                     style = MaterialTheme.typography.titleLarge,
                     color = cs.onSurface
                 )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Atur beberapa saklar sekaligus dalam satu ketukan",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant
                 )
-            }
-            FilledTonalButton(
-                onClick = onCreate,
-                modifier = Modifier
-                    .height(48.dp)
-                    .testTag("add_scene_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Baru")
-            }
-        }
 
-        scenes.forEach { scene ->
-            val running = activeSceneLabel == scene.name
-            Surface(
-                onClick = { if (enabled) onExecute(scene) },
-                shape = RoundedCornerShape(16.dp),
-                color = if (running) cs.primaryContainer else cs.surfaceContainer,
-                border = BorderStroke(
-                    1.dp,
-                    if (running) cs.primary else cs.outlineVariant
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("scene_card_${scene.id}")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f)
+                AnimatedVisibility(visible = isArmed) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = accentColor.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(cs.primaryContainer.copy(alpha = 0.7f)),
-                            contentAlignment = Alignment.Center
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = sceneIconFor(scene.iconKey),
-                                contentDescription = null,
-                                tint = cs.primary,
-                                modifier = Modifier.size(20.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Shield,
+                                        contentDescription = null,
+                                        tint = accentColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "SIAP • Tekan lagi untuk menjalankan",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = accentColor
+                                    )
+                                }
+                                Text(
+                                    text = "${(remainingMs + 999) / 1000} dtk",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = accentColor
+                                )
+                            }
+                            LinearProgressIndicator(
+                                progress = { remainingMs / (windowSec * 1000f) },
+                                color = accentColor,
+                                trackColor = cs.surfaceContainerHighest,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(4.dp))
                             )
                         }
-                        Column {
-                            Text(
-                                text = scene.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = cs.onSurface
-                            )
-                            Text(
-                                text = "${scene.activeCount} saklar menyala • Ketuk untuk aktifkan",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = cs.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    IconButton(onClick = { onEdit(scene) }) {
-                        Icon(
-                            imageVector = Icons.Outlined.Tune,
-                            contentDescription = "Ubah preset",
-                            tint = cs.onSurfaceVariant
-                        )
                     }
                 }
             }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag(dismissTestTag)
+            ) {
+                Text("Batal")
+            }
+        },
+        confirmButton = {
+            if (!isArmed) {
+                FilledTonalButton(
+                    onClick = { isArmed = true },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("${confirmTestTag}_arm")
+                ) {
+                    Text(armButtonText)
+                }
+            } else {
+                Button(
+                    onClick = onConfirmed,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accentColor,
+                        contentColor = onAccentColor
+                    ),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag(confirmTestTag)
+                ) {
+                    Text(confirmButtonText)
+                }
+            }
         }
-
-        Spacer(modifier = Modifier.height(16.dp))
-    }
+    )
 }
 
 @Composable
@@ -237,21 +331,44 @@ fun ChannelCustomizationDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = cs.surface,
+        shape = RoundedCornerShape(24.dp),
         icon = {
-            Icon(
-                imageVector = Icons.Rounded.Tune,
-                contentDescription = null,
-                tint = cs.primary
-            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = cs.primaryContainer,
+                border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+                modifier = Modifier.size(46.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
         },
         title = {
-            Text(
-                text = "Pengaturan Saklar ${channel.channelNumber}",
-                style = MaterialTheme.typography.titleLarge
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = "Ubah Saklar #${channel.channelNumber}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = cs.onSurface
+                )
+                OemMonoBadge(
+                    text = "IO${channel.relayGpio} • SW IO${channel.switchGpio} • BT ${channel.btOnChar}/${channel.btOffChar} • Cloud ${channel.virtualPinLabel}",
+                    containerColor = cs.surfaceContainerHigh,
+                    contentColor = cs.onSurfaceVariant
+                )
+            }
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(
                     onClick = onOpenTimer,
                     shape = RoundedCornerShape(12.dp),
@@ -268,7 +385,7 @@ fun ChannelCustomizationDialog(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = if (activeTimer != null) {
-                            "Timer Aktif: ${if (activeTimer.targetOn) "ON" else "OFF"} (${activeTimer.formattedRemaining})"
+                            "Timer Aktif: ${if (activeTimer.targetOn) "Nyala" else "Mati"} (${activeTimer.formattedRemaining})"
                         } else {
                             "Atur Timer Otomatis"
                         }
@@ -280,6 +397,7 @@ fun ChannelCustomizationDialog(
                     onValueChange = { if (it.length <= 24) nameInput = it },
                     label = { Text("Nama Saklar") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("channel_name_input")
@@ -303,11 +421,11 @@ fun ChannelCustomizationDialog(
 
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(160.dp)
+                        .height(148.dp)
                 ) {
                     items(RelayIconType.entries, key = { it.key }) { iconOption ->
                         val picked = iconOption == selectedIcon
@@ -339,13 +457,19 @@ fun ChannelCustomizationDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(nameInput, selectedIcon, selectedRoom) },
-                modifier = Modifier.testTag("save_channel_button")
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("save_channel_button")
             ) {
                 Text(stringResource(R.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.height(48.dp)
+            ) {
                 Text(stringResource(R.string.action_cancel))
             }
         }

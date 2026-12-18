@@ -65,8 +65,6 @@ data class SmartSwitchUiState(
     },
     val scenes: List<SmartScene> = FirmwareSpec.defaultScenes(),
     val activeTimers: Map<Int, ChannelTimer> = emptyMap(),
-    val selectedRoomFilter: RelayRoom? = null,
-    val activeOnlyFilter: Boolean = false,
     val btConnectionState: ConnectionState = ConnectionState.Disconnected,
     val cloudConnectionState: ConnectionState = ConnectionState.Disconnected,
     val cloudHardwareOnline: Boolean? = null,
@@ -108,13 +106,6 @@ data class SmartSwitchUiState(
 
     val activeRelayCount: Int
         get() = channels.count { it.isOn }
-
-    val filteredChannels: List<RelayChannel>
-        get() = channels.filter { ch ->
-            val roomOk = selectedRoomFilter == null || ch.room == selectedRoomFilter
-            val activeOk = !activeOnlyFilter || ch.isOn
-            roomOk && activeOk
-        }
 }
 
 class SmartSwitchViewModel(application: Application) : AndroidViewModel(application) {
@@ -547,17 +538,6 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun setThemeMode(theme: ThemeMode) {
         viewModelScope.launch {
             settingsRepository.setThemeMode(theme)
-        }
-    }
-
-    fun setRoomFilter(room: RelayRoom?) {
-        _uiState.update { it.copy(selectedRoomFilter = room, activeOnlyFilter = false) }
-    }
-
-    fun toggleActiveOnlyFilter() {
-        _uiState.update {
-            val next = !it.activeOnlyFilter
-            it.copy(activeOnlyFilter = next, selectedRoomFilter = if (next) null else it.selectedRoomFilter)
         }
     }
 

@@ -7,72 +7,131 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.model.ThemeMode
 
-private val DarkColorScheme = darkColorScheme(
-    primary = CobaltPrimaryDark,
-    onPrimary = CobaltOnPrimaryDark,
-    primaryContainer = CobaltContainerDark,
-    onPrimaryContainer = CobaltOnContainerDark,
-    secondary = EmeraldActiveDark,
-    onSecondary = EmeraldOnSecondaryDark,
-    secondaryContainer = EmeraldContainerDark,
-    onSecondaryContainer = EmeraldOnContainerDark,
-    tertiary = AmberAccentDark,
-    onTertiary = AmberOnTertiaryDark,
-    tertiaryContainer = AmberContainerDark,
-    onTertiaryContainer = AmberOnContainerDark,
-    background = ObsidianBg,
-    onBackground = TextPrimaryDark,
-    surface = ObsidianSurface,
-    onSurface = TextPrimaryDark,
-    surfaceVariant = ObsidianSurfaceVariant,
-    onSurfaceVariant = TextSecondaryDark,
-    surfaceContainerLow = ObsidianSurface,
-    surfaceContainer = ObsidianSurfaceVariant,
-    surfaceContainerHigh = ObsidianSurfaceHigh,
-    outline = SlateOutlineDark,
-    outlineVariant = SlateOutlineVariantDark,
-    error = CrimsonErrorDark,
-    errorContainer = CrimsonContainerDark,
-    onErrorContainer = CrimsonOnContainerDark
+@Immutable
+data class OemExtendedPalette(
+    val isDark: Boolean,
+    val btAccent: Color,
+    val blynkAccent: Color,
+    val apAccent: Color,
+    val activeLed: Color,
+    val pendingLed: Color,
+    val offlineLed: Color,
+    val terminalBg: Color,
+    val terminalTx: Color,
+    val terminalRx: Color,
+    val terminalSys: Color,
+    val terminalErr: Color
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = CobaltPrimaryLight,
-    onPrimary = CobaltOnPrimaryLight,
-    primaryContainer = CobaltContainerLight,
-    onPrimaryContainer = CobaltOnContainerLight,
-    secondary = EmeraldActiveLight,
-    onSecondary = EmeraldOnSecondaryLight,
-    secondaryContainer = EmeraldContainerLight,
-    onSecondaryContainer = EmeraldOnContainerLight,
-    tertiary = AmberAccentLight,
-    onTertiary = AmberOnTertiaryLight,
-    tertiaryContainer = AmberContainerLight,
-    onTertiaryContainer = AmberOnContainerLight,
-    background = ArchitecturalBg,
-    onBackground = TextPrimaryLight,
-    surface = ArchitecturalSurface,
-    onSurface = TextPrimaryLight,
-    surfaceVariant = ArchitecturalSurfaceVariant,
-    onSurfaceVariant = TextSecondaryLight,
-    surfaceContainerLow = ArchitecturalSurface,
-    surfaceContainer = ArchitecturalSurfaceVariant,
-    surfaceContainerHigh = ArchitecturalSurfaceHigh,
-    outline = SlateOutlineLight,
-    outlineVariant = SlateOutlineVariantLight,
-    error = CrimsonErrorLight,
-    errorContainer = CrimsonContainerLight,
-    onErrorContainer = CrimsonOnContainerLight
+private val DarkOemPalette = OemExtendedPalette(
+    isDark = true,
+    btAccent = CockpitCyanDark,
+    blynkAccent = CockpitMintDark,
+    apAccent = CockpitAmberDark,
+    activeLed = CockpitMintDark,
+    pendingLed = CockpitAmberDark,
+    offlineLed = CockpitTextSecondaryDark,
+    terminalBg = CockpitTerminalBg,
+    terminalTx = CockpitTerminalTx,
+    terminalRx = CockpitTerminalRx,
+    terminalSys = CockpitTerminalSys,
+    terminalErr = CockpitTerminalErr
 )
 
-val SmartSwitchShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
+private val LightOemPalette = OemExtendedPalette(
+    isDark = false,
+    btAccent = ArchCobaltLight,
+    blynkAccent = ArchEmeraldLight,
+    apAccent = ArchAmberLight,
+    activeLed = ArchEmeraldLight,
+    pendingLed = ArchAmberLight,
+    offlineLed = ArchTextSecondaryLight,
+    terminalBg = CockpitTerminalBg,
+    terminalTx = CockpitTerminalTx,
+    terminalRx = CockpitTerminalRx,
+    terminalSys = CockpitTerminalSys,
+    terminalErr = CockpitTerminalErr
+)
+
+val LocalOemPalette = staticCompositionLocalOf { DarkOemPalette }
+
+private val DarkOemColorScheme = darkColorScheme(
+    primary = CockpitCyanDark,
+    onPrimary = CockpitOnCyanDark,
+    primaryContainer = CockpitCyanContainerDark,
+    onPrimaryContainer = CockpitOnCyanContainerDark,
+    secondary = CockpitMintDark,
+    onSecondary = CockpitOnMintDark,
+    secondaryContainer = CockpitMintContainerDark,
+    onSecondaryContainer = CockpitOnMintContainerDark,
+    tertiary = CockpitAmberDark,
+    onTertiary = CockpitOnAmberDark,
+    tertiaryContainer = CockpitAmberContainerDark,
+    onTertiaryContainer = CockpitOnAmberContainerDark,
+    background = CockpitObsidianBg,
+    onBackground = CockpitTextPrimaryDark,
+    surface = CockpitObsidianSurface,
+    onSurface = CockpitTextPrimaryDark,
+    surfaceVariant = CockpitObsidianSurfaceContainer,
+    onSurfaceVariant = CockpitTextSecondaryDark,
+    surfaceContainerLowest = CockpitObsidianBg,
+    surfaceContainerLow = CockpitObsidianSurfaceLow,
+    surfaceContainer = CockpitObsidianSurfaceContainer,
+    surfaceContainerHigh = CockpitObsidianSurfaceHigh,
+    surfaceContainerHighest = CockpitObsidianSurfaceHighest,
+    outline = CockpitOutlineDark,
+    outlineVariant = CockpitOutlineVariantDark,
+    error = CockpitCrimsonDark,
+    onError = CockpitOnCrimsonDark,
+    errorContainer = CockpitCrimsonContainerDark,
+    onErrorContainer = CockpitOnCrimsonContainerDark
+)
+
+private val LightOemColorScheme = lightColorScheme(
+    primary = ArchCobaltLight,
+    onPrimary = ArchOnCobaltLight,
+    primaryContainer = ArchCobaltContainerLight,
+    onPrimaryContainer = ArchOnCobaltContainerLight,
+    secondary = ArchEmeraldLight,
+    onSecondary = ArchOnEmeraldLight,
+    secondaryContainer = ArchEmeraldContainerLight,
+    onSecondaryContainer = ArchOnEmeraldContainerLight,
+    tertiary = ArchAmberLight,
+    onTertiary = ArchOnAmberLight,
+    tertiaryContainer = ArchAmberContainerLight,
+    onTertiaryContainer = ArchOnAmberContainerLight,
+    background = ArchCanvasBg,
+    onBackground = ArchTextPrimaryLight,
+    surface = ArchCanvasSurface,
+    onSurface = ArchTextPrimaryLight,
+    surfaceVariant = ArchCanvasSurfaceContainer,
+    onSurfaceVariant = ArchTextSecondaryLight,
+    surfaceContainerLowest = ArchCanvasSurface,
+    surfaceContainerLow = ArchCanvasSurfaceLow,
+    surfaceContainer = ArchCanvasSurfaceContainer,
+    surfaceContainerHigh = ArchCanvasSurfaceHigh,
+    surfaceContainerHighest = ArchCanvasSurfaceHighest,
+    outline = ArchOutlineLight,
+    outlineVariant = ArchOutlineVariantLight,
+    error = ArchCrimsonLight,
+    onError = ArchOnCrimsonLight,
+    errorContainer = ArchCrimsonContainerLight,
+    onErrorContainer = ArchOnCrimsonContainerLight
+)
+
+val OemShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable
@@ -86,12 +145,15 @@ fun SmartSwitchTheme(
         ThemeMode.LIGHT -> false
     }
 
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val colorScheme = if (darkTheme) DarkOemColorScheme else LightOemColorScheme
+    val oemPalette = if (darkTheme) DarkOemPalette else LightOemPalette
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        shapes = SmartSwitchShapes,
-        content = content
-    )
+    CompositionLocalProvider(LocalOemPalette provides oemPalette) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = OemTypography,
+            shapes = OemShapes,
+            content = content
+        )
+    }
 }

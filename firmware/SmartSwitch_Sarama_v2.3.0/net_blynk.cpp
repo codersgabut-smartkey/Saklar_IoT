@@ -14,10 +14,6 @@
 #include <ESPmDNS.h>
 #include <esp_task_wdt.h>
 
-#ifndef VPIN_WIFI_SETUP
-#define VPIN_WIFI_SETUP 12
-#endif
-
 static BluetoothSerial SerialBT;
 static WebServer otaServer(80);
 static bool otaServerStarted = false;
@@ -425,7 +421,6 @@ void startNormal() {
   WiFi.setTxPower(WIFI_POWER_11dBm);
   WiFi.begin(ssid, pass);
 
-  wifiState = WIFI_CONNECTING;
   wifiConnectedFlag = false;
   blynkFirstConnect = true;
 
@@ -443,7 +438,6 @@ void handleWiFi() {
 
   if (WiFi.status() != WL_CONNECTED) {
     wifiConnectedFlag = false;
-    wifiState = WIFI_CONNECTING;
 
     if (!wifiFailActive) {
       wifiFailActive = true;
@@ -482,7 +476,6 @@ void handleWiFi() {
 
   wifiFailActive = false;
   failStart = 0;
-  wifiState = WIFI_CONNECTED;
   wifiConnectedFlag = true;
 
   startOrRefreshNetworkOta(WiFi.localIP());

@@ -15,42 +15,38 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import com.example.model.BluetoothDeviceInfo
 import com.example.model.ControlMode
-import com.example.model.FirmwareSpec
 import com.example.model.RelayChannel
 import com.example.model.RelayIconType
 import com.example.model.RelayRoom
-import com.example.model.SmartScene
 import com.example.ui.components.BluetoothScannerSheetContent
 import com.example.ui.components.ChannelCustomizationDialog
 import com.example.ui.components.ChannelTimerDialog
-import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.ControlHeaderBar
 import com.example.ui.components.ControlMasterDock
 import com.example.ui.components.RelaySwitchTile
-import com.example.ui.components.SceneEditorDialog
-import com.example.ui.components.ScenesBottomSheetContent
 import com.example.viewmodel.SmartSwitchUiState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,17 +57,10 @@ fun ControlDashboardScreen(
     onAllOn: () -> Unit,
     onAllOff: () -> Unit,
     onSync: () -> Unit,
-    onRebootRequest: () -> Unit,
-    onWifiSetupRequest: () -> Unit,
     onOpenConnect: () -> Unit,
     onUpdateChannel: (Int, String, RelayIconType, RelayRoom) -> Unit,
-    onExecuteScene: (SmartScene) -> Unit,
-    onSaveScene: (SmartScene) -> Unit,
-    onDeleteScene: (String) -> Unit,
     onSetTimer: (Int, Int, Boolean) -> Unit,
     onCancelTimer: (Int) -> Unit,
-    onRoomFilterChange: (RelayRoom?) -> Unit,
-    onToggleActiveFilter: () -> Unit,
     onRequestBtPermissions: () -> Unit,
     onStartBtScan: () -> Unit,
     onStopBtScan: () -> Unit,
@@ -81,19 +70,26 @@ fun ControlDashboardScreen(
 ) {
     val haptic = LocalHapticFeedback.current
     val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
     val isBlynkMode = state.controlMode == ControlMode.CLOUD
+
+    var safetyLocked by rememberSaveable { mutableStateOf(true) }
+    var lockHintHighlighted by remember { mutableStateOf(false) }
+    var pendingChannels by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
     var editingChannel by remember { mutableStateOf<RelayChannel?>(null) }
     var timerChannel by remember { mutableStateOf<RelayChannel?>(null) }
-    var showScenesSheet by remember { mutableStateOf(false) }
     var showBtScannerSheet by remember { mutableStateOf(false) }
-    var editingScene by remember { mutableStateOf<SmartScene?>(null) }
-    var creatingScene by remember { mutableStateOf(false) }
-    var showRebootConfirm by remember { mutableStateOf(false) }
-    var showWifiSetupConfirm by remember { mutableStateOf(false) }
 
-    val topGlowTarget = if (isBlynkMode) cs.secondary.copy(alpha = 0.14f) else cs.primary.copy(alpha = 0.14f)
-    val topGlow by animateColorAsState(targetValue = topGlowTarget, label = "mode_top_glow")
+    LaunchedEffect(lockHintHighlighted) {
+        if (lockHintHighlighted) {
+            delay(1_100L)
+            lockHintHighlighted = false
+        }
+    }
+
+    val topGlowTarget = if (isBlynkMode) cs.secondary.copy(alpha = 0.08f) else cs.primary.copy(alpha = 0.08f)
+    val topGlow by animateColorAsState(targetValue = topGlowTarget, label = "cockpit_top_glow")
     val bgBrush = remember(cs.background, topGlow) {
         Brush.verticalGradient(colors = listOf(topGlow, cs.background, cs.background))
     }
@@ -105,19 +101,19 @@ fun ControlDashboardScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         val isWide = maxWidth >= 640.dp
-        val isCompactHeight = maxHeight < 520.dp
+        val isCompactHeight = maxHeight < 560.dp
         val columns = if (isWide) 4 else 2
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 920.dp)
+                .widthIn(max = 960.dp)
                 .then(
                     if (isCompactHeight) Modifier.verticalScroll(rememberScrollState())
                     else Modifier
                 )
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             ControlHeaderBar(
                 state = state,
@@ -133,6 +129,16 @@ fun ControlDashboardScreen(
 
             ControlMasterDock(
                 state = state,
+                safetyLocked = safetyLocked,
+                lockHintHighlighted = lockHintHighlighted,
+                onToggleSafetyLock = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    safetyLocked = !safetyLocked
+                },
+                onLockedMasterAttempt = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    lockHintHighlighted = true
+                },
                 onAllOn = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onAllOn()
@@ -141,24 +147,17 @@ fun ControlDashboardScreen(
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     onAllOff()
                 },
-                onRebootRequest = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    showRebootConfirm = true
-                },
-                onWifiSetupRequest = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    showWifiSetupConfirm = true
-                },
-                onSync = onSync,
-                onOpenScenes = { showScenesSheet = true }
+                onSync = onSync
             )
 
+            // Uniform 2x4 (phone) / 4x2 (tablet) 8-Channel Relay Grid
             val rows = state.channels.chunked(columns)
+            val isOffline = !state.isActiveTransportConnected
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (!isCompactHeight) Modifier.weight(1f) else Modifier),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 rows.forEach { rowChannels ->
                     Row(
@@ -166,18 +165,28 @@ fun ControlDashboardScreen(
                             .fillMaxWidth()
                             .then(
                                 if (!isCompactHeight) Modifier.weight(1f)
-                                else Modifier.height(102.dp)
+                                else Modifier.height(112.dp)
                             ),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         rowChannels.forEach { channel ->
+                            val isPending = state.isSequencing || (channel.index in pendingChannels)
                             RelaySwitchTile(
                                 channel = channel,
                                 timer = state.activeTimers[channel.index],
                                 controlMode = state.controlMode,
                                 enabled = !state.isSequencing && !state.isSystemActionRunning,
+                                isPending = isPending,
+                                isOffline = isOffline,
                                 onToggle = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (state.isActiveTransportConnected) {
+                                        pendingChannels = pendingChannels + channel.index
+                                        scope.launch {
+                                            delay(450L)
+                                            pendingChannels = pendingChannels - channel.index
+                                        }
+                                    }
                                     onToggleRelay(channel.index)
                                 },
                                 onConfigure = { editingChannel = channel },
@@ -223,33 +232,6 @@ fun ControlDashboardScreen(
         }
     }
 
-    if (showScenesSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showScenesSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = cs.surface
-        ) {
-            ScenesBottomSheetContent(
-                scenes = state.scenes,
-                activeSceneLabel = state.activeSceneLabel,
-                enabled = !state.isSequencing && !state.isSystemActionRunning,
-                onExecute = { scene ->
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    showScenesSheet = false
-                    onExecuteScene(scene)
-                },
-                onEdit = { scene ->
-                    showScenesSheet = false
-                    editingScene = scene
-                },
-                onCreate = {
-                    showScenesSheet = false
-                    creatingScene = true
-                }
-            )
-        }
-    }
-
     editingChannel?.let { target ->
         ChannelCustomizationDialog(
             channel = target,
@@ -273,66 +255,6 @@ fun ControlDashboardScreen(
             onDismiss = { timerChannel = null },
             onSetTimer = { mins, turnOn -> onSetTimer(target.index, mins, turnOn) },
             onCancelTimer = { onCancelTimer(target.index) }
-        )
-    }
-
-    if (creatingScene || editingScene != null) {
-        SceneEditorDialog(
-            initialScene = editingScene,
-            channels = state.channels,
-            onDismiss = {
-                creatingScene = false
-                editingScene = null
-            },
-            onSave = { scene ->
-                onSaveScene(scene)
-                creatingScene = false
-                editingScene = null
-            },
-            onDelete = editingScene?.let { sc ->
-                {
-                    onDeleteScene(sc.id)
-                    editingScene = null
-                }
-            }
-        )
-    }
-
-    if (showRebootConfirm) {
-        ConfirmActionDialog(
-            title = "Restart Perangkat?",
-            message = "Perangkat akan dimuat ulang selama beberapa detik. Lanjutkan?",
-            icon = Icons.Rounded.RestartAlt,
-            accentColor = cs.error,
-            onConfirmText = "Ya, Restart",
-            confirmColor = cs.error,
-            confirmContentColor = Color.White,
-            confirmTestTag = "confirm_reboot_yes",
-            dismissTestTag = "confirm_reboot_no",
-            onConfirm = {
-                showRebootConfirm = false
-                onRebootRequest()
-            },
-            onDismiss = { showRebootConfirm = false }
-        )
-    }
-
-    if (showWifiSetupConfirm) {
-        ConfirmActionDialog(
-            title = "Atur Ulang WiFi Perangkat?",
-            message = "Koneksi WiFi lama pada perangkat akan dihapus dan hotspot ${FirmwareSpec.AP_SSID} akan aktif untuk memilih jaringan WiFi baru. Lanjutkan?",
-            icon = Icons.Rounded.Wifi,
-            accentColor = cs.tertiary,
-            onConfirmText = "Ya, Atur WiFi",
-            confirmColor = cs.tertiary,
-            confirmContentColor = cs.onTertiary,
-            confirmTestTag = "confirm_ap_yes",
-            dismissTestTag = "confirm_ap_no",
-            onConfirm = {
-                showWifiSetupConfirm = false
-                onWifiSetupRequest()
-            },
-            onDismiss = { showWifiSetupConfirm = false }
         )
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +82,8 @@ fun BlynkConnectLayer(
         }
     }
 
+    val isOnline = state.cloudConnectionState is ConnectionState.Connected && state.cloudHardwareOnline == true
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = cs.surface,
@@ -91,46 +94,91 @@ fun BlynkConnectLayer(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Blynk Cloud (Internet)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = cs.onSurface
+                        )
+                        OemMonoBadge(
+                            text = "V1–V12",
+                            containerColor = cs.secondaryContainer,
+                            contentColor = cs.secondary,
+                            borderColor = cs.secondary.copy(alpha = 0.35f)
+                        )
+                    }
                     Text(
-                        text = "Blynk IoT Cloud",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = cs.onSurface
-                    )
-                    Text(
-                        text = "Kontrol jarak jauh lewat internet (sinkron otomatis)",
+                        text = "Kontrol jarak jauh via internet • ${FirmwareSpec.BLYNK_TEMPLATE_ID}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Icon(
-                    imageVector = if (state.cloudConnectionState is ConnectionState.Connected) {
-                        Icons.Rounded.CloudDone
-                    } else {
-                        Icons.Rounded.CloudQueue
-                    },
-                    contentDescription = null,
-                    tint = if (state.cloudConnectionState is ConnectionState.Connected) {
-                        cs.secondary
-                    } else {
-                        cs.onSurfaceVariant
-                    }
-                )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (isOnline) cs.secondaryContainer else cs.surfaceContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isOnline) cs.secondary.copy(alpha = 0.45f) else cs.outlineVariant
+                    ),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = if (state.cloudConnectionState is ConnectionState.Connected) {
+                            Icons.Rounded.CloudDone
+                        } else {
+                            Icons.Rounded.CloudQueue
+                        },
+                        contentDescription = null,
+                        tint = if (state.cloudConnectionState is ConnectionState.Connected) {
+                            cs.secondary
+                        } else {
+                            cs.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(8.dp)
+                    )
+                }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // 5-State Cloud Status Banner
+            val (cloudBannerState, cloudTitle) = when (val c = state.cloudConnectionState) {
+                is ConnectionState.Connected -> {
+                    if (state.cloudHardwareOnline == true) {
+                        OemVisualState.ACTIVE to "Terhubung • ESP32 online di $selectedHost"
+                    } else {
+                        OemVisualState.PENDING to "Server Blynk aktif • ESP32 belum online di Wi-Fi"
+                    }
+                }
+                is ConnectionState.Error -> OemVisualState.ERROR to c.message
+                is ConnectionState.Connecting -> OemVisualState.PENDING to "Menghubungkan ke server Blynk…"
+                ConnectionState.Disconnected -> OemVisualState.OFFLINE to "Belum aktif • Isi 32 karakter Token Blynk lalu simpan"
+            }
+            OemStatusBanner(state = cloudBannerState, title = cloudTitle)
+
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.55f))
+
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = "Wilayah Server",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = cs.onSurfaceVariant
+                    text = "Server Blynk",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cs.onSurface
                 )
                 Row(
                     modifier = Modifier
@@ -154,9 +202,10 @@ fun BlynkConnectLayer(
             OutlinedTextField(
                 value = tokenInput,
                 onValueChange = { if (it.length <= 32) tokenInput = it.trim() },
-                label = { Text("Token Blynk (${tokenInput.length}/32)") },
-                placeholder = { Text("Tempel 32 karakter token dari Blynk") },
+                label = { Text("Auth Token (${tokenInput.length}/32)") },
+                placeholder = { Text("Tempel 32 karakter token Blynk") },
                 singleLine = true,
+                shape = RoundedCornerShape(12.dp),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                 visualTransformation = if (showToken) {
                     VisualTransformation.None
@@ -193,37 +242,12 @@ fun BlynkConnectLayer(
                     }
                 },
                 supportingText = {
-                    Text("Salin Auth Token dari menu Device Info di aplikasi Blynk IoT")
+                    Text("Salin 32 karakter Token dari Device Info di aplikasi Blynk")
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("blynk_token_input")
             )
-
-            val statusText = when (val c = state.cloudConnectionState) {
-                is ConnectionState.Connected -> {
-                    if (state.cloudHardwareOnline == true) "Terhubung • Perangkat Online ($selectedHost)"
-                    else "Server Blynk aktif • Menunggu perangkat online"
-                }
-                is ConnectionState.Error -> c.message
-                is ConnectionState.Connecting -> "Menghubungkan ke server Blynk…"
-                ConnectionState.Disconnected -> "Belum terhubung. Masukkan token lalu tekan Simpan & Hubungkan."
-            }
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = cs.surfaceContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(12.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -231,7 +255,7 @@ fun BlynkConnectLayer(
             ) {
                 OutlinedButton(
                     onClick = { openBlynkIoTApp(context) },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(0.95f)
@@ -249,7 +273,7 @@ fun BlynkConnectLayer(
 
                 Button(
                     onClick = { onSaveBlynkConfig(selectedHost, tokenInput) },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = cs.secondary,
                         contentColor = cs.onSecondary

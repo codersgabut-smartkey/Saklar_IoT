@@ -21,10 +21,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.BluetoothDisabled
-import androidx.compose.material.icons.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.SettingsBluetooth
@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +55,7 @@ import com.example.model.BluetoothDeviceInfo
 import com.example.model.BluetoothTransportType
 import com.example.model.ConnectionState
 import com.example.model.FirmwareSpec
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.viewmodel.SmartSwitchUiState
 
 @Composable
@@ -81,11 +83,10 @@ fun BluetoothScannerSheetContent(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = 14.dp)
+            .padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        // Sheet Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -93,35 +94,52 @@ fun BluetoothScannerSheetContent(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = cs.primaryContainer,
-                    modifier = Modifier.size(40.dp)
+                    border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+                    modifier = Modifier.size(38.dp)
                 ) {
                     Icon(
-                        imageVector = if (state.isBtScanning) Icons.Rounded.BluetoothSearching else Icons.Rounded.Radar,
+                        imageVector = if (state.isBtScanning) {
+                            Icons.AutoMirrored.Rounded.BluetoothSearching
+                        } else {
+                            Icons.Rounded.Radar
+                        },
                         contentDescription = null,
-                        tint = cs.onPrimaryContainer,
-                        modifier = Modifier.padding(9.dp)
+                        tint = cs.primary,
+                        modifier = Modifier.padding(8.dp)
                     )
                 }
-                Column {
-                    Text(
-                        text = "Pindai & Hubungkan Bluetooth",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = cs.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Bluetooth / BLE (Lokal)",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        OemMonoBadge(
+                            text = "PIN ${FirmwareSpec.BT_DEFAULT_PIN}",
+                            containerColor = cs.primaryContainer,
+                            contentColor = cs.primary,
+                            borderColor = cs.primary.copy(alpha = 0.35f)
+                        )
+                    }
                     Text(
                         text = when (val conn = state.btConnectionState) {
-                            is ConnectionState.Connected -> "Aktif • ${conn.detail} (8 Relay siap)"
+                            is ConnectionState.Connected -> "Terhubung langsung • ${conn.detail}"
                             is ConnectionState.Connecting -> "Menghubungkan ke ${conn.detail}…"
                             is ConnectionState.Error -> conn.message
-                            ConnectionState.Disconnected -> "Dukung Serial SPP (${FirmwareSpec.DEVICE_HOSTNAME}) & BLE"
+                            ConnectionState.Disconnected -> "Jarak dekat tanpa internet • Target: ${FirmwareSpec.DEVICE_HOSTNAME}"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = when (state.btConnectionState) {
@@ -151,7 +169,6 @@ fun BluetoothScannerSheetContent(
             }
         }
 
-        // Scan / Disconnect Controls
         if (state.isBluetoothSupported && state.hasBtPermission && state.isBluetoothEnabled) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -178,7 +195,11 @@ fun BluetoothScannerSheetContent(
                         .testTag("sheet_bt_scan_toggle_button")
                 ) {
                     Icon(
-                        imageVector = if (state.isBtScanning) Icons.Rounded.StopCircle else Icons.Rounded.BluetoothSearching,
+                        imageVector = if (state.isBtScanning) {
+                            Icons.Rounded.StopCircle
+                        } else {
+                            Icons.AutoMirrored.Rounded.BluetoothSearching
+                        },
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -211,26 +232,27 @@ fun BluetoothScannerSheetContent(
 
             AnimatedVisibility(visible = state.isBtScanning) {
                 LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(4.dp)),
                     color = cs.primary,
                     trackColor = cs.surfaceContainerHighest
                 )
             }
         }
 
-        // State-driven Content
         when {
             !state.isBluetoothSupported -> {
                 ScannerNoticeCard(
                     title = "Bluetooth Tidak Didukung",
-                    body = "Perangkat ini tidak memiliki modul Bluetooth. Gunakan mode Blynk Cloud dari tombol atas."
+                    body = "Perangkat ini tidak memiliki modul Bluetooth. Gunakan mode Blynk Cloud dari bilah atas."
                 )
             }
 
             !state.hasBtPermission || !state.hasBtScanPermission -> {
                 ScannerNoticeCard(
                     title = "Izin Bluetooth Diperlukan",
-                    body = "Berikan izin Bluetooth untuk memindai dan menghubungkan perangkat Serial SPP / BLE secara langsung.",
+                    body = "Berikan izin Bluetooth untuk memindai dan menghubungkan perangkat ${FirmwareSpec.DEVICE_HOSTNAME}.",
                     actionLabel = "Izinkan Sekarang",
                     actionTag = "sheet_grant_bt_permission",
                     onAction = onRequestBtPermissions
@@ -240,12 +262,16 @@ fun BluetoothScannerSheetContent(
             !state.isBluetoothEnabled -> {
                 ScannerNoticeCard(
                     title = "Bluetooth HP Nonaktif",
-                    body = "Aktifkan Bluetooth pada HP Anda untuk memindai ${FirmwareSpec.DEVICE_HOSTNAME} dan mengontrol 8 relay.",
+                    body = "Aktifkan Bluetooth pada HP Anda untuk memindai ${FirmwareSpec.DEVICE_HOSTNAME} (PIN ${FirmwareSpec.BT_DEFAULT_PIN}).",
                     actionLabel = "Aktifkan Bluetooth",
                     actionTag = "sheet_enable_bt_button",
                     onAction = {
-                        runCatching {
+                        try {
                             context.startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                        } catch (_: SecurityException) {
+                            onRequestBtPermissions()
+                        } catch (_: Exception) {
+                            Unit
                         }
                     }
                 )
@@ -261,17 +287,21 @@ fun BluetoothScannerSheetContent(
                     if (nearbyOnly.isNotEmpty()) {
                         item(key = "hdr_nearby") {
                             Text(
-                                text = "PERANGKAT TERDETEKSI (${nearbyOnly.size})",
+                                text = "DITEMUKAN DI SEKITAR (${nearbyOnly.size})",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = cs.primary,
                                 modifier = Modifier.padding(top = 2.dp)
                             )
                         }
                         items(nearbyOnly, key = { "nearby_${it.address}" }) { device ->
+                            val isActiveDevice = isConnected && (
+                                (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
+                                    (state.lastBtAddress.isBlank() && connectedDetail == device.name)
+                                )
                             BluetoothDeviceCardRow(
                                 device = device,
                                 isConnecting = isConnecting,
-                                isConnectedHere = connectedDetail == device.name,
+                                isConnectedHere = isActiveDevice,
                                 onConnect = { onConnectBt(device) },
                                 tagPrefix = "sheet_nearby"
                             )
@@ -281,16 +311,20 @@ fun BluetoothScannerSheetContent(
                     if (state.pairedDevices.isNotEmpty()) {
                         item(key = "hdr_paired") {
                             Text(
-                                text = "PERANGKAT TERPASANG (${state.pairedDevices.size})",
+                                text = "SUDAH DIPASANGKAN (${state.pairedDevices.size})",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = cs.onSurfaceVariant,
-                                modifier = Modifier.padding(top = if (nearbyOnly.isNotEmpty()) 6.dp else 2.dp)
+                                modifier = Modifier.padding(top = if (nearbyOnly.isNotEmpty()) 4.dp else 2.dp)
                             )
                         }
                         items(state.pairedDevices, key = { "paired_${it.address}" }) { device ->
                             val liveMatch = state.discoveredDevices.firstOrNull {
                                 it.address.equals(device.address, ignoreCase = true)
                             }
+                            val isActiveDevice = isConnected && (
+                                (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
+                                    (state.lastBtAddress.isBlank() && connectedDetail == device.name)
+                                )
                             BluetoothDeviceCardRow(
                                 device = if (liveMatch != null) {
                                     device.copy(rssi = liveMatch.rssi, transportType = liveMatch.transportType)
@@ -298,7 +332,7 @@ fun BluetoothScannerSheetContent(
                                     device
                                 },
                                 isConnecting = isConnecting,
-                                isConnectedHere = connectedDetail == device.name,
+                                isConnectedHere = isActiveDevice,
                                 onConnect = { onConnectBt(device) },
                                 tagPrefix = "sheet_paired"
                             )
@@ -309,7 +343,7 @@ fun BluetoothScannerSheetContent(
                         item(key = "empty_devices") {
                             ScannerNoticeCard(
                                 title = if (state.isBtScanning) "Memindai Perangkat Sekitar…" else "Belum Ada Perangkat Ditemukan",
-                                body = "Tekan \"Pindai Perangkat\" dan pastikan ESP32 (${FirmwareSpec.DEVICE_HOSTNAME}, PIN ${FirmwareSpec.BT_DEFAULT_PIN}) sudah menyala di mode normal."
+                                body = "Tekan \"Pindai Perangkat\" dan pastikan ESP32 (${FirmwareSpec.DEVICE_HOSTNAME}, PIN ${FirmwareSpec.BT_DEFAULT_PIN}) menyala."
                             )
                         }
                     }
@@ -327,7 +361,7 @@ fun BluetoothScannerSheetContent(
                 .height(48.dp)
                 .testTag("sheet_open_full_connect_button")
         ) {
-            Text("Pengaturan Koneksi Lengkap (Blynk & WiFi)")
+            Text("Atur Blynk Cloud & Wi-Fi AP")
         }
     }
 }
@@ -347,8 +381,8 @@ internal fun BluetoothDeviceCardRow(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isConnectedHere || device.isSavedDevice) {
-            cs.primaryContainer.copy(alpha = 0.32f)
+        color = if (isConnectedHere) {
+            cs.primaryContainer.copy(alpha = 0.42f)
         } else {
             cs.surfaceContainer
         },
@@ -365,7 +399,7 @@ internal fun BluetoothDeviceCardRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -393,29 +427,25 @@ internal fun BluetoothDeviceCardRow(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = badgeBg
-                        ) {
-                            Text(
-                                text = device.transportType.badge,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = badgeFg,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                maxLines = 1
-                            )
-                        }
+                        OemMonoBadge(
+                            text = device.transportType.badge,
+                            containerColor = badgeBg,
+                            contentColor = badgeFg,
+                            borderColor = badgeFg.copy(alpha = 0.25f)
+                        )
                     }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = device.address,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = cs.onSurfaceVariant,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         device.rssi?.let { rssi ->
                             Row(
@@ -430,30 +460,31 @@ internal fun BluetoothDeviceCardRow(
                                 )
                                 Text(
                                     text = "$rssi dBm",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                     color = cs.onSurfaceVariant,
                                     maxLines = 1
                                 )
                             }
                         }
-                        if (device.isSavedDevice) {
-                            Text(
-                                text = "• Tersimpan",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                color = cs.primary,
-                                maxLines = 1
-                            )
-                        }
+                    }
+                    if (device.isSavedDevice) {
+                        Text(
+                            text = "Perangkat utama",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = cs.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
             Button(
                 onClick = onConnect,
                 enabled = !isConnecting && !isConnectedHere,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = cs.primary,
@@ -471,11 +502,7 @@ internal fun BluetoothDeviceCardRow(
                     )
                 } else {
                     Text(
-                        text = when {
-                            isConnectedHere -> "Aktif"
-                            device.isPaired -> "Hubungkan"
-                            else -> "Pasang"
-                        },
+                        text = if (isConnectedHere) "Terhubung" else "Hubungkan",
                         maxLines = 1
                     )
                 }

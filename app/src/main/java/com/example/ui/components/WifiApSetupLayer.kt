@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiFind
 import androidx.compose.material3.Button
@@ -31,6 +32,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -95,6 +97,8 @@ fun WifiApSetupLayer(
         }
     }
 
+    val isBlynk = controlMode == ControlMode.CLOUD
+
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = cs.surface,
@@ -105,24 +109,37 @@ fun WifiApSetupLayer(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(11.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Setup Wi-Fi Alat (Mode AP)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = cs.onSurface
+                    )
+                    OemMonoBadge(
+                        text = FirmwareSpec.AP_SSID,
+                        containerColor = cs.tertiaryContainer,
+                        contentColor = cs.tertiary,
+                        borderColor = cs.tertiary.copy(alpha = 0.4f)
+                    )
+                }
                 Text(
-                    text = "Pengaturan WiFi Perangkat",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = cs.onSurface
-                )
-                Text(
-                    text = "Hubungkan HP ke hotspot ${FirmwareSpec.AP_SSID} lalu pilih WiFi rumah Anda",
+                    text = "Atur Wi-Fi rumah & Token Blynk di alat (192.168.4.1)",
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant
                 )
             }
 
-            // Step 1: Remote trigger to open SWITCH_SETUP hotspot
-            val viaLabel = if (controlMode == ControlMode.BLUETOOTH) "Bluetooth" else "Blynk Cloud"
+            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.55f))
+
+            // Step 1: Remote trigger to open SWITCH_SETUP hotspot (2-step 5s arming)
+            val viaLabel = if (isBlynk) "Blynk V12" else "BT 'W'"
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = cs.surfaceContainer,
@@ -132,20 +149,20 @@ fun WifiApSetupLayer(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "1. Aktifkan Hotspot ${FirmwareSpec.AP_SSID}",
+                            text = "1. Nyalakan Hotspot ${FirmwareSpec.AP_SSID}",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = cs.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Buka mode atur WiFi langsung lewat $viaLabel",
+                            text = "Kirim perintah via $viaLabel (konfirmasi 2x)",
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -165,7 +182,7 @@ fun WifiApSetupLayer(
                         if (isSystemActionRunning) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         } else {
-                            Text("Aktifkan", maxLines = 1)
+                            Text("Buka AP", maxLines = 1)
                         }
                     }
                 }
@@ -194,7 +211,7 @@ fun WifiApSetupLayer(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("2. WiFi HP", maxLines = 1)
+                    Text("2. Pilih Wi-Fi", maxLines = 1)
                 }
 
                 FilledTonalButton(
@@ -215,7 +232,7 @@ fun WifiApSetupLayer(
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("3. Cari WiFi", maxLines = 1)
+                        Text("3. Pindai Wi-Fi", maxLines = 1)
                     }
                 }
             }
@@ -239,65 +256,37 @@ fun WifiApSetupLayer(
             }
 
             if (apState is ApProvisioningState.Error) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = cs.errorContainer.copy(alpha = 0.55f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = apState.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onErrorContainer,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
+                OemStatusBanner(
+                    state = OemVisualState.ERROR,
+                    title = "HP Belum Tersambung ke ${FirmwareSpec.AP_SSID}",
+                    subtitle = apState.message,
+                    icon = Icons.Rounded.ErrorOutline
+                )
             }
 
             if (apState is ApProvisioningState.Saved) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = cs.secondaryContainer.copy(alpha = 0.55f),
-                    border = BorderStroke(1.dp, cs.secondary),
-                    modifier = Modifier.fillMaxWidth()
+                OemStatusBanner(
+                    state = OemVisualState.ACTIVE,
+                    title = "Wi-Fi & Token Berhasil Disimpan",
+                    subtitle = "ESP32 sedang restart ke Wi-Fi rumah. Sambungkan kembali HP ke Wi-Fi utama.",
+                    icon = Icons.Rounded.CheckCircle
+                )
+                OutlinedButton(
+                    onClick = onResetApState,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = cs.secondary
-                            )
-                            Text(
-                                text = "Pengaturan WiFi Disimpan",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = cs.onSurface
-                            )
-                        }
-                        Text(
-                            text = "Perangkat sedang dimuat ulang ke jaringan WiFi baru. Kembalikan HP Anda ke WiFi utama.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = cs.onSurfaceVariant
-                        )
-                        OutlinedButton(
-                            onClick = onResetApState,
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Text("Atur Ulang Lagi")
-                        }
-                    }
+                    Text("Atur Ulang Lagi")
                 }
             } else {
                 OutlinedTextField(
                     value = ssidInput,
                     onValueChange = { ssidInput = it },
-                    label = { Text("Nama WiFi (SSID)") },
+                    label = { Text("Nama Wi-Fi (SSID)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("ap_ssid_input")
@@ -306,8 +295,9 @@ fun WifiApSetupLayer(
                 OutlinedTextField(
                     value = passInput,
                     onValueChange = { passInput = it },
-                    label = { Text("Kata Sandi WiFi") },
+                    label = { Text("Kata Sandi Wi-Fi") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     visualTransformation = if (showPass) {
                         VisualTransformation.None
                     } else {
@@ -335,6 +325,7 @@ fun WifiApSetupLayer(
                     onValueChange = { if (it.length <= 32) apTokenInput = it.trim() },
                     label = { Text("Token Blynk (${apTokenInput.length}/32)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     trailingIcon = {
                         IconButton(
@@ -358,7 +349,7 @@ fun WifiApSetupLayer(
                         .testTag("ap_token_input")
                 )
 
-                Spacer(modifier = Modifier.weight(1f))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Button(
                     onClick = { onSubmitApConfig(ssidInput, passInput, apTokenInput) },
@@ -367,7 +358,7 @@ fun WifiApSetupLayer(
                         containerColor = cs.primary,
                         contentColor = cs.onPrimary
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
@@ -380,7 +371,7 @@ fun WifiApSetupLayer(
                             color = cs.onPrimary
                         )
                     } else {
-                        Text("Simpan & Terapkan WiFi")
+                        Text("Simpan & Restart Alat")
                     }
                 }
             }
@@ -388,17 +379,18 @@ fun WifiApSetupLayer(
     }
 
     if (showWifiSetupConfirm) {
-        ConfirmActionDialog(
-            title = "Atur Ulang WiFi Perangkat?",
-            message = "Koneksi WiFi lama pada perangkat akan dihapus dan hotspot ${FirmwareSpec.AP_SSID} akan aktif untuk memilih jaringan WiFi baru. Lanjutkan?",
+        TwoStepSystemActionDialog(
+            title = "Buka Hotspot Setup Wi-Fi",
+            commandBadge = if (isBlynk) "BLYNK V12 • KONFIRMASI 2X" else "BT 'W' • KONFIRMASI 2X",
+            message = "Wi-Fi lama di alat akan direset lalu hotspot ${FirmwareSpec.AP_SSID} (192.168.4.1) akan aktif. Tekan 2 kali dalam 5 detik untuk konfirmasi.",
             icon = Icons.Rounded.Wifi,
             accentColor = cs.tertiary,
-            onConfirmText = "Ya, Aktifkan",
-            confirmColor = cs.tertiary,
-            confirmContentColor = cs.onTertiary,
+            onAccentColor = cs.onTertiary,
+            armButtonText = "1. Siapkan",
+            confirmButtonText = "2. Buka Hotspot",
             confirmTestTag = "confirm_ap_layer_yes",
             dismissTestTag = "confirm_ap_layer_no",
-            onConfirm = {
+            onConfirmed = {
                 showWifiSetupConfirm = false
                 onRequestWifiSetup()
             },
