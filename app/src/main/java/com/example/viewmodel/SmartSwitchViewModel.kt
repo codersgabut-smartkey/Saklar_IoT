@@ -13,10 +13,13 @@ import com.example.data.BluetoothRelayManager
 import com.example.data.BlynkCloudClient
 import com.example.data.BtCommand
 import com.example.data.BtProtocolCodec
+import com.example.data.InstallLaunchResult
 import com.example.data.LocalOtaClient
 import com.example.data.SettingsRepository
 import com.example.model.ApProvisioningState
+import com.example.model.AppReleaseInfo
 import com.example.model.AppUpdateState
+import java.io.File
 import com.example.model.BluetoothDeviceInfo
 import com.example.model.BtProtocolEvent
 import com.example.model.ChannelTimer
@@ -1470,7 +1473,8 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     // ==================== ANDROID APP UPDATE (GITHUB RELEASES) ====================
 
     fun checkForAppUpdate(manual: Boolean = true) {
-        if (_uiState.value.appUpdateState is AppUpdateState.Checking) return
+        val current = _uiState.value.appUpdateState
+        if (current is AppUpdateState.Checking || current is AppUpdateState.Downloading) return
         viewModelScope.launch {
             if (manual) {
                 _uiState.update { it.copy(appUpdateState = AppUpdateState.Checking) }
@@ -1494,7 +1498,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                         "Pembaruan APK tersedia: ${release.apkFileName} (${release.versionName})"
                     )
                     if (manual) {
-                        _snackbarMessages.tryEmit("Versi aplikasi baru tersedia di GitHub.")
+                        _snackbarMessages.tryEmit("Versi aplikasi baru tersedia.")
                     }
                 } else {
                     _uiState.update { it.copy(appUpdateState = AppUpdateState.UpToDate(release)) }
@@ -1510,6 +1514,80 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     appendLog(LogDirection.ERR, "APLIKASI", msg)
                     _snackbarMessages.tryEmit(msg)
                 }
+            }
+        }
+    }
+
+    fun downloadAndInstallAppUpdate(release: AppReleaseInfo) {
+        if (_uiState.value.appUpdateState is AppUpdateState.Downloading) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    appUpdateState = AppUpdateState.Downloading(
+                        release = release,
+                        progressPct = 0,
+                        downloadedBytes = 0L,
+                        totalBytes = release.apkSizeBytes.coerceAtLeast(0L)
+                    )
+                )
+            }
+            appendLog(LogDirection.TX, "APLIKASI", "Mengunduh ${release.apkFileName} (v${release.versionName})…")
+
+            val result = appUpdateClient.downloadApk(
+                context = getApplication(),
+                release = release,
+                onProgress = { pct, downloaded, total ->
+                    _uiState.update { state ->
+                        if (state.appUpdateState is AppUpdateState.Downloading) {
+                            state.copy(
+                                appUpdateState = AppUpdateState.Downloading(
+                                    release = release,
+                                    progressPct = pct,
+                                    downloadedBytes = downloaded,
+                                    totalBytes = total
+                                )
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            )
+
+            result.onSuccess { apkFile ->
+                _uiState.update {
+                    it.copy(
+                        appUpdateState = AppUpdateState.ReadyToInstall(
+                            release = release,
+                            apkPath = apkFile.absolutePath
+                        )
+                    )
+                }
+                appendLog(LogDirection.SYS, "APLIKASI", "Unduhan selesai (${apkFile.length() / 1024} KB), membuka pemasang…")
+                installDownloadedApk(apkFile.absolutePath)
+            }.onFailure { err ->
+                val msg = err.message ?: "Gagal mengunduh pembaruan APK"
+                _uiState.update { it.copy(appUpdateState = AppUpdateState.Error(msg)) }
+                appendLog(LogDirection.ERR, "APLIKASI", msg)
+                _snackbarMessages.tryEmit(msg)
+            }
+        }
+    }
+
+    fun installDownloadedApk(apkPath: String) {
+        val result = appUpdateClient.launchApkInstaller(getApplication(), File(apkPath))
+        when (result) {
+            InstallLaunchResult.Launched -> {
+                appendLog(LogDirection.SYS, "APLIKASI", "Membuka pemasang APK bawaan Android")
+            }
+            InstallLaunchResult.PermissionRequired -> {
+                val msg = "Aktifkan izin \"Pasang aplikasi tidak dikenal\", lalu kembali dan ketuk Pasang Sekarang."
+                appendLog(LogDirection.SYS, "APLIKASI", msg)
+                _snackbarMessages.tryEmit(msg)
+            }
+            is InstallLaunchResult.Failed -> {
+                appendLog(LogDirection.ERR, "APLIKASI", result.message)
+                _snackbarMessages.tryEmit(result.message)
             }
         }
     }

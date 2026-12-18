@@ -300,6 +300,8 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onRebootRequest = viewModel::requestEsp32Reboot,
                                 onWifiSetupRequest = viewModel::requestEsp32WifiSetup,
                                 onCheckAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
+                                onDownloadAndInstallApp = viewModel::downloadAndInstallAppUpdate,
+                                onInstallReadyApk = viewModel::installDownloadedApk,
                                 onRequestBtPermissions = {
                                     btPermissionLauncher.launch(btPermissions)
                                 },
@@ -321,15 +323,28 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                 }
             }
 
-            val availableRelease = (state.appUpdateState as? AppUpdateState.UpdateAvailable)?.release
-            val releaseKey = availableRelease?.let {
-                "${it.tagName}_${it.versionName}_${it.versionCode}_${it.updatedAtEpochMs}"
+            val activeUpdateRelease = when (val upd = state.appUpdateState) {
+                is AppUpdateState.UpdateAvailable -> upd.release
+                is AppUpdateState.Downloading -> upd.release
+                is AppUpdateState.ReadyToInstall -> upd.release
+                else -> null
             }
-            if (availableRelease != null && releaseKey != null && dismissedUpdateKey != releaseKey) {
+            val dialogPhaseKey = when (val upd = state.appUpdateState) {
+                is AppUpdateState.UpdateAvailable -> "avail"
+                is AppUpdateState.Downloading -> "dl"
+                is AppUpdateState.ReadyToInstall -> "ready"
+                else -> ""
+            }
+            val releaseKey = activeUpdateRelease?.let {
+                "${dialogPhaseKey}_${it.tagName}_${it.versionName}_${it.versionCode}_${it.updatedAtEpochMs}"
+            }
+            if (activeUpdateRelease != null && releaseKey != null && dismissedUpdateKey != releaseKey) {
                 AppUpdateAvailableDialog(
                     currentVersionName = state.appVersionName,
                     currentVersionCode = state.appVersionCode,
-                    release = availableRelease,
+                    updateState = state.appUpdateState,
+                    onStartDownload = viewModel::downloadAndInstallAppUpdate,
+                    onInstallReadyApk = viewModel::installDownloadedApk,
                     onDismiss = { dismissedUpdateKey = releaseKey },
                     onOpenReleasesTab = {
                         settingsSection = SettingsSection.APP_UPDATE

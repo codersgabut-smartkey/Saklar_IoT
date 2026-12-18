@@ -283,5 +283,15 @@ sealed interface AppUpdateState {
     data object Checking : AppUpdateState
     data class UpToDate(val latestRelease: AppReleaseInfo) : AppUpdateState
     data class UpdateAvailable(val release: AppReleaseInfo) : AppUpdateState
+    data class Downloading(
+        val release: AppReleaseInfo,
+        val progressPct: Int,
+        val downloadedBytes: Long,
+        val totalBytes: Long
+    ) : AppUpdateState
+    data class ReadyToInstall(
+        val release: AppReleaseInfo,
+        val apkPath: String
+    ) : AppUpdateState
     data class Error(val message: String) : AppUpdateState
 }

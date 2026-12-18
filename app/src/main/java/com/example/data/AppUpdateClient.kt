@@ -1,28 +1,43 @@
 package com.example.data
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.FileProvider
 import com.example.model.AppReleaseInfo
 import com.example.model.FirmwareSpec
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
+sealed interface InstallLaunchResult {
+    data object Launched : InstallLaunchResult
+    data object PermissionRequired : InstallLaunchResult
+    data class Failed(val message: String) : InstallLaunchResult
+}
+
 /**
- * Play-Policy-compliant GitHub Releases update checker for Smart Switch Android APK.
+ * GitHub Releases updater for direct APK distribution of Smart Switch Android.
  *
- * Security & policy guarantees:
- * - Uses HTTPS-only requests to api.github.com for the fixed repository owner/name.
- * - Strictly allowlists returned download & release page URLs to HTTPS on GitHub domains
- *   scoped to this repository before exposing them to the UI.
- * - Does NOT request REQUEST_INSTALL_PACKAGES or download/execute APK binaries inside the app;
- *   updates are opened safely via Intent.ACTION_VIEW in the system browser/installer.
+ * Security guarantees:
+ * - Uses HTTPS-only requests to api.github.com and strictly allowlists initial & redirected
+ *   download URLs to official GitHub release domains for this repository.
+ * - Verifies ZIP/APK magic header bytes (`PK\x03\x04`) and saves exclusively inside app cache.
+ * - Launches the Android system package installer securely via FileProvider.
  */
 class AppUpdateClient(
     private val owner: String = FirmwareSpec.GITHUB_OWNER,
@@ -42,6 +57,16 @@ class AppUpdateClient(
             .connectTimeout(7, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(7, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val downloadClient: OkHttpClient by lazy {
+        SharedHttpClient.base.newBuilder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
             .build()
     }
 
@@ -229,6 +254,157 @@ class AppUpdateClient(
     private fun parseSemVerParts(raw: String): List<Int>? {
         val match = SEMVER_REGEX.find(raw.trim())?.groupValues?.getOrNull(1) ?: return null
         return match.split(".").map { it.toIntOrNull() ?: return null }
+    }
+
+    suspend fun downloadApk(
+        context: Context,
+        release: AppReleaseInfo,
+        onProgress: (progressPct: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val safeUrl = validateOfficialGithubUrl(release.apkDownloadUrl)
+            ?: return@withContext Result.failure(IOException("Tautan unduhan APK bukan dari GitHub resmi."))
+
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val partFile = File(updatesDir, "smart_switch_update.apk.part")
+        val finalFile = File(updatesDir, "smart_switch_update.apk")
+        runCatching { if (partFile.exists()) partFile.delete() }
+        runCatching { if (finalFile.exists()) finalFile.delete() }
+
+        val request = Request.Builder()
+            .url(safeUrl)
+            .header("Accept", "application/octet-stream")
+            .header("User-Agent", "SmartSwitch-Sarama-Android")
+            .get()
+            .build()
+
+        try {
+            downloadClient.newCall(request).execute().use { response ->
+                val finalUrl = response.request.url.toString()
+                if (validateOfficialGithubUrl(finalUrl) == null) {
+                    return@withContext Result.failure(
+                        IOException("Pengalihan unduhan ditolak karena bukan dari domain GitHub resmi.")
+                    )
+                }
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IOException("Gagal mengunduh berkas APK (HTTP ${response.code}).")
+                    )
+                }
+
+                val body = response.body
+                    ?: return@withContext Result.failure(IOException("Isi berkas APK kosong."))
+                val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes.coerceAtLeast(0L)
+
+                var downloadedBytes = 0L
+                var lastPct = -1
+                var lastEmitMs = 0L
+                val buffer = ByteArray(8 * 1024)
+
+                body.byteStream().use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            downloadedBytes += read
+                            val now = System.currentTimeMillis()
+                            val pct = if (totalBytes > 0L) {
+                                ((downloadedBytes * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                            } else {
+                                0
+                            }
+                            if (pct != lastPct && (now - lastEmitMs >= 100L || pct == 100)) {
+                                lastPct = pct
+                                lastEmitMs = now
+                                onProgress(pct, downloadedBytes, totalBytes)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                if (downloadedBytes <= 0L || !hasApkZipHeader(partFile)) {
+                    runCatching { partFile.delete() }
+                    return@withContext Result.failure(
+                        IOException("Berkas yang diunduh bukan APK yang valid.")
+                    )
+                }
+
+                if (!partFile.renameTo(finalFile)) {
+                    partFile.copyTo(finalFile, overwrite = true)
+                    runCatching { partFile.delete() }
+                }
+
+                onProgress(100, downloadedBytes, if (totalBytes > 0L) totalBytes else downloadedBytes)
+                Result.success(finalFile)
+            }
+        } catch (ce: CancellationException) {
+            runCatching { partFile.delete() }
+            throw ce
+        } catch (e: Exception) {
+            runCatching { partFile.delete() }
+            Result.failure(
+                IOException("Gagal mengunduh pembaruan APK. Periksa koneksi internet Anda.", e)
+            )
+        }
+    }
+
+    fun launchApkInstaller(context: Context, apkFile: File): InstallLaunchResult {
+        if (!apkFile.exists() || apkFile.length() <= 0L) {
+            return InstallLaunchResult.Failed("Berkas APK tidak ditemukan. Silakan unduh ulang.")
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            val openedSettings = runCatching {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(settingsIntent)
+                true
+            }.getOrDefault(false)
+
+            return if (openedSettings) {
+                InstallLaunchResult.PermissionRequired
+            } else {
+                InstallLaunchResult.Failed(
+                    "Izinkan pemasangan aplikasi tidak dikenal di pengaturan ponsel lalu ketuk Pasang Sekarang."
+                )
+            }
+        }
+
+        return runCatching {
+            val apkUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                apkFile
+            )
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(installIntent)
+            InstallLaunchResult.Launched
+        }.getOrElse {
+            InstallLaunchResult.Failed("Tidak dapat membuka pemasang APK bawaan Android.")
+        }
+    }
+
+    private fun hasApkZipHeader(file: File): Boolean {
+        if (file.length() < 4L) return false
+        return runCatching {
+            val header = ByteArray(4)
+            FileInputStream(file).use { it.read(header) } == 4 &&
+                header[0] == 0x50.toByte() &&
+                header[1] == 0x4B.toByte() &&
+                header[2] == 0x03.toByte() &&
+                header[3] == 0x04.toByte()
+        }.getOrDefault(false)
     }
 
     internal fun parseIso8601UtcMillis(isoUtc: String): Long {
