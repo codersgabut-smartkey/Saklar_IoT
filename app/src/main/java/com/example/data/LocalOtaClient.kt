@@ -88,7 +88,7 @@ class LocalOtaClient {
     fun validateFirmwareBinary(fileName: String, bytes: ByteArray): Result<Unit> {
         if (bytes.size < MIN_FIRMWARE_BYTES) {
             return Result.failure(
-                IllegalArgumentException("Ukuran berkas terlalu kecil (${bytes.size} bita) untuk sistem alat ESP32.")
+                IllegalArgumentException("Ukuran berkas terlalu kecil (${bytes.size} byte) untuk perangkat ESP32.")
             )
         }
         if (bytes.size > MAX_FIRMWARE_BYTES) {

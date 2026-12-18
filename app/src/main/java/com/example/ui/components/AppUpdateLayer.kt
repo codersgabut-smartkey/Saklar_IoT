@@ -101,7 +101,7 @@ fun AppUpdateLayer(
         is AppUpdateState.ReadyToInstall -> Triple("SIAP PASANG", cs.secondaryContainer, cs.secondary)
         is AppUpdateState.UpdateAvailable -> Triple("ADA VERSI BARU", cs.primaryContainer, cs.primary)
         is AppUpdateState.UpToDate -> Triple("VERSI TERBARU", cs.secondaryContainer, cs.secondary)
-        is AppUpdateState.Error -> Triple("TERKENDALA", cs.errorContainer, cs.error)
+        is AppUpdateState.Error -> Triple("GAGAL", cs.errorContainer, cs.error)
     }
 
     val heroTint = when (updateState) {
@@ -407,7 +407,7 @@ fun AppUpdateLayer(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "Setiap versi baru hanya dipasang 1 kali. APK resmi diunduh langsung lalu pemasang Android terbuka otomatis.",
+                    text = "APK diunduh langsung di aplikasi lalu dipasang otomatis.",
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant,
                     maxLines = 2,
@@ -619,7 +619,7 @@ private fun ReleaseDetailCard(
                         text = if (isNewer) {
                             "v$currentVersionName → v${release.versionName}"
                         } else {
-                            "Tidak perlu memperbarui ulang."
+                            "Versi terpasang sudah paling baru."
                         },
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = if (isNewer) JetBrainsMonoFontFamily else MaterialTheme.typography.labelSmall.fontFamily,

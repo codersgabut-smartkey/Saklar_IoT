@@ -152,7 +152,7 @@ fun LocalOtaUpdateLayer(
                         )
                     }
                     Text(
-                        text = "Ponsel & ESP32 harus di Wi-Fi yang sama (/ota/info & /ota/update)",
+                        text = "Ponsel & ESP32 harus terhubung ke Wi-Fi yang sama",
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant
                     )
@@ -370,7 +370,7 @@ fun LocalOtaUpdateLayer(
             // Step 2: Select .bin Firmware File
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
-                    text = "2. Pilih Berkas Sistem Alat (.bin)",
+                    text = "2. Pilih Berkas Pembaruan (.bin)",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = cs.onSurface
                 )

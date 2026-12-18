@@ -439,7 +439,11 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
         viewModelScope.launch {
             settingsRepository.setControlMode(mode)
-            appendLog(LogDirection.SYS, "MODE", "Mode kontrol dipilih manual: ${mode.name}")
+            appendLog(
+                LogDirection.SYS,
+                "MODE",
+                "Jalur kontrol dipilih manual: ${if (mode == ControlMode.CLOUD) "Blynk" else "Bluetooth"}"
+            )
             if (mode == ControlMode.BLUETOOTH) {
                 refreshBluetoothEnvironment()
                 if (_uiState.value.btConnectionState is ConnectionState.Connected) {
@@ -1003,7 +1007,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 appendLog(
                     LogDirection.RX,
                     "BLYNK",
-                    "Sinkron V1-V8 (${map.count { it.value }} nyala, alatAktif=$hwOnline)"
+                    "Sinkron V1–V8 (${map.count { it.value }} nyala • ${if (hwOnline) "alat aktif" else "alat nonaktif"})"
                 )
             }
             if (showFeedback) {
@@ -1577,7 +1581,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             if (manual) {
                 _uiState.update { it.copy(appUpdateState = AppUpdateState.Checking) }
-                appendLog(LogDirection.TX, "APLIKASI", "Memeriksa pembaruan APK di GitHub…")
+                appendLog(LogDirection.TX, "APLIKASI", "Memeriksa pembaruan APK…")
             }
 
             val result = appUpdateClient.fetchLatestRelease()

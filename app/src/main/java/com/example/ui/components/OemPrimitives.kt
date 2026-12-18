@@ -379,7 +379,7 @@ fun ConnectionAlertBanner(
                 "Menghubungkan Bluetooth…"
             }
             is ConnectionState.Error -> if (controlMode == ControlMode.CLOUD) {
-                "Koneksi Blynk Terkendala"
+                "Koneksi Blynk Bermasalah"
             } else {
                 "Sinyal Bluetooth Terputus"
             }
@@ -393,7 +393,7 @@ fun ConnectionAlertBanner(
             is ConnectionState.Connecting -> connectionState.detail.ifBlank { "Mohon tunggu sebentar." }
             is ConnectionState.Error -> connectionState.message
             else -> if (controlMode == ControlMode.CLOUD) {
-                "Periksa token Blynk dan koneksi internet ponsel."
+                "Periksa kunci akses Blynk dan internet ponsel."
             } else {
                 "Pastikan Bluetooth aktif dan Anda berada dekat alat."
             }

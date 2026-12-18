@@ -262,7 +262,7 @@ fun ScenesTimersScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Belum ada jadwal jam harian (aktif saat aplikasi dibuka).",
+                                    text = "Belum ada jadwal harian.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = cs.onSurfaceVariant,
                                     maxLines = 2,
@@ -572,7 +572,7 @@ fun ScenesTimersScreen(
                         accent = accent
                     )
                     OemMonoBadge(
-                        text = "BERURUTAN AMAN",
+                        text = "OTOMATIS",
                         containerColor = cs.surfaceContainerHigh,
                         contentColor = cs.onSurfaceVariant
                     )
@@ -584,7 +584,7 @@ fun ScenesTimersScreen(
                     OemStatusBanner(
                         state = OemVisualState.IDLE,
                         title = "Belum Ada Skenario",
-                        subtitle = "Ketuk tombol + Skenario di kanan atas untuk membuat kombinasi 8 saklar."
+                        subtitle = "Ketuk tombol + Skenario untuk mengatur grup saklar."
                     )
                 }
             } else {

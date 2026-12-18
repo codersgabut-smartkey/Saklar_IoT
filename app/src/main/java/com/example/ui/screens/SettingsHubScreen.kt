@@ -436,7 +436,7 @@ private fun SystemAndThemeLayer(
                     }
 
                     OemMonoBadge(
-                        text = "FW v$fwVersion",
+                        text = "v$fwVersion",
                         containerColor = cs.surfaceContainerHigh,
                         contentColor = cs.primary,
                         borderColor = cs.primary.copy(alpha = 0.3f)
@@ -478,7 +478,7 @@ private fun SystemAndThemeLayer(
                 accent = cs.tertiary
             )
             OemMonoBadge(
-                text = "KONFIRMASI 2X",
+                text = "KEAMANAN",
                 containerColor = cs.tertiaryContainer,
                 contentColor = cs.tertiary,
                 borderColor = cs.tertiary.copy(alpha = 0.4f)
@@ -547,7 +547,7 @@ private fun SystemAndThemeLayer(
                 SpecTile(
                     icon = Icons.Rounded.DeveloperBoard,
                     label = "Sistem Alat",
-                    value = "FW v${FirmwareSpec.DEFAULT_FW_VERSION}",
+                    value = "v${FirmwareSpec.DEFAULT_FW_VERSION}",
                     accent = cs.primary,
                     modifier = Modifier.weight(1f)
                 )
@@ -574,7 +574,7 @@ private fun SystemAndThemeLayer(
         }
 
         Text(
-            text = "${FirmwareSpec.COMPANY} • ${FirmwareSpec.AUTHOR} © ${FirmwareSpec.YEAR}\nSmartSwitch_Sarama_v${FirmwareSpec.DEFAULT_FW_VERSION} • 192.168.4.1",
+            text = "${FirmwareSpec.COMPANY} • ${FirmwareSpec.AUTHOR} © ${FirmwareSpec.YEAR}\n${FirmwareSpec.DEVICE_HOSTNAME} • v${FirmwareSpec.DEFAULT_FW_VERSION}",
             style = MaterialTheme.typography.labelSmall,
             color = cs.onSurfaceVariant.copy(alpha = 0.8f),
             textAlign = TextAlign.Center,
@@ -587,13 +587,13 @@ private fun SystemAndThemeLayer(
     if (showRebootConfirm) {
         TwoStepSystemActionDialog(
             title = "Mulai Ulang Alat ESP32",
-            commandBadge = if (isBlynk) "BLYNK V11 • KONFIRMASI 2X" else "BT 'X' • KONFIRMASI 2X",
+            commandBadge = if (isBlynk) "BLYNK V11" else "BT 'X'",
             message = "ESP32 (${FirmwareSpec.DEVICE_HOSTNAME}) akan dimuat ulang. Tekan 2 kali dalam 5 detik untuk konfirmasi.",
             icon = Icons.Rounded.RestartAlt,
             accentColor = cs.error,
             onAccentColor = cs.onError,
-            armButtonText = "1. Siapkan",
-            confirmButtonText = "2. Mulai Ulang",
+            armButtonText = "Siapkan",
+            confirmButtonText = "Mulai Ulang",
             confirmTestTag = "confirm_reboot_yes",
             dismissTestTag = "confirm_reboot_no",
             onConfirmed = {
@@ -607,13 +607,13 @@ private fun SystemAndThemeLayer(
     if (showWifiSetupConfirm) {
         TwoStepSystemActionDialog(
             title = "Aktifkan Penyiapan Wi-Fi",
-            commandBadge = if (isBlynk) "BLYNK V12 • KONFIRMASI 2X" else "BT 'W' • KONFIRMASI 2X",
+            commandBadge = if (isBlynk) "BLYNK V12" else "BT 'W'",
             message = "Pengaturan Wi-Fi lama di alat akan disetel ulang lalu jaringan ${FirmwareSpec.AP_SSID} (192.168.4.1) akan aktif. Tekan 2 kali dalam 5 detik untuk konfirmasi.",
             icon = Icons.Rounded.Wifi,
             accentColor = cs.tertiary,
             onAccentColor = cs.onTertiary,
-            armButtonText = "1. Siapkan",
-            confirmButtonText = "2. Aktifkan",
+            armButtonText = "Siapkan",
+            confirmButtonText = "Aktifkan",
             confirmTestTag = "confirm_ap_yes",
             dismissTestTag = "confirm_ap_no",
             onConfirmed = {

@@ -162,7 +162,7 @@ fun WifiApSetupLayer(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Kirim perintah lewat $viaLabel (konfirmasi 2x)",
+                            text = "Kirim perintah lewat $viaLabel",
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -381,13 +381,13 @@ fun WifiApSetupLayer(
     if (showWifiSetupConfirm) {
         TwoStepSystemActionDialog(
             title = "Aktifkan Penyiapan Wi-Fi",
-            commandBadge = if (isBlynk) "BLYNK V12 • KONFIRMASI 2X" else "BT 'W' • KONFIRMASI 2X",
+            commandBadge = if (isBlynk) "BLYNK V12" else "BT 'W'",
             message = "Pengaturan Wi-Fi lama di alat akan disetel ulang lalu jaringan ${FirmwareSpec.AP_SSID} (192.168.4.1) akan aktif. Tekan 2 kali dalam 5 detik untuk konfirmasi.",
             icon = Icons.Rounded.Wifi,
             accentColor = cs.tertiary,
             onAccentColor = cs.onTertiary,
-            armButtonText = "1. Siapkan",
-            confirmButtonText = "2. Aktifkan",
+            armButtonText = "Siapkan",
+            confirmButtonText = "Aktifkan",
             confirmTestTag = "confirm_ap_layer_yes",
             dismissTestTag = "confirm_ap_layer_no",
             onConfirmed = {
