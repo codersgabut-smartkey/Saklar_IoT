@@ -102,14 +102,32 @@ jobs:
           TAG="latest-apk"
           VERSION_CODE="$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]//g')"
           VERSION_NAME="$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          VERSION_TAG="v${VERSION_NAME:-1.0}"
           SHORT_SHA="${GITHUB_SHA::7}"
           NOTES="$(printf 'APK Release otomatis hasil build GitHub Actions.\nversionName: %s\nversionCode: %s\nCommit: %s' "${VERSION_NAME:-1.0}" "${VERSION_CODE:-1}" "${SHORT_SHA}")"
 
+          # 1. Perbarui rilis rolling latest-apk agar pembaruan dalam aplikasi tetap kompatibel
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/SmartSwitch-Sarama-release.apk --clobber
             gh release edit "$TAG" --notes "$NOTES"
           else
             gh release create "$TAG" dist/SmartSwitch-Sarama-release.apk \
+              --target "$GITHUB_SHA" \
               --title "Smart Switch Sarama — Latest Release APK" \
               --notes "$NOTES"
           fi
+
+          # 2. Buat/perbarui tag & rilis versi otomatis (mis. v1.0.2) pada commit ini
+          if [ -n "${VERSION_NAME:-}" ]; then
+            if gh release view "$VERSION_TAG" >/dev/null 2>&1; then
+              gh release upload "$VERSION_TAG" dist/SmartSwitch-Sarama-release.apk --clobber
+              gh release edit "$VERSION_TAG" --notes "$NOTES" --latest
+            else
+              gh release create "$VERSION_TAG" dist/SmartSwitch-Sarama-release.apk \
+                --target "$GITHUB_SHA" \
+                --title "Smart Switch Sarama $VERSION_TAG" \
+                --notes "$NOTES" \
+                --latest
+            fi
+          fi
+
