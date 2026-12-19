@@ -130,7 +130,7 @@ fun WifiApSetupLayer(
                     )
                 }
                 Text(
-                    text = "Atur Wi-Fi rumah & kunci akses Blynk di alat (192.168.4.1)",
+                    text = "Atur Wi-Fi rumah dan kunci akses Blynk di perangkat",
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant
                 )
@@ -139,7 +139,7 @@ fun WifiApSetupLayer(
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.55f))
 
             // Step 1: Remote trigger to open SWITCH_SETUP hotspot (2-step 5s arming)
-            val viaLabel = if (isBlynk) "Blynk V12" else "BT 'W'"
+            val viaLabel = if (isBlynk) "Blynk" else "BT"
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = cs.surfaceContainer,
@@ -268,7 +268,7 @@ fun WifiApSetupLayer(
                 OemStatusBanner(
                     state = OemVisualState.ACTIVE,
                     title = "Wi-Fi & Kunci Akses Berhasil Disimpan",
-                    subtitle = "ESP32 sedang memulai ulang ke Wi-Fi rumah. Sambungkan kembali ponsel ke Wi-Fi utama.",
+                    subtitle = "Perangkat sedang memulai ulang ke Wi-Fi rumah. Sambungkan kembali ponsel ke Wi-Fi utama.",
                     icon = Icons.Rounded.CheckCircle
                 )
                 OutlinedButton(
@@ -381,8 +381,8 @@ fun WifiApSetupLayer(
     if (showWifiSetupConfirm) {
         TwoStepSystemActionDialog(
             title = "Aktifkan Penyiapan Wi-Fi",
-            commandBadge = if (isBlynk) "BLYNK V12" else "BT 'W'",
-            message = "Pengaturan Wi-Fi lama di alat akan disetel ulang lalu jaringan ${FirmwareSpec.AP_SSID} (192.168.4.1) akan aktif. Tekan 2 kali dalam 5 detik untuk konfirmasi.",
+            commandBadge = if (isBlynk) "BLYNK" else "BT",
+            message = "Pengaturan Wi-Fi lama di perangkat akan disetel ulang lalu jaringan ${FirmwareSpec.AP_SSID} akan aktif. Tekan 2 kali dalam 5 detik untuk konfirmasi.",
             icon = Icons.Rounded.Wifi,
             accentColor = cs.tertiary,
             onAccentColor = cs.onTertiary,

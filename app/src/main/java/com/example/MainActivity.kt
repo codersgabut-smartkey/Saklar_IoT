@@ -358,11 +358,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                     updateState = state.appUpdateState,
                     onStartDownload = viewModel::downloadAndInstallAppUpdate,
                     onInstallReadyApk = viewModel::installDownloadedApk,
-                    onDismiss = { dismissedUpdateKey = releaseKey },
-                    onOpenReleasesTab = {
-                        settingsSection = SettingsSection.APP_UPDATE
-                        currentDestination = AppDestination.SETTINGS
-                    }
+                    onDismiss = { dismissedUpdateKey = releaseKey }
                 )
             }
         }

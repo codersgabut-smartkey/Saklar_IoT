@@ -155,7 +155,7 @@ fun ControlMasterDock(
                         text = if (isBlynk) {
                             "Jalur Blynk (Internet) • Kendali jarak jauh"
                         } else {
-                            "Jalur Bluetooth / BLE (Lokal) • Jarak dekat tanpa internet"
+                            "Jalur BT (Lokal) • Jarak dekat tanpa internet"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = modeAccent,
@@ -342,14 +342,13 @@ fun ControlMasterDock(
 
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
 
-            // Distinct Industrial Master Switchgear: Nyalakan Semua (Z/V9) vs Matikan Semua (z/V10)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MasterSwitchgearButton(
                     label = "Nyalakan Semua",
-                    codeBadge = if (isBlynk) "V9" else "Z",
+                    animKey = "all_on",
                     icon = Icons.Rounded.Bolt,
                     accentColor = modeAccent,
                     onAccentColor = modeOnAccent,
@@ -365,7 +364,7 @@ fun ControlMasterDock(
 
                 MasterSwitchgearButton(
                     label = "Matikan Semua",
-                    codeBadge = if (isBlynk) "V10" else "z",
+                    animKey = "all_off",
                     icon = Icons.Rounded.PowerSettingsNew,
                     accentColor = cs.error,
                     onAccentColor = cs.onError,
@@ -386,7 +385,7 @@ fun ControlMasterDock(
 @Composable
 private fun MasterSwitchgearButton(
     label: String,
-    codeBadge: String,
+    animKey: String,
     icon: ImageVector,
     accentColor: Color,
     onAccentColor: Color,
@@ -408,7 +407,7 @@ private fun MasterSwitchgearButton(
             !isEnergize && !safetyLocked -> if (isDark) cs.errorContainer.copy(alpha = 0.92f) else cs.errorContainer
             else -> cs.errorContainer.copy(alpha = if (isDark) 0.42f else 0.55f)
         },
-        label = "master_top_bg_$codeBadge"
+        label = "master_top_bg_$animKey"
     )
     val botBg by animateColorAsState(
         targetValue = when {
@@ -417,7 +416,7 @@ private fun MasterSwitchgearButton(
             !isEnergize && !safetyLocked -> if (isDark) Color(0xFF280A12) else Color(0xFFF9CDD6)
             else -> cs.surfaceContainer
         },
-        label = "master_bot_bg_$codeBadge"
+        label = "master_bot_bg_$animKey"
     )
     val contentFg by animateColorAsState(
         targetValue = when {
@@ -426,11 +425,11 @@ private fun MasterSwitchgearButton(
             !isEnergize && !safetyLocked -> cs.onErrorContainer
             else -> cs.error.copy(alpha = 0.85f)
         },
-        label = "master_fg_$codeBadge"
+        label = "master_fg_$animKey"
     )
     val borderColor by animateColorAsState(
         targetValue = if (!safetyLocked) accentColor.copy(alpha = 0.85f) else accentColor.copy(alpha = 0.38f),
-        label = "master_border_$codeBadge"
+        label = "master_border_$animKey"
     )
     val medallionBg = when {
         isEnergize && !safetyLocked -> onAccentColor.copy(alpha = 0.18f)
@@ -471,63 +470,39 @@ private fun MasterSwitchgearButton(
                 role = Role.Button,
                 onClick = onClick
             )
-            .padding(horizontal = 7.dp),
+            .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
             modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(medallionBg)
-                        .border(1.dp, contentFg.copy(alpha = 0.25f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (safetyLocked) Icons.Rounded.Lock else icon,
-                        contentDescription = null,
-                        tint = contentFg,
-                        modifier = Modifier.size(15.dp)
-                    )
-                }
-
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = contentFg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.width(3.dp))
-
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(contentFg.copy(alpha = 0.14f))
-                    .border(1.dp, contentFg.copy(alpha = 0.24f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(medallionBg)
+                    .border(1.dp, contentFg.copy(alpha = 0.25f), CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = codeBadge,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = contentFg,
-                    maxLines = 1
+                Icon(
+                    imageVector = if (safetyLocked) Icons.Rounded.Lock else icon,
+                    contentDescription = null,
+                    tint = contentFg,
+                    modifier = Modifier.size(15.dp)
                 )
             }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = contentFg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

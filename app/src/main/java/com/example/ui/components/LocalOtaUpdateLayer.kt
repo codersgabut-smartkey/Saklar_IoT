@@ -152,17 +152,17 @@ fun LocalOtaUpdateLayer(
                         )
                     }
                     Text(
-                        text = "Ponsel & ESP32 harus terhubung ke Wi-Fi yang sama",
+                        text = "Ponsel & perangkat harus terhubung ke Wi-Fi yang sama",
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant
                     )
                 }
             }
 
-            // Step 1: Locate ESP32 on Home WiFi
+            // Step 1: Locate device on Home WiFi
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
-                    text = "1. Temukan Alamat ESP32",
+                    text = "1. Temukan Perangkat",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = cs.onSurface
                 )
@@ -262,7 +262,7 @@ fun LocalOtaUpdateLayer(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "ESP32 Siap Diperbarui • ${otaState.info.hostname}",
+                                    text = "Siap Diperbarui • ${otaState.info.hostname}",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = cs.onSecondaryContainer
                                 )
@@ -282,7 +282,7 @@ fun LocalOtaUpdateLayer(
                                     modifier = Modifier.weight(1.25f)
                                 )
                                 OtaTelemetryChip(
-                                    label = "SISA RAM",
+                                    label = "MEMORI",
                                     value = if (otaState.info.freeHeap > 0L) {
                                         "${otaState.info.freeHeap / 1024} KB"
                                     } else {
@@ -336,7 +336,7 @@ fun LocalOtaUpdateLayer(
                                     .clip(RoundedCornerShape(4.dp))
                             )
                             Text(
-                                text = "Jangan matikan daya ESP32 hingga perangkat selesai memulai ulang otomatis.",
+                                text = "Jangan matikan daya hingga perangkat selesai memulai ulang otomatis.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = cs.onSurfaceVariant
                             )
@@ -431,7 +431,7 @@ fun LocalOtaUpdateLayer(
             }
 
             Text(
-                text = "Gunakan berkas .bin hasil kompilasi Arduino IDE, atau kirim lewat ArduinoOTA (${FirmwareSpec.DEFAULT_OTA_HOST}:3232).",
+                text = "Pilih berkas pembaruan (.bin) resmi untuk perangkat Anda.",
                 style = MaterialTheme.typography.labelSmall,
                 color = cs.onSurfaceVariant
             )
@@ -441,8 +441,8 @@ fun LocalOtaUpdateLayer(
     if (showConfirmFlash) {
         val bytes = selectedFileBytes
         ConfirmActionDialog(
-            title = "Mulai Pembaruan Alat?",
-            message = "Berkas \"$selectedFileName\" akan dipasang ke ESP32 ($hostInput). Semua saklar terkunci sementara hingga ESP32 selesai memulai ulang.",
+            title = "Mulai Pembaruan Perangkat?",
+            message = "Berkas \"$selectedFileName\" akan dipasang ke perangkat ($hostInput). Semua saklar terkunci sementara hingga selesai memulai ulang.",
             icon = Icons.Rounded.SystemUpdate,
             accentColor = cs.primary,
             onConfirmText = "Ya, Perbarui",

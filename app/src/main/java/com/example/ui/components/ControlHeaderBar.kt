@@ -97,9 +97,9 @@ fun ControlHeaderBar(
     )
 
     val channelTag = when {
-        isApActive -> "WI-FI AP"
+        isApActive -> "WI-FI"
         isBlynk -> "BLYNK"
-        else -> "BT/BLE"
+        else -> "BT"
     }
 
     val (dotColor, statusText, isError) = when {

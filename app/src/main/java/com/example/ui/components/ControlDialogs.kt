@@ -351,21 +351,11 @@ fun ChannelCustomizationDialog(
             }
         },
         title = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = "Ubah Saklar #${channel.channelNumber}",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = cs.onSurface
-                )
-                OemMonoBadge(
-                    text = "IO${channel.relayGpio} • Tombol IO${channel.switchGpio} • BT ${channel.btOnChar}/${channel.btOffChar} • Blynk ${channel.virtualPinLabel}",
-                    containerColor = cs.surfaceContainerHigh,
-                    contentColor = cs.onSurfaceVariant
-                )
-            }
+            Text(
+                text = "Ubah Saklar",
+                style = MaterialTheme.typography.titleLarge,
+                color = cs.onSurface
+            )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -402,22 +392,6 @@ fun ChannelCustomizationDialog(
                         .fillMaxWidth()
                         .testTag("channel_name_input")
                 )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    RelayRoom.entries.forEach { room ->
-                        FilterChip(
-                            selected = room == selectedRoom,
-                            onClick = { selectedRoom = room },
-                            label = { Text(room.label) },
-                            modifier = Modifier.height(48.dp)
-                        )
-                    }
-                }
 
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(4),

@@ -12,10 +12,20 @@
 #   public *;
 #}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep OkHttp optional platform annotations clean during R8
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+
+# Keep DataStore & AndroidX core metadata
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+-keep class com.example.model.** { *; }
+
+# Keep BroadcastReceivers declared in AndroidManifest.xml
+-keep class com.example.data.DailyScheduleReceiver { *; }
+-keep class com.example.data.DailyScheduleBootReceiver { *; }

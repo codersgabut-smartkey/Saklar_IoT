@@ -242,9 +242,9 @@ sealed interface ConnectionState {
 }
 
 enum class BluetoothTransportType(val badge: String) {
-    CLASSIC_SPP("Serial SPP"),
-    BLE_SERIAL("BLE"),
-    DUAL("Serial / BLE")
+    CLASSIC_SPP("BT"),
+    BLE_SERIAL("BT"),
+    DUAL("BT")
 }
 
 data class BluetoothDeviceInfo(
@@ -320,7 +320,8 @@ data class AppReleaseInfo(
     val releasePageUrl: String,
     val publishedAtUtc: String,
     val updatedAtEpochMs: Long,
-    val releaseNotes: String
+    val releaseNotes: String,
+    val sha256Digest: String? = null
 )
 
 sealed interface AppUpdateState {

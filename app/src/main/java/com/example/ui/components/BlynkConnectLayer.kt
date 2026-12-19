@@ -106,22 +106,11 @@ fun BlynkConnectLayer(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Blynk (Internet)",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = cs.onSurface
-                        )
-                        OemMonoBadge(
-                            text = "V1–V12",
-                            containerColor = cs.secondaryContainer,
-                            contentColor = cs.secondary,
-                            borderColor = cs.secondary.copy(alpha = 0.35f)
-                        )
-                    }
+                    Text(
+                        text = "Blynk (Internet)",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = cs.onSurface
+                    )
                     Text(
                         text = "Kendali jarak jauh lewat internet • ${FirmwareSpec.BLYNK_TEMPLATE_ID}",
                         style = MaterialTheme.typography.labelSmall,
@@ -161,9 +150,9 @@ fun BlynkConnectLayer(
             val (cloudBannerState, cloudTitle) = when (val c = state.cloudConnectionState) {
                 is ConnectionState.Connected -> {
                     if (state.cloudHardwareOnline == true) {
-                        OemVisualState.ACTIVE to "Terhubung • ESP32 aktif di $selectedHost"
+                        OemVisualState.ACTIVE to "Terhubung • Perangkat aktif di $selectedHost"
                     } else {
-                        OemVisualState.PENDING to "Layanan Blynk aktif • ESP32 belum terhubung ke Wi-Fi"
+                        OemVisualState.PENDING to "Layanan Blynk aktif • Perangkat belum terhubung ke Wi-Fi"
                     }
                 }
                 is ConnectionState.Error -> OemVisualState.ERROR to c.message

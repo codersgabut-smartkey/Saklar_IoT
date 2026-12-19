@@ -131,7 +131,7 @@ fun ConnectSetupScreen(
                             text = if (isAutoPaused) {
                                 "Dijeda sementara • Jalur dipilih manual"
                             } else {
-                                "Bluetooth saat dekat • Blynk saat jauh"
+                                "BT saat dekat • Blynk saat jauh"
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isAutoPaused) cs.tertiary else cs.onSurfaceVariant,
@@ -173,7 +173,7 @@ fun ConnectSetupScreen(
             items = listOf(
                 OemSegmentItem(
                     value = ConnectSubTab.BLUETOOTH,
-                    label = "BT / BLE",
+                    label = "BT",
                     icon = Icons.Rounded.Bluetooth,
                     accentColor = cs.primary,
                     onAccentColor = cs.onPrimary,

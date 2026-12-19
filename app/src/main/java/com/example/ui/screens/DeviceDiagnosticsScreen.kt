@@ -32,7 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.DeveloperBoard
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
@@ -144,7 +144,7 @@ fun DeviceDiagnosticsScreen(
                 onQueryLocalIp = onQueryLocalIp
             )
 
-            // 3-Tab Diagnostics Rail: Perbarui | Catatan | Pin & LED
+            // 3-Tab Diagnostics Rail: Perbarui | Catatan | Panduan
             OemSegmentedRail(
                 items = listOf(
                     OemSegmentItem(
@@ -165,8 +165,8 @@ fun DeviceDiagnosticsScreen(
                     ),
                     OemSegmentItem(
                         value = DiagnosticsSubTab.PINOUT,
-                        label = "Pin & LED",
-                        icon = Icons.Rounded.DeveloperBoard,
+                        label = "Panduan",
+                        icon = Icons.Rounded.Lightbulb,
                         accentColor = cs.tertiary,
                         onAccentColor = cs.onTertiary,
                         testTag = "device_subtab_pinout"
@@ -346,7 +346,7 @@ private fun OemHardwareTelemetryCard(
                         .testTag("query_ip_button")
                 )
                 TelemetryMetricCell(
-                    label = "SISA RAM",
+                    label = "MEMORI",
                     value = if (freeHeapBytes != null && freeHeapBytes > 0L) {
                         "${freeHeapBytes / 1024} KB"
                     } else {
@@ -448,7 +448,7 @@ private fun ProtocolConsoleLayer(
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(3.dp))
-                    Text("Status (R)", maxLines = 1)
+                    Text("Status", maxLines = 1)
                 }
 
                 OutlinedButton(
@@ -460,7 +460,7 @@ private fun ProtocolConsoleLayer(
                         .height(48.dp)
                         .testTag("console_fw_button")
                 ) {
-                    Text("Versi (M)", maxLines = 1)
+                    Text("Versi", maxLines = 1)
                 }
 
                 OutlinedButton(
@@ -472,7 +472,7 @@ private fun ProtocolConsoleLayer(
                         .height(48.dp)
                         .testTag("console_ip_button")
                 ) {
-                    Text("IP (I)", maxLines = 1)
+                    Text("IP", maxLines = 1)
                 }
 
                 IconButton(
@@ -503,7 +503,7 @@ private fun ProtocolConsoleLayer(
                         contentAlignment = Alignment.CenterStart
                     ) {
                         Text(
-                            text = "> Siap mencatat perintah Bluetooth/BLE & Blynk (Internet).",
+                            text = "> Siap mencatat aktivitas BT & Blynk.",
                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = oem.terminalSys
                         )
@@ -556,23 +556,21 @@ private fun HardwarePinoutAndGuideLayer(state: SmartSwitchUiState) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
-                    text = "Daftar Pin ESP32 (8 Saklar Aktif-Rendah)",
+                    text = "Daftar Saklar (${FirmwareSpec.RELAY_COUNT} Saluran)",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = cs.onSurface
                 )
                 Row(modifier = Modifier.fillMaxWidth()) {
-                    Text("NO", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(0.55f))
-                    Text("NAMA", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1.75f))
-                    Text("RELAI", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(0.9f))
-                    Text("TOMBOL", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(0.9f))
-                    Text("BT / BLYNK", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1.15f))
+                    Text("NAMA SAKLAR", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(2f))
+                    Text("STATUS", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(0.9f))
+                    Text("JALUR", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
                 }
                 HorizontalDivider(color = cs.outlineVariant)
             }
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 state.channels.forEach { ch ->
                     Row(
@@ -580,80 +578,51 @@ private fun HardwarePinoutAndGuideLayer(state: SmartSwitchUiState) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "#${ch.channelNumber}",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = if (ch.isOn) cs.secondary else cs.primary,
-                            modifier = Modifier.weight(0.55f)
-                        )
-                        Text(
                             text = ch.name,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = cs.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1.75f)
+                            modifier = Modifier.weight(2f)
                         )
                         Text(
-                            text = "IO${ch.relayGpio}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = cs.onSurfaceVariant,
+                            text = if (ch.isOn) "Nyala" else "Mati",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = if (ch.isOn) cs.secondary else cs.onSurfaceVariant,
                             modifier = Modifier.weight(0.9f)
                         )
                         Text(
-                            text = "IO${ch.switchGpio}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                            text = "BT / Blynk",
+                            style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant,
-                            modifier = Modifier.weight(0.9f)
-                        )
-                        Text(
-                            text = "${ch.btOnChar}/${ch.btOffChar} • ${ch.virtualPinLabel}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = cs.onSurface,
-                            modifier = Modifier.weight(1.15f)
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = cs.surfaceContainer,
-                border = BorderStroke(1.dp, cs.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Perintah: Z/V9 Nyala Semua • z/V10 Mati Semua • X/V11 Mulai Ulang • W/V12 Atur Wi-Fi • R Status • M Versi • I IP",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                    color = cs.onSurfaceVariant,
-                    modifier = Modifier.padding(8.dp)
-                )
-            }
-
             HorizontalDivider(color = cs.outlineVariant)
 
             Text(
-                text = "Arti Kedipan Lampu LED Alat (GPIO ${FirmwareSpec.LED_STATUS_GPIO})",
+                text = "Arti Lampu Indikator",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = cs.onSurface
             )
 
-            LedGuideRow(cs.primary, "Kedip 1 dtk", "Penyiapan Wi-Fi (${FirmwareSpec.AP_SSID})")
-            LedGuideRow(cs.tertiary, "Kedip Cepat", "Sedang mencari Wi-Fi rumah")
-            LedGuideRow(cs.secondary, "Nyala Terus", "Terhubung (Wi-Fi, Blynk & pembaruan siap)")
-            LedGuideRow(cs.error, "Kedip Sangat Cepat", "Pembaruan sistem alat sedang berjalan")
+            LedGuideRow(cs.primary, "Kedip 1 dtk", "Mode atur Wi-Fi (${FirmwareSpec.AP_SSID})")
+            LedGuideRow(cs.tertiary, "Kedip cepat", "Sedang mencari Wi-Fi rumah")
+            LedGuideRow(cs.secondary, "Nyala terus", "Terhubung (BT, Blynk & pembaruan siap)")
+            LedGuideRow(cs.error, "Kedip sangat cepat", "Pembaruan perangkat sedang berjalan")
 
             HorizontalDivider(color = cs.outlineVariant)
 
             Text(
-                text = "Tombol Fisik di Alat (GPIO ${FirmwareSpec.BOOT_BUTTON_GPIO})",
+                text = "Tombol Reset di Perangkat",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = cs.onSurface
             )
             Text(
-                text = "• Tahan 3–8 dtk: setel ulang Wi-Fi & buka jaringan ${FirmwareSpec.AP_SSID}.\n• Tahan 8+ dtk: setel ulang penuh ke setelan pabrik.",
+                text = "• Tahan 3–8 dtk: atur ulang Wi-Fi dan buka jaringan ${FirmwareSpec.AP_SSID}.\n• Tahan lebih dari 8 dtk: kembalikan ke setelan awal.",
                 style = MaterialTheme.typography.bodySmall,
                 color = cs.onSurfaceVariant
             )

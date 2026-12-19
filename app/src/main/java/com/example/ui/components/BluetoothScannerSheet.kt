@@ -120,7 +120,7 @@ fun BluetoothScannerSheetContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Bluetooth / BLE (Lokal)",
+                            text = "BT (Lokal)",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = cs.onSurface,
                             maxLines = 1,
@@ -343,7 +343,7 @@ fun BluetoothScannerSheetContent(
                         item(key = "empty_devices") {
                             ScannerNoticeCard(
                                 title = if (state.isBtScanning) "Memindai Perangkat Sekitar…" else "Belum Ada Perangkat Ditemukan",
-                                body = "Tekan \"Pindai Perangkat\" dan pastikan ESP32 (${FirmwareSpec.DEVICE_HOSTNAME}, PIN ${FirmwareSpec.BT_DEFAULT_PIN}) menyala."
+                                body = "Tekan \"Pindai Perangkat\" dan pastikan perangkat (${FirmwareSpec.DEVICE_HOSTNAME}, PIN ${FirmwareSpec.BT_DEFAULT_PIN}) menyala."
                             )
                         }
                     }

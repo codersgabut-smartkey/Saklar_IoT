@@ -13,6 +13,7 @@ import com.example.data.BluetoothRelayManager
 import com.example.data.BlynkCloudClient
 import com.example.data.BtCommand
 import com.example.data.BtProtocolCodec
+import com.example.data.DailyScheduleAlarmScheduler
 import com.example.data.InstallLaunchResult
 import com.example.data.LocalOtaClient
 import com.example.data.SettingsRepository
@@ -53,66 +54,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
-
-data class SmartSwitchUiState(
-    val controlMode: ControlMode = ControlMode.BLUETOOTH,
-    val themeMode: ThemeMode = ThemeMode.DARK,
-    val smartAutoSwitch: Boolean = true,
-    val manualModeOverride: Boolean = false,
-    val channels: List<RelayChannel> = List(FirmwareSpec.RELAY_COUNT) { idx ->
-        RelayChannel(
-            index = idx,
-            name = FirmwareSpec.defaultChannelName(idx),
-            iconType = FirmwareSpec.defaultIconType(idx),
-            room = FirmwareSpec.defaultRoom(idx),
-            isOn = false
-        )
-    },
-    val scenes: List<SmartScene> = FirmwareSpec.defaultScenes(),
-    val dailySchedules: List<DailySchedule> = emptyList(),
-    val activeTimers: Map<Int, ChannelTimer> = emptyMap(),
-    val btConnectionState: ConnectionState = ConnectionState.Disconnected,
-    val cloudConnectionState: ConnectionState = ConnectionState.Disconnected,
-    val cloudHardwareOnline: Boolean? = null,
-    val detectedFirmwareVersion: String? = null,
-    val isSequencing: Boolean = false,
-    val activeSceneLabel: String? = null,
-    val isSyncing: Boolean = false,
-    val isSystemActionRunning: Boolean = false,
-    val pairedDevices: List<BluetoothDeviceInfo> = emptyList(),
-    val discoveredDevices: List<BluetoothDeviceInfo> = emptyList(),
-    val isBtScanning: Boolean = false,
-    val hasBtPermission: Boolean = false,
-    val hasBtScanPermission: Boolean = false,
-    val isBluetoothSupported: Boolean = true,
-    val isBluetoothEnabled: Boolean = false,
-    val blynkToken: String = "",
-    val blynkHost: String = "sgp1.blynk.cloud",
-    val lastBtAddress: String = "",
-    val lastBtName: String = "",
-    val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
-    val otaState: OtaUpdateState = OtaUpdateState.Idle,
-    val appVersionName: String = BuildConfig.VERSION_NAME,
-    val appVersionCode: Int = BuildConfig.VERSION_CODE,
-    val appUpdateState: AppUpdateState = AppUpdateState.Idle,
-    val apState: ApProvisioningState = ApProvisioningState.Idle,
-    val consoleLogs: List<ConsoleLogEntry> = emptyList()
-) {
-    val isAutoSwitchActive: Boolean
-        get() = smartAutoSwitch && !manualModeOverride && lastBtAddress.isNotBlank() && blynkToken.isNotBlank()
-
-    val activeConnectionState: ConnectionState
-        get() = when (controlMode) {
-            ControlMode.BLUETOOTH -> btConnectionState
-            ControlMode.CLOUD -> cloudConnectionState
-        }
-
-    val isActiveTransportConnected: Boolean
-        get() = activeConnectionState is ConnectionState.Connected
-
-    val activeRelayCount: Int
-        get() = channels.count { it.isOn }
-}
 
 class SmartSwitchViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -240,6 +181,8 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
 
+        DailyScheduleAlarmScheduler.syncAlarms(getApplication(), prefs.dailySchedules)
+
         if (prefs.controlMode == ControlMode.CLOUD) {
             if (previousMode != ControlMode.CLOUD ||
                 previousToken != prefs.blynkToken ||
@@ -316,22 +259,22 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                         viewModelScope.launch {
                             settingsRepository.saveLastOtaHost(event.ipAddress)
                         }
-                        appendLog(LogDirection.SYS, "OTA", "IP Wi-Fi ESP32 terdeteksi: ${event.ipAddress}")
+                        appendLog(LogDirection.SYS, "OTA", "IP Wi-Fi perangkat terdeteksi: ${event.ipAddress}")
                         if (manualIpQueryPending) {
                             manualIpQueryPending = false
                             val msg = if (event.ipAddress == "0.0.0.0") {
-                                "ESP32 belum terhubung ke Wi-Fi rumah (IP: 0.0.0.0)"
+                                "Perangkat belum terhubung ke Wi-Fi rumah"
                             } else {
-                                "Alamat IP ESP32: ${event.ipAddress}"
+                                "Alamat IP perangkat: ${event.ipAddress}"
                             }
                             _snackbarMessages.tryEmit(msg)
                         }
                     }
                     BtProtocolEvent.RebootArmed -> {
-                        appendLog(LogDirection.SYS, "BT", "ESP32 siap mulai ulang, mengirim konfirmasi…")
+                        appendLog(LogDirection.SYS, "BT", "Perangkat siap mulai ulang, mengirim konfirmasi…")
                     }
                     BtProtocolEvent.WifiSetupArmed -> {
-                        appendLog(LogDirection.SYS, "BT", "ESP32 siap masuk penyiapan Wi-Fi, mengirim konfirmasi…")
+                        appendLog(LogDirection.SYS, "BT", "Perangkat siap masuk mode atur Wi-Fi, mengirim konfirmasi…")
                     }
                 }
             }
@@ -364,7 +307,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun startBluetoothScan() {
         val res = btManager.startScan(_uiState.value.lastBtAddress)
         res.onSuccess {
-            appendLog(LogDirection.SYS, "BT", "Memindai perangkat Bluetooth Serial & BLE…")
+            appendLog(LogDirection.SYS, "BT", "Memindai perangkat BT…")
         }.onFailure { err ->
             val msg = err.message ?: "Gagal memulai pemindaian Bluetooth"
             appendLog(LogDirection.ERR, "BT", msg)
@@ -723,6 +666,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             }
             val sorted = current.sortedWith(compareBy({ it.hour }, { it.minute }, { it.channelIndex }))
             settingsRepository.saveDailySchedules(sorted)
+            DailyScheduleAlarmScheduler.syncAlarms(getApplication(), sorted)
             lastScheduleTriggerMinute.remove(schedule.id)
             val actionWord = if (schedule.targetOn) "Nyala" else "Mati"
             val chName = _uiState.value.channels.getOrNull(schedule.channelIndex)?.name
@@ -737,6 +681,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 if (item.id == scheduleId) item.copy(enabled = enabled) else item
             }
             settingsRepository.saveDailySchedules(updated)
+            DailyScheduleAlarmScheduler.syncAlarms(getApplication(), updated)
             if (enabled) lastScheduleTriggerMinute.remove(scheduleId)
         }
     }
@@ -745,6 +690,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             val updated = _uiState.value.dailySchedules.filterNot { it.id == scheduleId }
             settingsRepository.saveDailySchedules(updated)
+            DailyScheduleAlarmScheduler.syncAlarms(getApplication(), updated)
             lastScheduleTriggerMinute.remove(scheduleId)
             _snackbarMessages.tryEmit("Jadwal harian dihapus")
         }
@@ -772,6 +718,9 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
                 due.forEach { schedule ->
                     lastScheduleTriggerMinute[schedule.id] = minuteKey
+                    if (!DailyScheduleAlarmScheduler.markTriggeredIfNew(getApplication(), schedule.id, minuteKey)) {
+                        return@forEach
+                    }
                     val chName = _uiState.value.channels.getOrNull(schedule.channelIndex)?.name
                         ?: "Saklar ${schedule.channelIndex + 1}"
                     val actionWord = if (schedule.targetOn) "Nyala" else "Mati"
@@ -927,7 +876,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         tokenOverride: String? = null,
         showFeedback: Boolean = false,
         checkHardwareOnline: Boolean = true
-    ) {
+    ): Boolean {
         val host = hostOverride ?: _uiState.value.blynkHost
         val token = tokenOverride ?: _uiState.value.blynkToken
         if (token.isBlank()) {
@@ -940,7 +889,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             if (showFeedback) {
                 _snackbarMessages.tryEmit("Masukkan 32 karakter Kunci Akses Blynk terlebih dahulu")
             }
-            return
+            return false
         }
 
         val pollEpoch = mutationCounter.get()
@@ -985,7 +934,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                         ch
                     }
                 }
-                val statusLabel = if (hwOnline) "ESP32 Terhubung ($host)" else "Layanan Aktif • ESP32 Terputus"
+                val statusLabel = if (hwOnline) "Perangkat Terhubung ($host)" else "Layanan Aktif • Perangkat Terputus"
                 val nextConn = ConnectionState.Connected(statusLabel)
                 if (!anyChannelChanged &&
                     previousHwOnline == hwOnline &&
@@ -1007,14 +956,15 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 appendLog(
                     LogDirection.RX,
                     "BLYNK",
-                    "Sinkron V1–V8 (${map.count { it.value }} nyala • ${if (hwOnline) "alat aktif" else "alat nonaktif"})"
+                    "Sinkron saklar (${map.count { it.value }} nyala • ${if (hwOnline) "perangkat aktif" else "perangkat nonaktif"})"
                 )
             }
             if (showFeedback) {
-                val msg = if (hwOnline) "Terhubung ke Blynk (ESP32 Aktif)"
-                else "Layanan Blynk aktif, tetapi ESP32 belum terhubung"
+                val msg = if (hwOnline) "Terhubung ke Blynk (Perangkat Aktif)"
+                else "Layanan Blynk aktif, tetapi perangkat belum terhubung"
                 _snackbarMessages.tryEmit(msg)
             }
+            return true
         } else {
             val errMsg = onlineRes?.exceptionOrNull()?.message
                 ?: statesRes.exceptionOrNull()?.message
@@ -1030,6 +980,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             if (showFeedback) {
                 _snackbarMessages.tryEmit(errMsg)
             }
+            return false
         }
     }
 
@@ -1049,15 +1000,23 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
         cloudPollJob = viewModelScope.launch {
             var tick = 0
+            var consecutiveFailures = 0
             while (isActive) {
                 if (!_uiState.value.isSequencing) {
-                    syncBlynkCloudSuspend(
+                    val ok = syncBlynkCloudSuspend(
                         showFeedback = false,
-                        checkHardwareOnline = (tick % 4 == 0)
+                        checkHardwareOnline = (tick % 3 == 0)
                     )
+                    consecutiveFailures = if (ok) 0 else (consecutiveFailures + 1).coerceAtMost(3)
                     tick++
                 }
-                delay(1000L)
+                val delayMs = when (consecutiveFailures) {
+                    0 -> 2_500L
+                    1 -> 5_000L
+                    2 -> 10_000L
+                    else -> 15_000L
+                }
+                delay(delayMs)
             }
         }
     }
@@ -1206,12 +1165,12 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                         appendLog(
                             LogDirection.ERR,
                             "BLYNK",
-                            "V$vPin belum merespons (${pulseRes.exceptionOrNull()?.message ?: "gangguan"}), menjalankan cadangan V1–V8"
+                            "Perintah utama belum merespons (${pulseRes.exceptionOrNull()?.message ?: "gangguan"}), menjalankan cadangan"
                         )
                     }
 
                     if (needFallback) {
-                        appendLog(LogDirection.SYS, "BLYNK", "Sinkron bertahap V1–V8 ($actionLabel)")
+                        appendLog(LogDirection.SYS, "BLYNK", "Menjalankan bertahap ($actionLabel)")
                         var failures = 0
                         for (idx in 0 until FirmwareSpec.RELAY_COUNT) {
                             val current = _uiState.value.channels.getOrNull(idx) ?: continue
@@ -1256,20 +1215,20 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         when (state.controlMode) {
             ControlMode.BLUETOOTH -> {
                 if (state.btConnectionState !is ConnectionState.Connected) {
-                    _snackbarMessages.tryEmit("Hubungkan Bluetooth terlebih dahulu untuk memulai ulang ESP32")
+                    _snackbarMessages.tryEmit("Hubungkan BT terlebih dahulu untuk memulai ulang perangkat")
                     return
                 }
                 viewModelScope.launch {
                     _uiState.update { it.copy(isSystemActionRunning = true) }
                     val firstOk = sendBtCommand(BtCommand.Reboot)
                     if (firstOk) {
-                        // Automatically send 2nd confirmation byte within ESP32's 5s safety window
+                        // Automatically send 2nd confirmation byte within firmware's 5s safety window
                         delay(450L)
                         if (_uiState.value.btConnectionState is ConnectionState.Connected) {
                             btManager.sendTypedCommand(BtCommand.Reboot)
                         }
-                        appendLog(LogDirection.SYS, "BT", "Perintah mulai ulang ESP32 dikirim")
-                        _snackbarMessages.tryEmit("ESP32 sedang memulai ulang…")
+                        appendLog(LogDirection.SYS, "BT", "Perintah mulai ulang perangkat dikirim")
+                        _snackbarMessages.tryEmit("Perangkat sedang memulai ulang…")
                     }
                     _uiState.update { it.copy(isSystemActionRunning = false) }
                 }
@@ -1281,7 +1240,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 viewModelScope.launch {
                     _uiState.update { it.copy(isSystemActionRunning = true) }
-                    appendLog(LogDirection.TX, "BLYNK", "KIRIM 2× V${FirmwareSpec.VPIN_REBOOT} (MULAI ULANG)")
+                    appendLog(LogDirection.TX, "BLYNK", "Mengirim perintah mulai ulang perangkat")
                     val firstRes = blynkClient.pulseVirtualPin(
                         state.blynkHost,
                         state.blynkToken,
@@ -1296,8 +1255,8 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                             skipPreLow = true
                         )
                         secondRes.onSuccess {
-                            appendLog(LogDirection.SYS, "BLYNK", "Perintah mulai ulang ESP32 dikonfirmasi lewat Blynk")
-                            _snackbarMessages.tryEmit("ESP32 sedang memulai ulang lewat Blynk…")
+                            appendLog(LogDirection.SYS, "BLYNK", "Perintah mulai ulang perangkat dikonfirmasi")
+                            _snackbarMessages.tryEmit("Perangkat sedang memulai ulang lewat Blynk…")
                         }.onFailure { err ->
                             appendLog(LogDirection.ERR, "BLYNK", err.message ?: "Mulai ulang lewat Blynk gagal")
                             _snackbarMessages.tryEmit(err.message ?: "Mulai ulang lewat Blynk gagal")
@@ -1320,20 +1279,20 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         when (state.controlMode) {
             ControlMode.BLUETOOTH -> {
                 if (state.btConnectionState !is ConnectionState.Connected) {
-                    _snackbarMessages.tryEmit("Hubungkan Bluetooth terlebih dahulu untuk membuka penyiapan Wi-Fi ${FirmwareSpec.AP_SSID}")
+                    _snackbarMessages.tryEmit("Hubungkan BT terlebih dahulu untuk membuka atur Wi-Fi ${FirmwareSpec.AP_SSID}")
                     return
                 }
                 viewModelScope.launch {
                     _uiState.update { it.copy(isSystemActionRunning = true) }
                     val firstOk = sendBtCommand(BtCommand.WifiSetup)
                     if (firstOk) {
-                        // Automatically send 2nd confirmation byte within ESP32's 5s safety window
+                        // Automatically send 2nd confirmation byte within firmware's 5s safety window
                         delay(450L)
                         if (_uiState.value.btConnectionState is ConnectionState.Connected) {
                             btManager.sendTypedCommand(BtCommand.WifiSetup)
                         }
-                        appendLog(LogDirection.SYS, "BT", "ESP32 memulai ulang ke penyiapan Wi-Fi ${FirmwareSpec.AP_SSID}")
-                        _snackbarMessages.tryEmit("ESP32 membuka penyiapan Wi-Fi ${FirmwareSpec.AP_SSID}. Hubungkan ponsel ke Wi-Fi ${FirmwareSpec.AP_SSID}.")
+                        appendLog(LogDirection.SYS, "BT", "Perangkat membuka jaringan ${FirmwareSpec.AP_SSID}")
+                        _snackbarMessages.tryEmit("Perangkat membuka jaringan ${FirmwareSpec.AP_SSID}. Hubungkan ponsel ke Wi-Fi ${FirmwareSpec.AP_SSID}.")
                     }
                     _uiState.update { it.copy(isSystemActionRunning = false) }
                 }
@@ -1345,7 +1304,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 }
                 viewModelScope.launch {
                     _uiState.update { it.copy(isSystemActionRunning = true) }
-                    appendLog(LogDirection.TX, "BLYNK", "KIRIM 2× V${FirmwareSpec.VPIN_WIFI_SETUP} (PENYIAPAN WI-FI)")
+                    appendLog(LogDirection.TX, "BLYNK", "Mengirim perintah atur ulang Wi-Fi")
                     val firstRes = blynkClient.pulseVirtualPin(
                         state.blynkHost,
                         state.blynkToken,
@@ -1360,8 +1319,8 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                             skipPreLow = true
                         )
                         secondRes.onSuccess {
-                            appendLog(LogDirection.SYS, "BLYNK", "ESP32 memulai ulang ke penyiapan Wi-Fi ${FirmwareSpec.AP_SSID}")
-                            _snackbarMessages.tryEmit("ESP32 membuka penyiapan Wi-Fi ${FirmwareSpec.AP_SSID}. Hubungkan ponsel ke Wi-Fi ${FirmwareSpec.AP_SSID}.")
+                            appendLog(LogDirection.SYS, "BLYNK", "Perangkat membuka jaringan ${FirmwareSpec.AP_SSID}")
+                            _snackbarMessages.tryEmit("Perangkat membuka jaringan ${FirmwareSpec.AP_SSID}. Hubungkan ponsel ke Wi-Fi ${FirmwareSpec.AP_SSID}.")
                         }.onFailure { err ->
                             appendLog(LogDirection.ERR, "BLYNK", err.message ?: "Perintah penyiapan Wi-Fi lewat Blynk gagal")
                             _snackbarMessages.tryEmit(err.message ?: "Perintah penyiapan Wi-Fi lewat Blynk gagal")
@@ -1416,7 +1375,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             res.onSuccess {
                 settingsRepository.saveBlynkConfig(_uiState.value.blynkHost, cleanToken)
                 _uiState.update { it.copy(apState = ApProvisioningState.Saved) }
-                appendLog(LogDirection.SYS, "AP", "Pengaturan tersimpan! ESP32 memulai ulang ke mode normal.")
+                appendLog(LogDirection.SYS, "AP", "Pengaturan tersimpan! Perangkat memulai ulang ke mode normal.")
                 _snackbarMessages.tryEmit("Pengaturan tersimpan! Hubungkan kembali ponsel ke Wi-Fi rumah.")
             }.onFailure { err ->
                 val msg = err.message ?: "Gagal mengirim pengaturan ke alat"
@@ -1441,7 +1400,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             if (_uiState.value.btConnectionState is ConnectionState.Connected) {
                 btManager.sendTypedCommand(BtCommand.QueryLocalIp)
             }
-            appendLog(LogDirection.SYS, "OTA", "Mencari ESP32 (${FirmwareSpec.DEFAULT_OTA_HOST}) di Wi-Fi rumah…")
+            appendLog(LogDirection.SYS, "OTA", "Mencari perangkat (${FirmwareSpec.DEFAULT_OTA_HOST}) di Wi-Fi rumah…")
             val discovered = localOtaClient.discoverEsp32OnWifi(getApplication())
             discovered.onSuccess { ipOrHost ->
                 settingsRepository.saveLastOtaHost(ipOrHost)
@@ -1481,7 +1440,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 appendLog(
                     LogDirection.SYS,
                     "OTA",
-                    "$targetHost tidak merespons, mencari IP dinamis ESP32 otomatis…"
+                    "$targetHost tidak merespons, mencari alamat IP perangkat otomatis…"
                 )
                 val hostBeforeBt = _uiState.value.otaHost
                 if (_uiState.value.btConnectionState is ConnectionState.Connected) {
@@ -1510,9 +1469,9 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     )
                 }
                 appendLog(LogDirection.RX, "OTA", "Siap diperbarui: ${info.hostname} v${info.firmwareVersion} (${info.ipAddress})")
-                _snackbarMessages.tryEmit("ESP32 terdeteksi di Wi-Fi (${info.ipAddress} • v${info.firmwareVersion})")
+                _snackbarMessages.tryEmit("Perangkat terdeteksi di Wi-Fi (${info.ipAddress} • v${info.firmwareVersion})")
             }.onFailure { err ->
-                val msg = err.message ?: "Gagal menghubungi ESP32 di Wi-Fi lokal"
+                val msg = err.message ?: "Gagal menghubungi perangkat di Wi-Fi lokal"
                 _uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
                 appendLog(LogDirection.ERR, "OTA", msg)
             }

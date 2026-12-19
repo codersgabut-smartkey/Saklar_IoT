@@ -116,4 +116,31 @@ class AppUpdateClientTest {
             )
         )
     }
+
+    @Test
+    fun parseReleaseJson_extractsAndVerifiesSha256Digest() {
+        val validHex = "0537a45258276b762da2487512840eb9a5307c1afc94895f3ebed076be4b7187"
+        val json = """
+            {
+              "tag_name": "v1.0.6",
+              "name": "Smart Switch Sarama v1.0.6",
+              "html_url": "https://github.com/codersgabut-smartkey/Saklar_IoT/releases/tag/v1.0.6",
+              "body": "versionName: 1.0.6\nversionCode: 7",
+              "assets": [
+                {
+                  "name": "SmartSwitch-Sarama-release.apk",
+                  "size": 12771715,
+                  "digest": "sha256:$validHex",
+                  "browser_download_url": "https://github.com/codersgabut-smartkey/Saklar_IoT/releases/download/v1.0.6/SmartSwitch-Sarama-release.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val release = client.parseReleaseJson(json).getOrThrow()
+        assertEquals(validHex, release.sha256Digest)
+        assertTrue(client.verifySha256Match(validHex, validHex.uppercase()))
+        assertFalse(client.verifySha256Match(validHex, "f".repeat(64)))
+        assertNull(client.extractSha256Digest("md5:1234"))
+    }
 }

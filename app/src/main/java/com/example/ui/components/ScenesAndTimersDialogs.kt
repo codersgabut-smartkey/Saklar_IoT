@@ -185,9 +185,9 @@ fun SceneEditorDialog(
                                         color = cs.onSurface
                                     )
                                     Text(
-                                        text = "Saklar ${ch.channelNumber} • BT ${ch.btOnChar}/${ch.btOffChar} • Blynk ${ch.virtualPinLabel}",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                        color = cs.onSurfaceVariant
+                                        text = if (checked) "Akan dinyalakan" else "Akan dimatikan",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (checked) cs.primary else cs.onSurfaceVariant
                                     )
                                 }
                                 Switch(

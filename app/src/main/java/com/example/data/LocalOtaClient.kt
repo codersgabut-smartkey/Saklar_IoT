@@ -68,7 +68,7 @@ class LocalOtaClient {
 
         if (cleaned.isEmpty()) {
             return Result.failure(
-                IllegalArgumentException("Masukkan alamat IP ESP32 atau ${FirmwareSpec.DEFAULT_OTA_HOST}")
+                IllegalArgumentException("Masukkan alamat IP perangkat atau ${FirmwareSpec.DEFAULT_OTA_HOST}")
             )
         }
 
@@ -88,7 +88,7 @@ class LocalOtaClient {
     fun validateFirmwareBinary(fileName: String, bytes: ByteArray): Result<Unit> {
         if (bytes.size < MIN_FIRMWARE_BYTES) {
             return Result.failure(
-                IllegalArgumentException("Ukuran berkas terlalu kecil (${bytes.size} byte) untuk perangkat ESP32.")
+                IllegalArgumentException("Ukuran berkas terlalu kecil (${bytes.size} byte) untuk perangkat ini.")
             )
         }
         if (bytes.size > MAX_FIRMWARE_BYTES) {
@@ -100,7 +100,7 @@ class LocalOtaClient {
         if (magic != ESP32_IMAGE_MAGIC_BYTE) {
             return Result.failure(
                 IllegalArgumentException(
-                    "Berkas \"$fileName\" bukan berkas sistem ESP32 (.bin) yang valid. Gunakan hasil kompilasi biner dari Arduino IDE."
+                    "Berkas \"$fileName\" bukan berkas pembaruan (.bin) yang valid."
                 )
             )
         }
@@ -125,7 +125,7 @@ class LocalOtaClient {
             onFailure = {
                 Result.failure(
                     IOException(
-                        "Perangkat belum ditemukan otomatis di Wi-Fi ini. Pastikan ponsel dan ESP32 di Wi-Fi yang sama, atau ketik IP ESP32 secara manual."
+                        "Perangkat belum ditemukan otomatis di Wi-Fi ini. Pastikan ponsel dan perangkat di Wi-Fi yang sama, atau ketik alamat IP secara manual."
                     )
                 )
             }
@@ -144,7 +144,7 @@ class LocalOtaClient {
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
-                        IOException("Perangkat tidak merespons layanan pembaruan (HTTP ${response.code}). Pastikan ESP32 sudah memakai versi v2.3.0 terbaru.")
+                        IOException("Perangkat tidak merespons layanan pembaruan (HTTP ${response.code}).")
                     )
                 }
                 val json = JSONObject(body)
@@ -161,7 +161,7 @@ class LocalOtaClient {
         } catch (e: Exception) {
             Result.failure(
                 IOException(
-                    "Tidak dapat menjangkau $safeHost. Pastikan ponsel dan ESP32 terhubung ke Wi-Fi rumah yang sama.",
+                    "Tidak dapat menjangkau $safeHost. Pastikan ponsel dan perangkat terhubung ke Wi-Fi rumah yang sama.",
                     e
                 )
             )
@@ -207,7 +207,7 @@ class LocalOtaClient {
                     val msg = runCatching {
                         JSONObject(body).optString("message")
                     }.getOrNull()?.takeIf { it.isNotBlank() }
-                        ?: "Sistem alat berhasil diperbarui! ESP32 sedang memulai ulang…"
+                        ?: "Pembaruan berhasil! Perangkat sedang memulai ulang…"
                     Result.success(msg)
                 } else {
                     val err = runCatching {
@@ -220,14 +220,14 @@ class LocalOtaClient {
         } catch (e: EOFException) {
             if (lastReportedPct >= 95) {
                 onProgress(100)
-                Result.success("Berkas pembaruan berhasil dikirim! ESP32 sedang memulai ulang…")
+                Result.success("Berkas pembaruan berhasil dikirim! Perangkat sedang memulai ulang…")
             } else {
                 Result.failure(IOException("Koneksi terputus saat mengirim berkas ($lastReportedPct%).", e))
             }
         } catch (e: SocketException) {
             if (lastReportedPct >= 95) {
                 onProgress(100)
-                Result.success("Berkas pembaruan berhasil dikirim! ESP32 sedang memulai ulang…")
+                Result.success("Berkas pembaruan berhasil dikirim! Perangkat sedang memulai ulang…")
             } else {
                 Result.failure(IOException("Koneksi Wi-Fi ke $safeHost terputus saat pembaruan.", e))
             }

@@ -23,8 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FilterListOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -104,7 +102,6 @@ fun ControlDashboardScreen(
     var safetyLocked by rememberSaveable { mutableStateOf(true) }
     var lockHintHighlighted by remember { mutableStateOf(false) }
     var pendingChannels by remember { mutableStateOf<Set<Int>>(emptySet()) }
-    var selectedRoomKey by rememberSaveable { mutableStateOf("ALL") }
 
     var editingChannel by remember { mutableStateOf<RelayChannel?>(null) }
     var timerChannel by remember { mutableStateOf<RelayChannel?>(null) }
@@ -121,14 +118,6 @@ fun ControlDashboardScreen(
     val topGlow by animateColorAsState(targetValue = topGlowTarget, label = "cockpit_top_glow")
     val bgBrush = remember(cs.background, topGlow) {
         Brush.verticalGradient(colors = listOf(topGlow, cs.background, cs.background))
-    }
-
-    val selectedRoom = remember(selectedRoomKey) {
-        if (selectedRoomKey == "ALL") null else RelayRoom.fromKey(selectedRoomKey)
-    }
-    val displayedChannels = remember(state.channels, selectedRoom) {
-        if (selectedRoom == null) state.channels
-        else state.channels.filter { it.room == selectedRoom }
     }
     val canQuickReconnectBt = !isBlynkMode &&
         state.isBluetoothEnabled &&
@@ -200,104 +189,54 @@ fun ControlDashboardScreen(
                 onSync = onSync
             )
 
-            // Group Filter Chip Rail (Semua | Grup 1–4)
-            RoomFilterChipRow(
-                channels = state.channels,
-                selectedRoomKey = selectedRoomKey,
-                accent = accent,
-                onAccent = onAccent,
-                onSelectRoomKey = { key ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    selectedRoomKey = key
-                }
-            )
-
             // Uniform 2x4 (phone) / 4x2 (tablet) 8-Channel Relay Grid
             val isOffline = !state.isActiveTransportConnected
-            if (displayedChannels.isEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = cs.surfaceContainerLow,
-                    border = BorderStroke(1.dp, cs.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp)
-                ) {
-                    Column(
+            val rows = state.channels.chunked(columns)
+            val fillRowsVertically = !isCompactHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (fillRowsVertically) Modifier.weight(1f) else Modifier),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rows.forEach { rowChannels ->
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .then(
+                                if (fillRowsVertically) Modifier.weight(1f)
+                                else Modifier.height(114.dp)
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FilterListOff,
-                            contentDescription = null,
-                            tint = cs.onSurfaceVariant,
-                            modifier = Modifier.size(26.dp)
-                        )
-                        Text(
-                            text = "Belum ada saklar di grup ini",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = cs.onSurface
-                        )
-                        FilledTonalButton(
-                            onClick = { selectedRoomKey = "ALL" },
-                            shape = CircleShape,
-                            modifier = Modifier.height(48.dp)
-                        ) {
-                            Text("Tampilkan Semua")
-                        }
-                    }
-                }
-            } else {
-                val rows = displayedChannels.chunked(columns)
-                val fillRowsVertically = !isCompactHeight && selectedRoom == null
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (fillRowsVertically) Modifier.weight(1f) else Modifier),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    rows.forEach { rowChannels ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (fillRowsVertically) Modifier.weight(1f)
-                                    else Modifier.height(112.dp)
-                                ),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            rowChannels.forEach { channel ->
-                                val isPending = state.isSequencing || (channel.index in pendingChannels)
-                                RelaySwitchTile(
-                                    channel = channel,
-                                    timer = state.activeTimers[channel.index],
-                                    controlMode = state.controlMode,
-                                    enabled = !state.isSequencing && !state.isSystemActionRunning,
-                                    isPending = isPending,
-                                    isOffline = isOffline,
-                                    onToggle = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        if (state.isActiveTransportConnected) {
-                                            pendingChannels = pendingChannels + channel.index
-                                            scope.launch {
-                                                delay(450L)
-                                                pendingChannels = pendingChannels - channel.index
-                                            }
+                        rowChannels.forEach { channel ->
+                            val isPending = state.isSequencing || (channel.index in pendingChannels)
+                            RelaySwitchTile(
+                                channel = channel,
+                                timer = state.activeTimers[channel.index],
+                                controlMode = state.controlMode,
+                                enabled = !state.isSequencing && !state.isSystemActionRunning,
+                                isPending = isPending,
+                                isOffline = isOffline,
+                                onToggle = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (state.isActiveTransportConnected) {
+                                        pendingChannels = pendingChannels + channel.index
+                                        scope.launch {
+                                            delay(450L)
+                                            pendingChannels = pendingChannels - channel.index
                                         }
-                                        onToggleRelay(channel.index)
-                                    },
-                                    onConfigure = { editingChannel = channel },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                )
-                            }
-                            repeat(columns - rowChannels.size) {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
+                                    }
+                                    onToggleRelay(channel.index)
+                                },
+                                onConfigure = { editingChannel = channel },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        }
+                        repeat(columns - rowChannels.size) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -357,135 +296,5 @@ fun ControlDashboardScreen(
             onSetTimer = { mins, turnOn -> onSetTimer(target.index, mins, turnOn) },
             onCancelTimer = { onCancelTimer(target.index) }
         )
-    }
-}
-
-@Composable
-private fun RoomFilterChipRow(
-    channels: List<RelayChannel>,
-    selectedRoomKey: String,
-    accent: androidx.compose.ui.graphics.Color,
-    onAccent: androidx.compose.ui.graphics.Color,
-    onSelectRoomKey: (String) -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    val counts = remember(channels) {
-        channels.groupingBy { it.room }.eachCount()
-    }
-    val onCounts = remember(channels) {
-        channels.filter { it.isOn }.groupingBy { it.room }.eachCount()
-    }
-    val totalOn = remember(channels) { channels.count { it.isOn } }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FilterPillChip(
-            label = "Semua",
-            badgeText = "$totalOn/${channels.size}",
-            selected = selectedRoomKey == "ALL",
-            accent = accent,
-            onAccent = onAccent,
-            testTag = "room_filter_all",
-            onClick = { onSelectRoomKey("ALL") }
-        )
-        RelayRoom.entries.forEach { room ->
-            val count = counts[room] ?: 0
-            val activeCount = onCounts[room] ?: 0
-            FilterPillChip(
-                label = room.label,
-                badgeText = if (count > 0) "$activeCount/$count" else "0",
-                selected = selectedRoomKey == room.key,
-                accent = accent,
-                onAccent = onAccent,
-                testTag = "room_filter_${room.key}",
-                onClick = { onSelectRoomKey(room.key) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun FilterPillChip(
-    label: String,
-    badgeText: String,
-    selected: Boolean,
-    accent: androidx.compose.ui.graphics.Color,
-    onAccent: androidx.compose.ui.graphics.Color,
-    testTag: String,
-    onClick: () -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val bg by animateColorAsState(
-        targetValue = if (selected) accent else cs.surface,
-        label = "room_chip_bg_$testTag"
-    )
-    val fg by animateColorAsState(
-        targetValue = if (selected) onAccent else cs.onSurface,
-        label = "room_chip_fg_$testTag"
-    )
-    val border by animateColorAsState(
-        targetValue = if (selected) accent else cs.outlineVariant,
-        label = "room_chip_border_$testTag"
-    )
-
-    Box(
-        modifier = Modifier
-            .height(48.dp)
-            .tactilePressScale(interaction, pressedScale = 0.95f)
-            .clickable(
-                interactionSource = interaction,
-                indication = ripple(bounded = false, color = accent),
-                role = Role.Tab,
-                onClick = onClick
-            )
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = bg,
-            border = BorderStroke(1.dp, border)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                    ),
-                    color = fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(
-                            if (selected) onAccent.copy(alpha = 0.22f)
-                            else cs.surfaceContainerHigh
-                        )
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = if (selected) onAccent else cs.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-            }
-        }
     }
 }

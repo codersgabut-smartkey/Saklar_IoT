@@ -19,6 +19,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -49,6 +50,7 @@ class AppUpdateClient(
         private val VERSION_CODE_REGEX = Regex("""(?i)\bversionCode\s*[:=]\s*(\d+)""")
         private val VERSION_NAME_REGEX = Regex("""(?i)\bversionName\s*[:=]\s*v?([0-9]+(?:\.[0-9]+){1,2})""")
         private val SEMVER_REGEX = Regex("""v?(\d+\.\d+(?:\.\d+)?)""")
+        private val SHA256_HEX_REGEX = Regex("""^(?:sha256:)?([0-9a-fA-F]{64})$""")
     }
 
     private val client: OkHttpClient by lazy {
@@ -101,8 +103,8 @@ class AppUpdateClient(
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val message = when (response.code) {
-                        404 -> "Belum ada rilis APK yang dipublikasikan di GitHub."
-                        403, 429 -> "Batas permintaan GitHub tercapai sementara. Coba lagi beberapa menit lagi."
+                        404 -> "Pembaruan aplikasi belum tersedia saat ini."
+                        403, 429 -> "Server pembaruan sedang sibuk. Coba lagi beberapa menit lagi."
                         else -> "Gagal memeriksa pembaruan aplikasi (HTTP ${response.code})."
                     }
                     return Result.failure(IOException(message))
@@ -111,7 +113,7 @@ class AppUpdateClient(
             }
         } catch (e: Exception) {
             Result.failure(
-                IOException("Tidak dapat terhubung ke GitHub. Periksa koneksi internet Anda.", e)
+                IOException("Tidak dapat terhubung ke server pembaruan. Periksa koneksi internet Anda.", e)
             )
         }
     }
@@ -131,6 +133,7 @@ class AppUpdateClient(
             var apkSize = 0L
             var apkDownloadUrl: String? = null
             var apkUpdatedAt = publishedAt
+            var apkSha256: String? = null
 
             if (assets != null) {
                 for (i in 0 until assets.length()) {
@@ -142,6 +145,7 @@ class AppUpdateClient(
                     apkName = name
                     apkSize = asset.optLong("size", 0L).coerceAtLeast(0L)
                     apkDownloadUrl = candidateUrl
+                    apkSha256 = extractSha256Digest(asset.optString("digest").trim())
                     val assetUpdated = asset.optString("updated_at").trim()
                     if (assetUpdated.isNotBlank()) {
                         apkUpdatedAt = assetUpdated
@@ -174,11 +178,12 @@ class AppUpdateClient(
                     releasePageUrl = htmlUrl,
                     publishedAtUtc = apkUpdatedAt.ifBlank { publishedAt },
                     updatedAtEpochMs = updatedEpochMs,
-                    releaseNotes = notes
+                    releaseNotes = notes,
+                    sha256Digest = apkSha256
                 )
             )
         } catch (e: Exception) {
-            Result.failure(IOException("Format data rilis GitHub tidak valid.", e))
+            Result.failure(IOException("Format data pembaruan tidak valid.", e))
         }
     }
 
@@ -250,7 +255,7 @@ class AppUpdateClient(
         onProgress: (progressPct: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         val safeUrl = validateOfficialGithubUrl(release.apkDownloadUrl)
-            ?: return@withContext Result.failure(IOException("Tautan unduhan APK bukan dari GitHub resmi."))
+            ?: return@withContext Result.failure(IOException("Tautan unduhan pembaruan tidak valid."))
 
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val partFile = File(updatesDir, "smart_switch_update.apk.part")
@@ -270,7 +275,7 @@ class AppUpdateClient(
                 val finalUrl = response.request.url.toString()
                 if (validateOfficialGithubUrl(finalUrl) == null) {
                     return@withContext Result.failure(
-                        IOException("Pengalihan unduhan ditolak karena bukan dari domain GitHub resmi.")
+                        IOException("Pengalihan unduhan ditolak karena sumber tidak dikenali.")
                     )
                 }
                 if (!response.isSuccessful) {
@@ -283,6 +288,7 @@ class AppUpdateClient(
                     ?: return@withContext Result.failure(IOException("Isi berkas APK kosong."))
                 val totalBytes = body.contentLength().takeIf { it > 0L } ?: release.apkSizeBytes.coerceAtLeast(0L)
 
+                val sha256 = MessageDigest.getInstance("SHA-256")
                 var downloadedBytes = 0L
                 var lastPct = -1
                 var lastEmitMs = 0L
@@ -294,6 +300,7 @@ class AppUpdateClient(
                             val read = input.read(buffer)
                             if (read == -1) break
                             output.write(buffer, 0, read)
+                            sha256.update(buffer, 0, read)
                             downloadedBytes += read
                             val now = System.currentTimeMillis()
                             val pct = if (totalBytes > 0L) {
@@ -316,6 +323,17 @@ class AppUpdateClient(
                     return@withContext Result.failure(
                         IOException("Berkas yang diunduh bukan APK yang valid.")
                     )
+                }
+
+                val expectedSha = release.sha256Digest?.let { extractSha256Digest(it) }
+                if (expectedSha != null) {
+                    val actualSha = sha256.digest().toHexLower()
+                    if (!verifySha256Match(expectedSha, actualSha)) {
+                        runCatching { partFile.delete() }
+                        return@withContext Result.failure(
+                            IOException("Integritas berkas APK tidak cocok (SHA-256). Silakan unduh ulang.")
+                        )
+                    }
                 }
 
                 if (!partFile.renameTo(finalFile)) {
@@ -393,6 +411,28 @@ class AppUpdateClient(
                 header[2] == 0x03.toByte() &&
                 header[3] == 0x04.toByte()
         }.getOrDefault(false)
+    }
+
+    internal fun extractSha256Digest(raw: String): String? {
+        val match = SHA256_HEX_REGEX.matchEntire(raw.trim()) ?: return null
+        return match.groupValues[1].lowercase(Locale.US)
+    }
+
+    internal fun verifySha256Match(expectedHex: String, actualHex: String): Boolean {
+        val a = extractSha256Digest(expectedHex)?.toByteArray(Charsets.US_ASCII) ?: return false
+        val b = extractSha256Digest(actualHex)?.toByteArray(Charsets.US_ASCII) ?: return false
+        return MessageDigest.isEqual(a, b)
+    }
+
+    private fun ByteArray.toHexLower(): String {
+        val out = CharArray(size * 2)
+        val hex = "0123456789abcdef"
+        for (i in indices) {
+            val v = this[i].toInt() and 0xFF
+            out[i * 2] = hex[v ushr 4]
+            out[i * 2 + 1] = hex[v and 0x0F]
+        }
+        return String(out)
     }
 
     internal fun parseIso8601UtcMillis(isoUtc: String): Long {

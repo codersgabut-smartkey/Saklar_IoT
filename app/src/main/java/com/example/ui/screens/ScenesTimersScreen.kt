@@ -536,9 +536,9 @@ fun ScenesTimersScreen(
                                                         modifier = Modifier.size(15.dp)
                                                     )
                                                     Text(
-                                                        text = activeTimer?.formattedRemaining ?: "S${ch.channelNumber}",
+                                                        text = activeTimer?.formattedRemaining ?: ch.name,
                                                         style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontFamily = JetBrainsMonoFontFamily,
+                                                            fontFamily = if (activeTimer != null) JetBrainsMonoFontFamily else MaterialTheme.typography.labelSmall.fontFamily,
                                                             fontWeight = FontWeight.Bold
                                                         ),
                                                         color = if (activeTimer != null) cs.tertiary else cs.onSurface,
@@ -584,7 +584,7 @@ fun ScenesTimersScreen(
                     OemStatusBanner(
                         state = OemVisualState.IDLE,
                         title = "Belum Ada Skenario",
-                        subtitle = "Ketuk tombol + Skenario untuk mengatur grup saklar."
+                        subtitle = "Ketuk tombol + Skenario untuk membuat rangkaian saklar."
                     )
                 }
             } else {

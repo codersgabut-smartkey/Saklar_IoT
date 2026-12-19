@@ -103,7 +103,7 @@ fun BluetoothConnectLayer(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Bluetooth / BLE (Lokal)",
+                            text = "BT (Lokal)",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = cs.onSurface
                         )
