@@ -56,8 +56,24 @@ jobs:
 
           OUT_BIN="dist/SmartSwitch_Sarama-v${FW_VERSION:-2.3.0}.bin"
           cp "$BIN_SRC" "$OUT_BIN"
+          BIN_SIZE="$(wc -c < "$OUT_BIN" | tr -d ' ')"
+          BIN_SHA256="$(sha256sum "$OUT_BIN" | awk '{print $1}')"
+          OUT_NAME="$(basename "$OUT_BIN")"
+          DL_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/latest-fw/${OUT_NAME}"
+          cat > dist/firmware-manifest.json <<EOF
+          {
+            "tagName": "latest-fw",
+            "version": "${FW_VERSION:-2.3.0}",
+            "fileName": "${OUT_NAME}",
+            "sizeBytes": ${BIN_SIZE},
+            "downloadUrl": "${DL_URL}",
+            "sha256Digest": "${BIN_SHA256}",
+            "releaseNotes": "Build otomatis ESP32 Core 2.0.17 (min_spiffs)"
+          }
+          EOF
           echo "bin_path=${OUT_BIN}" >> "$GITHUB_OUTPUT"
-          ls -lh "$OUT_BIN"
+          echo "manifest_path=dist/firmware-manifest.json" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT_BIN" dist/firmware-manifest.json
 
       - name: Upload Firmware Artifact
         uses: actions/upload-artifact@v4
@@ -73,8 +89,9 @@ jobs:
           TAG="latest-fw"
           FW_VERSION="${{ steps.compile.outputs.fw_version }}"
           BIN_PATH="${{ steps.compile.outputs.bin_path }}"
+          MANIFEST_PATH="${{ steps.compile.outputs.manifest_path }}"
           SHORT_SHA="${GITHUB_SHA::7}"
-          NOTES="$(printf 'Firmware ESP32 Smart Switch Sarama hasil build otomatis GitHub Actions.\nFW_VERSION: %s\nPartition: min_spiffs (dual OTA)\nCommit: %s' "${FW_VERSION}" "${SHORT_SHA}")"
+          NOTES="$(printf 'Firmware ESP32 Smart Switch Sarama hasil build otomatis GitHub Actions.\nFW_VERSION: %s\nCore: esp32@2.0.17 | Partition: min_spiffs (dual OTA)\nCommit: %s' "${FW_VERSION}" "${SHORT_SHA}")"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Hapus aset .bin lama agar tidak menumpuk lebih dari 1 berkas firmware
@@ -82,10 +99,10 @@ jobs:
             for asset in $OLD_ASSETS; do
               gh release delete-asset "$TAG" "$asset" --yes || true
             done
-            gh release upload "$TAG" "$BIN_PATH" --clobber
+            gh release upload "$TAG" "$BIN_PATH" "$MANIFEST_PATH" --clobber
             gh release edit "$TAG" --title "Smart Switch Sarama — Latest Firmware v${FW_VERSION}" --notes "$NOTES"
           else
-            gh release create "$TAG" "$BIN_PATH" \
+            gh release create "$TAG" "$BIN_PATH" "$MANIFEST_PATH" \
               --target "$GITHUB_SHA" \
               --title "Smart Switch Sarama — Latest Firmware v${FW_VERSION}" \
               --notes "$NOTES" \

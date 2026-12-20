@@ -53,6 +53,12 @@ class FirmwareUpdateClient(
     }
 
     suspend fun fetchLatestFirmware(): Result<FirmwareReleaseInfo> = withContext(Dispatchers.IO) {
+        // 1. Prefer direct CDN manifest (no GitHub API 60 req/hr rate limit)
+        val manifestUrl = "https://github.com/$owner/$repo/releases/download/$releaseTag/firmware-manifest.json"
+        val manifestResult = fetchFromManifest(manifestUrl)
+        if (manifestResult.isSuccess) return@withContext manifestResult
+
+        // 2. Fallback to GitHub Releases REST API
         val tagUrl = "https://api.github.com/repos/$owner/$repo/releases/tags/$releaseTag"
         val primary = fetchFromEndpoint(tagUrl)
         if (primary.isSuccess) return@withContext primary
@@ -62,6 +68,54 @@ class FirmwareUpdateClient(
         if (fallback.isSuccess) return@withContext fallback
 
         primary
+    }
+
+    private fun fetchFromManifest(url: String): Result<FirmwareReleaseInfo> {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "SmartSwitch-Sarama-Android")
+            .get()
+            .build()
+
+        return try {
+            downloadClient.newCall(request).execute().use { response ->
+                val finalUrl = response.request.url.toString()
+                if (!isAllowedDownloadUrl(finalUrl) || !response.isSuccessful) {
+                    return Result.failure(IOException("Manifest firmware belum tersedia (HTTP ${response.code})."))
+                }
+                val body = response.body?.string().orEmpty()
+                parseManifestJson(body)
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("Gagal membaca manifest firmware.", e))
+        }
+    }
+
+    internal fun parseManifestJson(rawJson: String): Result<FirmwareReleaseInfo> = runCatching {
+        val json = JSONObject(rawJson)
+        val fileName = json.optString("fileName").trim().ifBlank { "firmware.bin" }
+        val downloadUrl = json.optString("downloadUrl").trim()
+        if (!isAllowedDownloadUrl(downloadUrl)) {
+            throw IOException("Tautan unduhan manifest tidak diizinkan.")
+        }
+        val sizeBytes = json.optLong("sizeBytes", 0L)
+        if (sizeBytes > MAX_FIRMWARE_BYTES) {
+            throw IOException("Ukuran berkas firmware melebihi batas maksimum 4 MB.")
+        }
+        val rawDigest = json.optString("sha256Digest").trim()
+        val sha256 = SHA256_REGEX.matchEntire(rawDigest)?.groupValues?.getOrNull(1)?.lowercase()
+        val version = json.optString("version").trim().ifBlank {
+            extractVersion(fileName) ?: releaseTag
+        }
+        FirmwareReleaseInfo(
+            tagName = json.optString("tagName").trim().ifBlank { releaseTag },
+            version = version,
+            fileName = fileName,
+            sizeBytes = sizeBytes,
+            downloadUrl = downloadUrl,
+            releaseNotes = json.optString("releaseNotes").trim(),
+            sha256Digest = sha256
+        )
     }
 
     private fun fetchFromEndpoint(url: String): Result<FirmwareReleaseInfo> {
