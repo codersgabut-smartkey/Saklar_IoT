@@ -1,11 +1,8 @@
 package id.sarama.smartiot.viewmodel
 
 import android.app.Application
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import id.sarama.smartiot.BuildConfig
 import id.sarama.smartiot.data.ApProvisioningClient
 import id.sarama.smartiot.data.AppPreferences
 import id.sarama.smartiot.data.AppUpdateClient
@@ -16,13 +13,11 @@ import id.sarama.smartiot.data.BtProtocolCodec
 import id.sarama.smartiot.data.DailyScheduleAlarmScheduler
 import id.sarama.smartiot.data.DeviceScheduleSyncClient
 import id.sarama.smartiot.data.FirmwareUpdateClient
-import id.sarama.smartiot.data.InstallLaunchResult
 import id.sarama.smartiot.data.LocalOtaClient
 import id.sarama.smartiot.data.SettingsRepository
 import id.sarama.smartiot.model.ApProvisioningState
 import id.sarama.smartiot.model.AppReleaseInfo
 import id.sarama.smartiot.model.AppUpdateState
-import java.io.File
 import id.sarama.smartiot.model.BluetoothDeviceInfo
 import id.sarama.smartiot.model.BtProtocolEvent
 import id.sarama.smartiot.model.ChannelTimer
@@ -75,6 +70,31 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+
+    private val firmwareOtaController by lazy {
+        FirmwareOtaController(
+            app = getApplication(),
+            scope = viewModelScope,
+            uiState = _uiState,
+            localOtaClient = localOtaClient,
+            firmwareUpdateClient = firmwareUpdateClient,
+            btManager = btManager,
+            settingsRepository = settingsRepository,
+            appendLog = ::appendLog,
+            emitSnackbar = { msg -> _snackbarMessages.tryEmit(msg) }
+        )
+    }
+
+    private val appUpdateController by lazy {
+        AppUpdateController(
+            app = getApplication(),
+            scope = viewModelScope,
+            uiState = _uiState,
+            appUpdateClient = appUpdateClient,
+            appendLog = ::appendLog,
+            emitSnackbar = { msg -> _snackbarMessages.tryEmit(msg) }
+        )
+    }
 
     private val logIdCounter = AtomicLong(1L)
     private val timeFormatter = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -1422,363 +1442,39 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         _uiState.update { it.copy(apState = ApProvisioningState.Idle) }
     }
 
-    // ==================== LOCAL WIFI OTA FIRMWARE UPDATE ====================
+    // ==================== LOCAL WIFI OTA & CLOUD FIRMWARE UPDATE ====================
 
-    fun discoverLocalOtaDevice() {
-        if (_uiState.value.otaState is OtaUpdateState.Uploading) return
-        viewModelScope.launch {
-            val hostBeforeDiscovery = _uiState.value.otaHost
-            _uiState.update { it.copy(otaState = OtaUpdateState.Discovering) }
-            // Also request live local IP via Bluetooth if connected
-            if (_uiState.value.btConnectionState is ConnectionState.Connected) {
-                btManager.sendTypedCommand(BtCommand.QueryLocalIp)
-            }
-            appendLog(LogDirection.SYS, "OTA", "Mencari perangkat (${FirmwareSpec.DEFAULT_OTA_HOST}) di Wi-Fi rumah…")
-            val discovered = localOtaClient.discoverEsp32OnWifi(getApplication())
-            discovered.onSuccess { ipOrHost ->
-                settingsRepository.saveLastOtaHost(ipOrHost)
-                _uiState.update { it.copy(otaHost = ipOrHost) }
-                checkLocalOtaDevice(ipOrHost, allowAutoRediscover = false)
-            }.onFailure { err ->
-                // If Bluetooth just returned a fresh live LAN IP during discovery, verify it directly
-                val btUpdatedHost = _uiState.value.otaHost
-                if (btUpdatedHost.isNotBlank() &&
-                    btUpdatedHost != hostBeforeDiscovery &&
-                    btUpdatedHost != FirmwareSpec.DEFAULT_OTA_HOST
-                ) {
-                    checkLocalOtaDevice(btUpdatedHost, allowAutoRediscover = false)
-                } else {
-                    val msg = err.message ?: "Perangkat belum ditemukan di Wi-Fi lokal"
-                    _uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
-                    appendLog(LogDirection.ERR, "OTA", msg)
-                }
-            }
-        }
-    }
+    fun discoverLocalOtaDevice() = firmwareOtaController.discoverDevice()
 
     fun checkLocalOtaDevice(
         hostOverride: String? = null,
         allowAutoRediscover: Boolean = true
-    ) {
-        if (_uiState.value.otaState is OtaUpdateState.Uploading) return
-        val targetHost = (hostOverride ?: _uiState.value.otaHost).trim()
-        viewModelScope.launch {
-            _uiState.update { it.copy(otaState = OtaUpdateState.Checking) }
-            appendLog(LogDirection.TX, "OTA", "GET http://$targetHost/ota/info")
-            var res = localOtaClient.checkDeviceInfo(targetHost)
-            var activeHost = targetHost
-
-            // If dynamic DHCP IP changed (or .local needs NSD resolution), automatically rediscover
-            if (res.isFailure && allowAutoRediscover) {
-                appendLog(
-                    LogDirection.SYS,
-                    "OTA",
-                    "$targetHost tidak merespons, mencari alamat IP perangkat otomatis…"
-                )
-                val hostBeforeBt = _uiState.value.otaHost
-                if (_uiState.value.btConnectionState is ConnectionState.Connected) {
-                    btManager.sendTypedCommand(BtCommand.QueryLocalIp)
-                }
-                val rediscovered = localOtaClient.discoverEsp32OnWifi(getApplication()).getOrNull()
-                val btFreshIp = _uiState.value.otaHost.takeIf {
-                    it.isNotBlank() && it != hostBeforeBt && it != targetHost
-                }
-                val fallbackHost = rediscovered?.takeIf { it != targetHost } ?: btFreshIp
-                if (!fallbackHost.isNullOrBlank()) {
-                    activeHost = fallbackHost
-                    appendLog(LogDirection.TX, "OTA", "GET http://$activeHost/ota/info")
-                    res = localOtaClient.checkDeviceInfo(activeHost)
-                }
-            }
-
-            res.onSuccess { info ->
-                val resolvedHost = info.ipAddress.ifBlank { activeHost }
-                settingsRepository.saveLastOtaHost(resolvedHost)
-                _uiState.update {
-                    it.copy(
-                        otaHost = resolvedHost,
-                        detectedFirmwareVersion = info.firmwareVersion,
-                        otaState = OtaUpdateState.Ready(info)
-                    )
-                }
-                appendLog(LogDirection.RX, "OTA", "Siap diperbarui: ${info.hostname} v${info.firmwareVersion} (${info.ipAddress})")
-                _snackbarMessages.tryEmit("Perangkat terdeteksi di Wi-Fi (${info.ipAddress} • v${info.firmwareVersion})")
-            }.onFailure { err ->
-                val msg = err.message ?: "Gagal menghubungi perangkat di Wi-Fi lokal"
-                _uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
-                appendLog(LogDirection.ERR, "OTA", msg)
-            }
-        }
-    }
+    ) = firmwareOtaController.checkDevice(hostOverride, allowAutoRediscover)
 
     fun uploadLocalOtaFirmware(
         hostOrIp: String,
         fileName: String,
         bytes: ByteArray,
         otaToken: String = ""
-    ) {
-        if (_uiState.value.otaState is OtaUpdateState.Uploading) return
-        val targetHost = hostOrIp.trim()
-        viewModelScope.launch {
-            val validation = localOtaClient.validateFirmwareBinary(fileName, bytes)
-            if (validation.isFailure) {
-                val msg = validation.exceptionOrNull()?.message ?: "Berkas pembaruan tidak valid"
-                _uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
-                _snackbarMessages.tryEmit(msg)
-                return@launch
-            }
+    ) = firmwareOtaController.uploadFirmware(hostOrIp, fileName, bytes, otaToken)
 
-            settingsRepository.saveLastOtaHost(targetHost)
-            _uiState.update {
-                it.copy(
-                    otaHost = targetHost,
-                    otaState = OtaUpdateState.Uploading(progressPct = 0, fileName = fileName)
-                )
-            }
-            appendLog(LogDirection.TX, "OTA", "POST http://$targetHost/ota/update ($fileName, ${bytes.size / 1024} KB)")
+    fun resetLocalOtaState() = firmwareOtaController.resetState()
 
-            val res = localOtaClient.uploadFirmware(
-                hostOrIp = targetHost,
-                fileName = fileName,
-                bytes = bytes,
-                otaToken = otaToken,
-                onProgress = { pct ->
-                    _uiState.update { state ->
-                        if (state.otaState is OtaUpdateState.Uploading) {
-                            state.copy(otaState = OtaUpdateState.Uploading(pct, fileName))
-                        } else {
-                            state
-                        }
-                    }
-                }
-            )
+    fun checkCloudFirmwareUpdate() = firmwareOtaController.checkCloudFirmware()
 
-            res.onSuccess { msg ->
-                _uiState.update { it.copy(otaState = OtaUpdateState.Success(msg)) }
-                appendLog(LogDirection.SYS, "OTA", msg)
-                _snackbarMessages.tryEmit(msg)
-            }.onFailure { err ->
-                val msg = err.message ?: "Pembaruan sistem alat gagal"
-                _uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
-                appendLog(LogDirection.ERR, "OTA", msg)
-                _snackbarMessages.tryEmit(msg)
-            }
-        }
-    }
-
-    fun resetLocalOtaState() {
-        if (_uiState.value.otaState is OtaUpdateState.Uploading) return
-        _uiState.update { it.copy(otaState = OtaUpdateState.Idle) }
-    }
-
-    fun checkCloudFirmwareUpdate() {
-        if (_uiState.value.firmwareCloudState is FirmwareCloudUpdateState.Checking ||
-            _uiState.value.firmwareCloudState is FirmwareCloudUpdateState.Downloading
-        ) return
-
-        viewModelScope.launch {
-            _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Checking) }
-            val currentFw = (_uiState.value.otaState as? OtaUpdateState.Ready)?.info?.firmwareVersion
-                ?: _uiState.value.detectedFirmwareVersion
-                ?: FirmwareSpec.DEFAULT_FW_VERSION
-
-            val res = firmwareUpdateClient.fetchLatestFirmware()
-            res.onSuccess { release ->
-                if (firmwareUpdateClient.isNewerVersion(release.version, currentFw)) {
-                    _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Available(release)) }
-                    appendLog(LogDirection.SYS, "FW-CLOUD", "Firmware baru tersedia: v${release.version} (${release.fileName})")
-                } else {
-                    _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.UpToDate(release.version)) }
-                    appendLog(LogDirection.SYS, "FW-CLOUD", "Firmware sudah terbaru (v$currentFw)")
-                }
-            }.onFailure { err ->
-                val msg = err.message ?: "Gagal memeriksa pembaruan firmware"
-                _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Error(msg)) }
-                appendLog(LogDirection.ERR, "FW-CLOUD", msg)
-            }
-        }
-    }
-
-    fun downloadAndFlashCloudFirmware(hostOrIp: String, release: FirmwareReleaseInfo, otaToken: String = "") {
-        if (_uiState.value.otaState is OtaUpdateState.Uploading ||
-            _uiState.value.firmwareCloudState is FirmwareCloudUpdateState.Downloading
-        ) return
-
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(firmwareCloudState = FirmwareCloudUpdateState.Downloading(0, release.fileName))
-            }
-            appendLog(LogDirection.TX, "FW-CLOUD", "Mengunduh ${release.fileName}…")
-            val dl = firmwareUpdateClient.downloadFirmware(release) { pct ->
-                _uiState.update { st ->
-                    if (st.firmwareCloudState is FirmwareCloudUpdateState.Downloading) {
-                        st.copy(firmwareCloudState = FirmwareCloudUpdateState.Downloading(pct, release.fileName))
-                    } else st
-                }
-            }
-            dl.onSuccess { bytes ->
-                _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Idle) }
-                appendLog(LogDirection.SYS, "FW-CLOUD", "Unduhan selesai (${bytes.size / 1024} KB), memulai flash OTA…")
-                uploadLocalOtaFirmware(
-                    hostOrIp = hostOrIp,
-                    fileName = release.fileName,
-                    bytes = bytes,
-                    otaToken = otaToken
-                )
-            }.onFailure { err ->
-                val msg = err.message ?: "Gagal mengunduh firmware"
-                _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Error(msg)) }
-                appendLog(LogDirection.ERR, "FW-CLOUD", msg)
-                _snackbarMessages.tryEmit(msg)
-            }
-        }
-    }
+    fun downloadAndFlashCloudFirmware(
+        hostOrIp: String,
+        release: FirmwareReleaseInfo,
+        otaToken: String = ""
+    ) = firmwareOtaController.downloadAndFlashCloudFirmware(hostOrIp, release, otaToken)
 
     // ==================== ANDROID APP UPDATE (GITHUB RELEASES) ====================
 
-    fun checkForAppUpdate(manual: Boolean = true) {
-        val current = _uiState.value.appUpdateState
-        if (current is AppUpdateState.Checking || current is AppUpdateState.Downloading) return
-        viewModelScope.launch {
-            if (manual) {
-                _uiState.update { it.copy(appUpdateState = AppUpdateState.Checking) }
-                appendLog(LogDirection.TX, "APLIKASI", "Memeriksa pembaruan APK…")
-            }
+    fun checkForAppUpdate(manual: Boolean = true) = appUpdateController.checkForUpdate(manual)
 
-            val result = appUpdateClient.fetchLatestRelease()
-            result.onSuccess { release ->
-                val installedUpdateMs = resolveInstalledLastUpdateTimeMs()
-                val updateAvailable = appUpdateClient.isUpdateAvailable(
-                    release = release,
-                    currentVersionCode = BuildConfig.VERSION_CODE,
-                    currentVersionName = BuildConfig.VERSION_NAME,
-                    installedLastUpdateTimeMs = installedUpdateMs
-                )
-                if (updateAvailable) {
-                    _uiState.update { it.copy(appUpdateState = AppUpdateState.UpdateAvailable(release)) }
-                    appendLog(
-                        LogDirection.RX,
-                        "APLIKASI",
-                        "Pembaruan APK tersedia: ${release.apkFileName} (${release.versionName})"
-                    )
-                    if (manual) {
-                        _snackbarMessages.tryEmit("Versi aplikasi baru tersedia.")
-                    }
-                } else {
-                    _uiState.update { it.copy(appUpdateState = AppUpdateState.UpToDate(release)) }
-                    if (manual) {
-                        appendLog(LogDirection.RX, "APLIKASI", "Aplikasi sudah versi terbaru (v${BuildConfig.VERSION_NAME})")
-                        _snackbarMessages.tryEmit("Aplikasi sudah menggunakan versi terbaru.")
-                    }
-                }
-            }.onFailure { err ->
-                if (manual) {
-                    val msg = err.message ?: "Gagal memeriksa pembaruan aplikasi"
-                    _uiState.update { it.copy(appUpdateState = AppUpdateState.Error(msg)) }
-                    appendLog(LogDirection.ERR, "APLIKASI", msg)
-                    _snackbarMessages.tryEmit(msg)
-                }
-            }
-        }
-    }
+    fun downloadAndInstallAppUpdate(release: AppReleaseInfo) = appUpdateController.downloadAndInstall(release)
 
-    fun downloadAndInstallAppUpdate(release: AppReleaseInfo) {
-        if (_uiState.value.appUpdateState is AppUpdateState.Downloading) return
-        val isNewer = appUpdateClient.isUpdateAvailable(
-            release = release,
-            currentVersionCode = BuildConfig.VERSION_CODE,
-            currentVersionName = BuildConfig.VERSION_NAME
-        )
-        if (!isNewer) {
-            _uiState.update { it.copy(appUpdateState = AppUpdateState.UpToDate(release)) }
-            _snackbarMessages.tryEmit("Aplikasi sudah menggunakan versi terbaru (v${BuildConfig.VERSION_NAME}).")
-            return
-        }
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    appUpdateState = AppUpdateState.Downloading(
-                        release = release,
-                        progressPct = 0,
-                        downloadedBytes = 0L,
-                        totalBytes = release.apkSizeBytes.coerceAtLeast(0L)
-                    )
-                )
-            }
-            appendLog(LogDirection.TX, "APLIKASI", "Mengunduh ${release.apkFileName} (v${release.versionName})…")
-
-            val result = appUpdateClient.downloadApk(
-                context = getApplication(),
-                release = release,
-                onProgress = { pct, downloaded, total ->
-                    _uiState.update { state ->
-                        if (state.appUpdateState is AppUpdateState.Downloading) {
-                            state.copy(
-                                appUpdateState = AppUpdateState.Downloading(
-                                    release = release,
-                                    progressPct = pct,
-                                    downloadedBytes = downloaded,
-                                    totalBytes = total
-                                )
-                            )
-                        } else {
-                            state
-                        }
-                    }
-                }
-            )
-
-            result.onSuccess { apkFile ->
-                _uiState.update {
-                    it.copy(
-                        appUpdateState = AppUpdateState.ReadyToInstall(
-                            release = release,
-                            apkPath = apkFile.absolutePath
-                        )
-                    )
-                }
-                appendLog(LogDirection.SYS, "APLIKASI", "Unduhan selesai (${apkFile.length() / 1024} KB), membuka pemasang…")
-                installDownloadedApk(apkFile.absolutePath)
-            }.onFailure { err ->
-                val msg = err.message ?: "Gagal mengunduh pembaruan APK"
-                _uiState.update { it.copy(appUpdateState = AppUpdateState.Error(msg)) }
-                appendLog(LogDirection.ERR, "APLIKASI", msg)
-                _snackbarMessages.tryEmit(msg)
-            }
-        }
-    }
-
-    fun installDownloadedApk(apkPath: String) {
-        val result = appUpdateClient.launchApkInstaller(getApplication(), File(apkPath))
-        when (result) {
-            InstallLaunchResult.Launched -> {
-                appendLog(LogDirection.SYS, "APLIKASI", "Membuka pemasang APK bawaan Android")
-            }
-            InstallLaunchResult.PermissionRequired -> {
-                val msg = "Aktifkan izin \"Pasang aplikasi tidak dikenal\", lalu kembali dan ketuk Pasang Sekarang."
-                appendLog(LogDirection.SYS, "APLIKASI", msg)
-                _snackbarMessages.tryEmit(msg)
-            }
-            is InstallLaunchResult.Failed -> {
-                appendLog(LogDirection.ERR, "APLIKASI", result.message)
-                _snackbarMessages.tryEmit(result.message)
-            }
-        }
-    }
-
-    private fun resolveInstalledLastUpdateTimeMs(): Long {
-        val app = getApplication<Application>()
-        return runCatching {
-            val pm = app.packageManager
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(app.packageName, PackageManager.PackageInfoFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageInfo(app.packageName, 0)
-            }
-            info.lastUpdateTime
-        }.getOrDefault(0L)
-    }
+    fun installDownloadedApk(apkPath: String) = appUpdateController.installDownloadedApk(apkPath)
 
     // ==================== HELPERS ====================
 
