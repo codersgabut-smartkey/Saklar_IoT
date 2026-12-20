@@ -1,0 +1,92 @@
+name: Build ESP32 Firmware
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'firmware/**'
+      - '.github/workflows/build-firmware.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-firmware:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install arduino-cli
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install ESP32 core and Blynk library
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install "Blynk"
+
+      - name: Compile ESP32 firmware (.bin)
+        id: compile
+        run: |
+          FW_DIR="firmware/SmartSwitch_Sarama_v2.3.0"
+          FW_VERSION="$(grep -E '^\s*#define\s+FW_VERSION\s+"' "${FW_DIR}/config.h" | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')"
+          echo "fw_version=${FW_VERSION:-2.3.0}" >> "$GITHUB_OUTPUT"
+
+          mkdir -p build_out dist
+          # min_spiffs memberi 2 partisi OTA ~1.9 MB agar cukup untuk BT Classic + WiFi + Blynk + HTTP OTA
+          arduino-cli compile \
+            --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs \
+            --output-dir build_out \
+            "${FW_DIR}"
+
+          BIN_SRC="build_out/SmartSwitch_Sarama_v2.3.0.ino.bin"
+          if [ ! -f "$BIN_SRC" ]; then
+            echo "ERROR: $BIN_SRC tidak ditemukan!"
+            ls -la build_out
+            exit 1
+          fi
+
+          OUT_BIN="dist/SmartSwitch_Sarama-v${FW_VERSION:-2.3.0}.bin"
+          cp "$BIN_SRC" "$OUT_BIN"
+          echo "bin_path=${OUT_BIN}" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT_BIN"
+
+      - name: Upload Firmware Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SmartSwitch-Sarama-firmware-bin
+          path: ${{ steps.compile.outputs.bin_path }}
+          retention-days: 30
+
+      - name: Publish Firmware to GitHub Releases (latest-fw)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest-fw"
+          FW_VERSION="${{ steps.compile.outputs.fw_version }}"
+          BIN_PATH="${{ steps.compile.outputs.bin_path }}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          NOTES="$(printf 'Firmware ESP32 Smart Switch Sarama hasil build otomatis GitHub Actions.\nFW_VERSION: %s\nPartition: min_spiffs (dual OTA)\nCommit: %s' "${FW_VERSION}" "${SHORT_SHA}")"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Hapus aset .bin lama agar tidak menumpuk lebih dari 1 berkas firmware
+            OLD_ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[].name' | grep -E '\.bin$' || true)"
+            for asset in $OLD_ASSETS; do
+              gh release delete-asset "$TAG" "$asset" --yes || true
+            done
+            gh release upload "$TAG" "$BIN_PATH" --clobber
+            gh release edit "$TAG" --title "Smart Switch Sarama — Latest Firmware v${FW_VERSION}" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$BIN_PATH" \
+              --target "$GITHUB_SHA" \
+              --title "Smart Switch Sarama — Latest Firmware v${FW_VERSION}" \
+              --notes "$NOTES" \
+              --latest=false
+          fi
