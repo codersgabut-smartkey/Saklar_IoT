@@ -1,0 +1,124 @@
+#include "bt_ctrl.h"
+#include "relay_ctrl.h"
+#include "schedule_ctrl.h"
+#include "net_blynk.h"
+#include <WiFi.h>
+#include <BluetoothSerial.h>
+#if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
+#include <esp_gap_bt_api.h>
+#endif
+
+static BluetoothSerial SerialBT;
+static bool btReady = false;
+
+void startBT(const char* pin) {
+  if (strcmp(pin, DEFAULT_BT_PIN) == 0) {
+    Serial.println("[WARN] BT PIN masih default. Set NVS key \"bt_pin\" unik per unit untuk produksi.");
+  }
+
+  btReady = SerialBT.begin(DEVICE_HOSTNAME);
+  if (btReady) {
+#if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
+    SerialBT.setPin(pin, strlen(pin));
+#else
+    SerialBT.setPin(pin);
+#endif
+#if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
+    esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
+#endif
+    Serial.printf("Bluetooth Classic AKTIF: %s | Free Heap: %u bytes\n",
+                  DEVICE_HOSTNAME, ESP.getFreeHeap());
+  } else {
+    Serial.printf("ERROR: Bluetooth Classic GAGAL start! Free Heap: %u bytes\n",
+                  ESP.getFreeHeap());
+  }
+}
+
+void sendBtStatus(uint8_t i) {
+  if (btReady && SerialBT.hasClient() && i < RELAY_COUNT) {
+    SerialBT.printf("S,%d,%d\n", i, relayState[i] ? 1 : 0);
+  }
+}
+
+void sendBtLine(const char* line) {
+  if (btReady && SerialBT.hasClient()) {
+    SerialBT.println(line);
+  }
+}
+
+void sendBtLineFlush(const char* line) {
+  if (btReady && SerialBT.hasClient()) {
+    SerialBT.println(line);
+    SerialBT.flush();
+  }
+}
+
+void readBT() {
+  if (systemState != STATE_NORMAL || !btReady || otaActive) return;
+
+  static bool readingTimeLine = false;
+  static char timeBuf[24];
+  static uint8_t timeLen = 0;
+
+  while (SerialBT.available()) {
+    char c = SerialBT.read();
+
+    if (readingTimeLine) {
+      if (c == '\n' || c == '\r') {
+        timeBuf[timeLen] = '\0';
+        readingTimeLine = false;
+        timeLen = 0;
+        const char* numPtr = (timeBuf[0] == ':') ? (timeBuf + 1) : timeBuf;
+        uint32_t epoch = (uint32_t)strtoul(numPtr, nullptr, 10);
+        if (setDeviceEpoch(epoch)) {
+          if (SerialBT.hasClient()) {
+            SerialBT.printf("TIME_OK:%u\n", epoch);
+          }
+        } else if (SerialBT.hasClient()) {
+          SerialBT.println("TIME_ERR:invalid_epoch");
+        }
+      } else if (timeLen < sizeof(timeBuf) - 1 && (c == ':' || (c >= '0' && c <= '9'))) {
+        timeBuf[timeLen++] = c;
+        continue;
+      } else {
+        // Corrupted/interrupted T-frame: exit time mode and re-process `c` as a normal command
+        readingTimeLine = false;
+        timeLen = 0;
+      }
+      if (readingTimeLine || c == '\n' || c == '\r') {
+        continue;
+      }
+    }
+
+    if (c == 'T') {
+      readingTimeLine = true;
+      timeLen = 0;
+    } else if (c == 'R') {
+      for (uint8_t i = 0; i < RELAY_COUNT; i++) {
+        sendBtStatus(i);
+      }
+    } else if (c == 'M') {
+      if (SerialBT.hasClient()) {
+        SerialBT.print("MENU_FW:");
+        SerialBT.println(FW_VERSION);
+      }
+    } else if (c == 'I') {
+      if (SerialBT.hasClient()) {
+        SerialBT.print("IP:");
+        SerialBT.println(wifiConnectedFlag ? WiFi.localIP().toString() : "0.0.0.0");
+      }
+    } else if (c == 'Z') {
+      setAllRelay(true);
+    } else if (c == 'z') {
+      setAllRelay(false);
+    } else if (c >= 'A' && c <= 'H') {
+      setRelay((uint8_t)(c - 'A'), true);
+    } else if (c >= 'a' && c <= 'h') {
+      setRelay((uint8_t)(c - 'a'), false);
+    } else if (c == 'X') {
+      requestReboot("BLUETOOTH");
+    } else if (c == 'W') {
+      requestWifiSetup("BLUETOOTH");
+    }
+  }
+}

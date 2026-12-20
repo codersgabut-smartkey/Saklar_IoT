@@ -8,9 +8,11 @@ Sistem kontrol saklar pintar 8 channel berbasis **ESP32** (firmware modular `Sma
 - `firmware/SmartSwitch_Sarama_v2.3.0/` — Firmware ESP32 modular:
   - `SmartSwitch_Sarama_v2.3.0.ino` — Loop utama, Watchdog (WDT), logging heap
   - `config.h` — Konstanta hardware, timing, virtual pin Blynk, dan opsi keamanan
-  - `relay_ctrl.cpp` / `.h` — Kontrol relay aktif-LOW, debounce saklar fisik, sequential ALL ON/OFF, tombol BOOT
+  - `relay_ctrl.cpp` / `.h` — Kontrol relay aktif-LOW, edge toggle saklar fisik, debounce, sequential ALL ON/OFF, tombol BOOT, NVS `factory`
   - `schedule_ctrl.cpp` / `.h` — Jadwal harian offline (maks. 16 jadwal) di NVS + NTP **WIB (UTC+7)** + fallback waktu via Bluetooth
-  - `net_blynk.cpp` / `.h` — Bluetooth Classic, Wi-Fi auto-reconnect, Blynk Cloud, ArduinoOTA, HTTP Local OTA, endpoint `/schedules`
+  - `bt_ctrl.cpp` / `.h` — Bluetooth Classic Serial (`A-H`, `a-h`, `Z/z`, `R`, `M`, `I`, `X`, `W`, `T:<epoch>`)
+  - `http_ota.cpp` / `.h` — mDNS, ArduinoOTA, HTTP `/ota/info`, `/ota/update` (`0xE9` + MD5 + `X-OTA-Token`), dan `/schedules`
+  - `net_blynk.cpp` / `.h` — Wi-Fi auto-reconnect, Blynk Cloud, indikator LED status
   - `web_ap.cpp` / `.h` — Captive web setup (`SWITCH_SETUP` di `192.168.4.1`) dengan async `/scan`
 
 ## Pemetaan Pin GPIO & Blynk

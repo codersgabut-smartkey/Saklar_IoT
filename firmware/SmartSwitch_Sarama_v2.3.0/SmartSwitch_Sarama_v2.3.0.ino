@@ -10,6 +10,8 @@
 #include "relay_ctrl.h"
 #include "schedule_ctrl.h"
 #include "web_ap.h"
+#include "bt_ctrl.h"
+#include "http_ota.h"
 #include "net_blynk.h"
 #include <esp_task_wdt.h>
 
