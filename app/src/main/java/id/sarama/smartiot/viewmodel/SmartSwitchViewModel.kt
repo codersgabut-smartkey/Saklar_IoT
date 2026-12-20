@@ -96,6 +96,31 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         )
     }
 
+    private val automationController by lazy {
+        AutomationController(
+            app = getApplication(),
+            scope = viewModelScope,
+            uiState = _uiState,
+            settingsRepository = settingsRepository,
+            scheduleSyncClient = scheduleSyncClient,
+            sendSingleRelayCommand = ::sendSingleRelayCommand,
+            setAllRelays = ::setAllRelays,
+            appendLog = ::appendLog,
+            emitSnackbar = { msg -> _snackbarMessages.tryEmit(msg) }
+        )
+    }
+
+    private val apProvisioningController by lazy {
+        ApProvisioningController(
+            scope = viewModelScope,
+            uiState = _uiState,
+            apClient = apClient,
+            settingsRepository = settingsRepository,
+            appendLog = ::appendLog,
+            emitSnackbar = { msg -> _snackbarMessages.tryEmit(msg) }
+        )
+    }
+
     private val logIdCounter = AtomicLong(1L)
     private val timeFormatter = SimpleDateFormat("HH:mm:ss", Locale.US)
 
@@ -104,8 +129,6 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     private var autoConnectJob: Job? = null
     private var autoFallbackJob: Job? = null
     private var btReturnProbeJob: Job? = null
-    private val timerJobs = mutableMapOf<Int, Job>()
-    private val lastScheduleTriggerMinute = mutableMapOf<String, String>()
     private var userManuallyDisconnectedBt = false
     @Volatile
     private var manualIpQueryPending = false
@@ -128,7 +151,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             "Konsol ${FirmwareSpec.PROJECT_NAME} siap (${FirmwareSpec.DEVICE_ID} v${FirmwareSpec.DEFAULT_FW_VERSION})"
         )
         checkForAppUpdate(manual = false)
-        startDailyScheduleChecker()
+        automationController.startDailyScheduleChecker()
     }
 
     private fun observeBluetoothAdapterState() {
@@ -553,257 +576,29 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     // ==================== SMART SCENES (FIRMWARE-SYNCED SEQUENTIAL) ====================
 
-    fun executeScene(scene: SmartScene) {
-        val state = _uiState.value
-        if (state.isSequencing) {
-            _snackbarMessages.tryEmit("Sedang memproses saklar secara bertahap…")
-            return
-        }
+    // ==================== SCENES, TIMERS & DAILY SCHEDULES ====================
 
-        if (state.controlMode == ControlMode.BLUETOOTH && state.btConnectionState !is ConnectionState.Connected) {
-            _snackbarMessages.tryEmit("Hubungkan perangkat Bluetooth di menu Koneksi terlebih dahulu")
-            return
-        }
-        if (state.controlMode == ControlMode.CLOUD && state.blynkToken.isBlank()) {
-            _snackbarMessages.tryEmit("Masukkan Kunci Akses Blynk di menu Koneksi terlebih dahulu")
-            return
-        }
+    fun executeScene(scene: SmartScene) = automationController.executeScene(scene)
 
-        // If scene targets all 8 ON or all 8 OFF, leverage native firmware Z / z / V9 / V10
-        if (scene.channelStates.size == FirmwareSpec.RELAY_COUNT) {
-            if (scene.channelStates.values.all { it }) {
-                setAllRelays(true)
-                return
-            }
-            if (scene.channelStates.values.all { !it }) {
-                setAllRelays(false)
-                return
-            }
-        }
+    fun saveScene(scene: SmartScene) = automationController.saveScene(scene)
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(isSequencing = true, activeSceneLabel = scene.name) }
-            appendLog(LogDirection.SYS, "SKENARIO", "Menjalankan skenario \"${scene.name}\" (berurutan 220ms)")
+    fun deleteScene(sceneId: String) = automationController.deleteScene(sceneId)
 
-            var failures = 0
-            val orderedTargets = scene.channelStates.entries.sortedBy { it.key }
+    fun setChannelTimer(channelIndex: Int, durationMinutes: Int, targetOn: Boolean) =
+        automationController.setChannelTimer(channelIndex, durationMinutes, targetOn)
 
-            for ((idx, targetOn) in orderedTargets) {
-                if (idx !in 0 until FirmwareSpec.RELAY_COUNT) continue
-                val current = _uiState.value.channels.getOrNull(idx) ?: continue
-                if (current.isOn == targetOn) continue
+    fun cancelChannelTimer(channelIndex: Int, silent: Boolean = false) =
+        automationController.cancelChannelTimer(channelIndex, silent)
 
-                val ok = sendSingleRelayCommand(idx, targetOn)
-                if (!ok) failures++
-                // 220ms anti-inrush pacing aligned with firmware SEQ_DELAY = 200ms
-                delay(FirmwareSpec.SEQ_DELAY_MS + 20L)
-            }
+    fun saveDailySchedule(schedule: DailySchedule) = automationController.saveDailySchedule(schedule)
 
-            _uiState.update { it.copy(isSequencing = false, activeSceneLabel = null) }
-            if (failures == 0) {
-                _snackbarMessages.tryEmit("Skenario \"${scene.name}\" aktif")
-            } else {
-                _snackbarMessages.tryEmit("Skenario \"${scene.name}\" selesai dengan $failures gagal")
-            }
-        }
-    }
+    fun toggleDailySchedule(scheduleId: String, enabled: Boolean) =
+        automationController.toggleDailySchedule(scheduleId, enabled)
 
-    fun saveScene(scene: SmartScene) {
-        viewModelScope.launch {
-            val current = _uiState.value.scenes.toMutableList()
-            val existingIdx = current.indexOfFirst { it.id == scene.id }
-            if (existingIdx >= 0) {
-                current[existingIdx] = scene
-            } else {
-                current.add(scene)
-            }
-            settingsRepository.saveScenes(current)
-            _snackbarMessages.tryEmit("Skenario \"${scene.name}\" disimpan")
-        }
-    }
+    fun deleteDailySchedule(scheduleId: String) = automationController.deleteDailySchedule(scheduleId)
 
-    fun deleteScene(sceneId: String) {
-        viewModelScope.launch {
-            val updated = _uiState.value.scenes.filterNot { it.id == sceneId }
-            settingsRepository.saveScenes(updated)
-            _snackbarMessages.tryEmit("Skenario dihapus")
-        }
-    }
-
-    // ==================== PER-CHANNEL COUNTDOWN AUTO-TIMERS ====================
-
-    fun setChannelTimer(channelIndex: Int, durationMinutes: Int, targetOn: Boolean) {
-        if (channelIndex !in 0 until FirmwareSpec.RELAY_COUNT || durationMinutes <= 0) return
-        val totalSeconds = durationMinutes * 60
-        cancelChannelTimer(channelIndex, silent = true)
-
-        val channelName = _uiState.value.channels.getOrNull(channelIndex)?.name ?: "Saklar ${channelIndex + 1}"
-        val actionWord = if (targetOn) "Nyala" else "Mati"
-        appendLog(LogDirection.SYS, "PEWAKTU", "$channelName -> Otomatis $actionWord dalam ${durationMinutes}m")
-        _snackbarMessages.tryEmit("Pewaktu $channelName: Otomatis $actionWord dalam $durationMinutes menit")
-
-        timerJobs[channelIndex] = viewModelScope.launch {
-            for (secLeft in totalSeconds downTo 1) {
-                _uiState.update { state ->
-                    state.copy(
-                        activeTimers = state.activeTimers + (
-                            channelIndex to ChannelTimer(
-                                channelIndex = channelIndex,
-                                targetOn = targetOn,
-                                remainingSeconds = secLeft
-                            )
-                            )
-                    )
-                }
-                delay(1000L)
-            }
-
-            _uiState.update { state ->
-                state.copy(activeTimers = state.activeTimers - channelIndex)
-            }
-            timerJobs.remove(channelIndex)
-
-            val ok = sendSingleRelayCommand(channelIndex, targetOn)
-            if (ok) {
-                appendLog(LogDirection.SYS, "PEWAKTU", "Pewaktu selesai: $channelName -> $actionWord")
-                _snackbarMessages.tryEmit("Pewaktu selesai: $channelName diatur $actionWord")
-            } else {
-                appendLog(LogDirection.ERR, "PEWAKTU", "Pewaktu $channelName gagal kirim (tidak terhubung)")
-                _snackbarMessages.tryEmit("Pewaktu $channelName berakhir, tetapi perangkat tidak terhubung")
-            }
-        }
-    }
-
-    fun cancelChannelTimer(channelIndex: Int, silent: Boolean = false) {
-        timerJobs.remove(channelIndex)?.cancel()
-        _uiState.update { state ->
-            state.copy(activeTimers = state.activeTimers - channelIndex)
-        }
-        if (!silent) {
-            _snackbarMessages.tryEmit("Pewaktu Saklar ${channelIndex + 1} dibatalkan")
-        }
-    }
-
-    // ==================== RECURRING DAILY SCHEDULES ====================
-
-    fun saveDailySchedule(schedule: DailySchedule) {
-        viewModelScope.launch {
-            val current = _uiState.value.dailySchedules.toMutableList()
-            val idx = current.indexOfFirst { it.id == schedule.id }
-            if (idx >= 0) {
-                current[idx] = schedule
-            } else {
-                current.add(schedule)
-            }
-            val sorted = current.sortedWith(compareBy({ it.hour }, { it.minute }, { it.channelIndex }))
-            settingsRepository.saveDailySchedules(sorted)
-            DailyScheduleAlarmScheduler.syncAlarms(getApplication(), sorted)
-            lastScheduleTriggerMinute.remove(schedule.id)
-            val actionWord = if (schedule.targetOn) "Nyala" else "Mati"
-            val chName = _uiState.value.channels.getOrNull(schedule.channelIndex)?.name
-                ?: "Saklar ${schedule.channelIndex + 1}"
-            _snackbarMessages.tryEmit("Jadwal disimpan: $chName $actionWord pukul ${schedule.formattedTime}")
-        }
-    }
-
-    fun toggleDailySchedule(scheduleId: String, enabled: Boolean) {
-        viewModelScope.launch {
-            val updated = _uiState.value.dailySchedules.map { item ->
-                if (item.id == scheduleId) item.copy(enabled = enabled) else item
-            }
-            settingsRepository.saveDailySchedules(updated)
-            DailyScheduleAlarmScheduler.syncAlarms(getApplication(), updated)
-            if (enabled) lastScheduleTriggerMinute.remove(scheduleId)
-        }
-    }
-
-    fun deleteDailySchedule(scheduleId: String) {
-        viewModelScope.launch {
-            val updated = _uiState.value.dailySchedules.filterNot { it.id == scheduleId }
-            settingsRepository.saveDailySchedules(updated)
-            DailyScheduleAlarmScheduler.syncAlarms(getApplication(), updated)
-            lastScheduleTriggerMinute.remove(scheduleId)
-            _snackbarMessages.tryEmit("Jadwal harian dihapus")
-        }
-    }
-
-    fun syncSchedulesToDevice(otaToken: String = "") {
-        viewModelScope.launch {
-            val host = _uiState.value.otaHost.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST }
-            val schedules = _uiState.value.dailySchedules
-            appendLog(LogDirection.TX, "SCHED", "POST http://$host/schedules (${schedules.size} jadwal)")
-            val res = scheduleSyncClient.pushSchedules(
-                hostOrIp = host,
-                schedules = schedules,
-                otaToken = otaToken
-            )
-            res.onSuccess { count ->
-                val msg = "$count jadwal disinkronkan ke memori alat (WIB offline)"
-                appendLog(LogDirection.SYS, "SCHED", msg)
-                _snackbarMessages.tryEmit(msg)
-            }.onFailure { err ->
-                val msg = err.message ?: "Gagal mengirim jadwal ke alat"
-                appendLog(LogDirection.ERR, "SCHED", msg)
-                _snackbarMessages.tryEmit(msg)
-            }
-        }
-    }
-
-    private fun startDailyScheduleChecker() {
-        viewModelScope.launch {
-            while (isActive) {
-                val cal = Calendar.getInstance()
-                val year = cal.get(Calendar.YEAR)
-                val dayOfYear = cal.get(Calendar.DAY_OF_YEAR)
-                val hour = cal.get(Calendar.HOUR_OF_DAY)
-                val minute = cal.get(Calendar.MINUTE)
-                val calDay = cal.get(Calendar.DAY_OF_WEEK)
-                val isoDay = if (calDay == Calendar.SUNDAY) 7 else calDay - 1
-                val minuteKey = "$year-$dayOfYear-$hour-$minute"
-
-                val due = _uiState.value.dailySchedules.filter { s ->
-                    s.enabled &&
-                        isoDay in s.daysOfWeek &&
-                        s.hour == hour &&
-                        s.minute == minute &&
-                        lastScheduleTriggerMinute[s.id] != minuteKey
-                }
-
-                due.forEach { schedule ->
-                    lastScheduleTriggerMinute[schedule.id] = minuteKey
-                    if (!DailyScheduleAlarmScheduler.markTriggeredIfNew(getApplication(), schedule.id, minuteKey)) {
-                        return@forEach
-                    }
-                    val chName = _uiState.value.channels.getOrNull(schedule.channelIndex)?.name
-                        ?: "Saklar ${schedule.channelIndex + 1}"
-                    val actionWord = if (schedule.targetOn) "Nyala" else "Mati"
-                    val title = schedule.label.ifBlank { chName }
-                    val ok = sendSingleRelayCommand(schedule.channelIndex, schedule.targetOn)
-                    if (ok) {
-                        appendLog(
-                            LogDirection.SYS,
-                            "JADWAL",
-                            "$title (${schedule.formattedTime}) -> $chName $actionWord"
-                        )
-                        _snackbarMessages.tryEmit(
-                            "Jadwal ${schedule.formattedTime}: $chName diatur $actionWord"
-                        )
-                    } else {
-                        appendLog(
-                            LogDirection.ERR,
-                            "JADWAL",
-                            "$title (${schedule.formattedTime}) gagal dikirim: alat tidak terhubung"
-                        )
-                        _snackbarMessages.tryEmit(
-                            "Jadwal ${schedule.formattedTime} gagal: perangkat tidak terhubung"
-                        )
-                    }
-                }
-
-                delay(15_000L)
-            }
-        }
-    }
+    fun syncSchedulesToDevice(otaToken: String = "") =
+        automationController.syncSchedulesToDevice(otaToken)
 
     // ==================== BLUETOOTH ACTIONS ====================
 
@@ -1391,56 +1186,12 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     // ==================== AP PROVISIONING (192.168.4.1) ====================
 
-    fun scanApWifiNetworks() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(apState = ApProvisioningState.Scanning) }
-            appendLog(LogDirection.TX, "AP", "GET ${FirmwareSpec.AP_BASE_URL}/scan")
-            val res = apClient.scanWifiNetworks()
-            res.onSuccess { list ->
-                _uiState.update { it.copy(apState = ApProvisioningState.Scanned(list)) }
-                appendLog(LogDirection.RX, "AP", "Ditemukan ${list.size} jaringan Wi-Fi")
-            }.onFailure { err ->
-                val msg = err.message ?: "Gagal memindai Wi-Fi dari alat"
-                _uiState.update { it.copy(apState = ApProvisioningState.Error(msg)) }
-                appendLog(LogDirection.ERR, "AP", msg)
-            }
-        }
-    }
+    fun scanApWifiNetworks() = apProvisioningController.scanWifiNetworks()
 
-    fun submitApProvisioning(ssid: String, password: String, blynkToken: String) {
-        val cleanSsid = ssid.trim()
-        val cleanToken = blynkToken.trim()
-        if (cleanSsid.isEmpty()) {
-            _uiState.update { it.copy(apState = ApProvisioningState.Error("Pilih atau ketik nama Wi-Fi rumah")) }
-            return
-        }
-        if (cleanToken.length != 32) {
-            _uiState.update {
-                it.copy(apState = ApProvisioningState.Error("Kunci Akses Blynk harus tepat 32 karakter"))
-            }
-            return
-        }
+    fun submitApProvisioning(ssid: String, password: String, blynkToken: String) =
+        apProvisioningController.submitProvisioning(ssid, password, blynkToken)
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(apState = ApProvisioningState.Saving) }
-            appendLog(LogDirection.TX, "AP", "POST ${FirmwareSpec.AP_BASE_URL}/save (ssid=$cleanSsid)")
-            val res = apClient.saveConfiguration(cleanSsid, password, cleanToken)
-            res.onSuccess {
-                settingsRepository.saveBlynkConfig(_uiState.value.blynkHost, cleanToken)
-                _uiState.update { it.copy(apState = ApProvisioningState.Saved) }
-                appendLog(LogDirection.SYS, "AP", "Pengaturan tersimpan! Perangkat memulai ulang ke mode normal.")
-                _snackbarMessages.tryEmit("Pengaturan tersimpan! Hubungkan kembali ponsel ke Wi-Fi rumah.")
-            }.onFailure { err ->
-                val msg = err.message ?: "Gagal mengirim pengaturan ke alat"
-                _uiState.update { it.copy(apState = ApProvisioningState.Error(msg)) }
-                appendLog(LogDirection.ERR, "AP", msg)
-            }
-        }
-    }
-
-    fun resetApProvisioningState() {
-        _uiState.update { it.copy(apState = ApProvisioningState.Idle) }
-    }
+    fun resetApProvisioningState() = apProvisioningController.resetState()
 
     // ==================== LOCAL WIFI OTA & CLOUD FIRMWARE UPDATE ====================
 
@@ -1540,8 +1291,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         autoFallbackJob?.cancel()
         stopBtReturnProbe()
         stopCloudPolling()
-        timerJobs.values.forEach { it.cancel() }
-        timerJobs.clear()
+        automationController.clearTimers()
         btManager.release()
     }
 }
