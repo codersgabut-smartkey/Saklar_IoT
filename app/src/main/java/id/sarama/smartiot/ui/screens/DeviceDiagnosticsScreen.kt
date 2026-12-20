@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.sarama.smartiot.R
+import id.sarama.smartiot.model.FirmwareReleaseInfo
 import id.sarama.smartiot.model.FirmwareSpec
 import id.sarama.smartiot.model.LogDirection
 import id.sarama.smartiot.model.OtaUpdateState
@@ -95,6 +96,8 @@ fun DeviceDiagnosticsScreen(
     onCheckOtaDevice: (String) -> Unit,
     onUploadOtaFirmware: (host: String, fileName: String, bytes: ByteArray, otaToken: String) -> Unit,
     onResetOtaState: () -> Unit,
+    onCheckCloudFirmware: () -> Unit = {},
+    onDownloadAndFlashCloudFirmware: (host: String, release: FirmwareReleaseInfo, otaToken: String) -> Unit = { _, _, _ -> },
     onOpenConnect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -196,7 +199,10 @@ fun DeviceDiagnosticsScreen(
                             onDiscoverDevice = onDiscoverOtaDevice,
                             onCheckDevice = onCheckOtaDevice,
                             onUploadFirmware = onUploadOtaFirmware,
-                            onResetState = onResetOtaState
+                            onResetState = onResetOtaState,
+                            firmwareCloudState = state.firmwareCloudState,
+                            onCheckCloudFirmware = onCheckCloudFirmware,
+                            onDownloadAndFlashCloudFirmware = onDownloadAndFlashCloudFirmware
                         )
 
                         DiagnosticsSubTab.CONSOLE -> ProtocolConsoleLayer(

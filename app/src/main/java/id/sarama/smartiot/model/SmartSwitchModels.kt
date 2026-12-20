@@ -42,6 +42,7 @@ object FirmwareSpec {
     const val GITHUB_OWNER = "codersgabut-smartkey"
     const val GITHUB_REPO = "Saklar_IoT"
     const val GITHUB_RELEASE_TAG = "latest-apk"
+    const val GITHUB_FW_RELEASE_TAG = "latest-fw"
     const val GITHUB_RELEASES_PAGE_URL = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases"
 
     // Active-LOW relay GPIOs and INPUT_PULLUP wall switch GPIOs
@@ -341,4 +342,23 @@ sealed interface AppUpdateState {
         val apkPath: String
     ) : AppUpdateState
     data class Error(val message: String) : AppUpdateState
+}
+
+data class FirmwareReleaseInfo(
+    val tagName: String,
+    val version: String,
+    val fileName: String,
+    val sizeBytes: Long,
+    val downloadUrl: String,
+    val releaseNotes: String,
+    val sha256Digest: String? = null
+)
+
+sealed interface FirmwareCloudUpdateState {
+    data object Idle : FirmwareCloudUpdateState
+    data object Checking : FirmwareCloudUpdateState
+    data class UpToDate(val latestVersion: String) : FirmwareCloudUpdateState
+    data class Available(val release: FirmwareReleaseInfo) : FirmwareCloudUpdateState
+    data class Downloading(val progressPct: Int, val fileName: String) : FirmwareCloudUpdateState
+    data class Error(val message: String) : FirmwareCloudUpdateState
 }

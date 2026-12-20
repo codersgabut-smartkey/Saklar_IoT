@@ -100,7 +100,7 @@ class SettingsRepository(private val context: Context) {
             controlMode = mode,
             themeMode = theme,
             smartAutoSwitch = prefs[Keys.SMART_AUTO_SWITCH] ?: true,
-            blynkToken = prefs[Keys.BLYNK_TOKEN].orEmpty(),
+            blynkToken = TokenCrypto.decrypt(prefs[Keys.BLYNK_TOKEN].orEmpty()),
             blynkHost = prefs[Keys.BLYNK_HOST]?.takeIf { it.isNotBlank() } ?: "sgp1.blynk.cloud",
             lastBtAddress = prefs[Keys.LAST_BT_ADDRESS].orEmpty(),
             lastBtName = prefs[Keys.LAST_BT_NAME].orEmpty(),
@@ -126,7 +126,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun saveBlynkConfig(host: String, token: String) {
         context.smartSwitchDataStore.edit {
             it[Keys.BLYNK_HOST] = host.trim().ifBlank { "sgp1.blynk.cloud" }
-            it[Keys.BLYNK_TOKEN] = token.trim()
+            it[Keys.BLYNK_TOKEN] = TokenCrypto.encrypt(token)
         }
     }
 

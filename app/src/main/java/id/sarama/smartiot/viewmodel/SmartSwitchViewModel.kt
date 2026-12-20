@@ -14,6 +14,8 @@ import id.sarama.smartiot.data.BlynkCloudClient
 import id.sarama.smartiot.data.BtCommand
 import id.sarama.smartiot.data.BtProtocolCodec
 import id.sarama.smartiot.data.DailyScheduleAlarmScheduler
+import id.sarama.smartiot.data.DeviceScheduleSyncClient
+import id.sarama.smartiot.data.FirmwareUpdateClient
 import id.sarama.smartiot.data.InstallLaunchResult
 import id.sarama.smartiot.data.LocalOtaClient
 import id.sarama.smartiot.data.SettingsRepository
@@ -28,6 +30,8 @@ import id.sarama.smartiot.model.ConnectionState
 import id.sarama.smartiot.model.ConsoleLogEntry
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.DailySchedule
+import id.sarama.smartiot.model.FirmwareCloudUpdateState
+import id.sarama.smartiot.model.FirmwareReleaseInfo
 import id.sarama.smartiot.model.FirmwareSpec
 import id.sarama.smartiot.model.LogDirection
 import id.sarama.smartiot.model.OtaUpdateState
@@ -62,6 +66,8 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     private val blynkClient = BlynkCloudClient()
     private val apClient = ApProvisioningClient()
     private val localOtaClient = LocalOtaClient()
+    private val firmwareUpdateClient = FirmwareUpdateClient()
+    private val scheduleSyncClient = DeviceScheduleSyncClient(localOtaClient)
     private val appUpdateClient = AppUpdateClient()
 
     private val _uiState = MutableStateFlow(SmartSwitchUiState())
@@ -211,6 +217,11 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                         autoFallbackJob?.cancel()
                         stopBtReturnProbe()
                         appendLog(LogDirection.SYS, "BT", "Terhubung ke ${connState.detail}")
+                        // Sync phone clock to ESP32 over BT as fallback for offline schedules (WIB)
+                        viewModelScope.launch {
+                            delay(350L)
+                            btManager.sendTimeSync()
+                        }
                         val st = _uiState.value
                         if (st.controlMode == ControlMode.CLOUD &&
                             st.smartAutoSwitch &&
@@ -693,6 +704,28 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             DailyScheduleAlarmScheduler.syncAlarms(getApplication(), updated)
             lastScheduleTriggerMinute.remove(scheduleId)
             _snackbarMessages.tryEmit("Jadwal harian dihapus")
+        }
+    }
+
+    fun syncSchedulesToDevice(otaToken: String = "") {
+        viewModelScope.launch {
+            val host = _uiState.value.otaHost.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST }
+            val schedules = _uiState.value.dailySchedules
+            appendLog(LogDirection.TX, "SCHED", "POST http://$host/schedules (${schedules.size} jadwal)")
+            val res = scheduleSyncClient.pushSchedules(
+                hostOrIp = host,
+                schedules = schedules,
+                otaToken = otaToken
+            )
+            res.onSuccess { count ->
+                val msg = "$count jadwal disinkronkan ke memori alat (WIB offline)"
+                appendLog(LogDirection.SYS, "SCHED", msg)
+                _snackbarMessages.tryEmit(msg)
+            }.onFailure { err ->
+                val msg = err.message ?: "Gagal mengirim jadwal ke alat"
+                appendLog(LogDirection.ERR, "SCHED", msg)
+                _snackbarMessages.tryEmit(msg)
+            }
         }
     }
 
@@ -1536,6 +1569,69 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun resetLocalOtaState() {
         if (_uiState.value.otaState is OtaUpdateState.Uploading) return
         _uiState.update { it.copy(otaState = OtaUpdateState.Idle) }
+    }
+
+    fun checkCloudFirmwareUpdate() {
+        if (_uiState.value.firmwareCloudState is FirmwareCloudUpdateState.Checking ||
+            _uiState.value.firmwareCloudState is FirmwareCloudUpdateState.Downloading
+        ) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Checking) }
+            val currentFw = (_uiState.value.otaState as? OtaUpdateState.Ready)?.info?.firmwareVersion
+                ?: _uiState.value.detectedFirmwareVersion
+                ?: FirmwareSpec.DEFAULT_FW_VERSION
+
+            val res = firmwareUpdateClient.fetchLatestFirmware()
+            res.onSuccess { release ->
+                if (firmwareUpdateClient.isNewerVersion(release.version, currentFw)) {
+                    _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Available(release)) }
+                    appendLog(LogDirection.SYS, "FW-CLOUD", "Firmware baru tersedia: v${release.version} (${release.fileName})")
+                } else {
+                    _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.UpToDate(release.version)) }
+                    appendLog(LogDirection.SYS, "FW-CLOUD", "Firmware sudah terbaru (v$currentFw)")
+                }
+            }.onFailure { err ->
+                val msg = err.message ?: "Gagal memeriksa pembaruan firmware"
+                _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Error(msg)) }
+                appendLog(LogDirection.ERR, "FW-CLOUD", msg)
+            }
+        }
+    }
+
+    fun downloadAndFlashCloudFirmware(hostOrIp: String, release: FirmwareReleaseInfo, otaToken: String = "") {
+        if (_uiState.value.otaState is OtaUpdateState.Uploading ||
+            _uiState.value.firmwareCloudState is FirmwareCloudUpdateState.Downloading
+        ) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(firmwareCloudState = FirmwareCloudUpdateState.Downloading(0, release.fileName))
+            }
+            appendLog(LogDirection.TX, "FW-CLOUD", "Mengunduh ${release.fileName}…")
+            val dl = firmwareUpdateClient.downloadFirmware(release) { pct ->
+                _uiState.update { st ->
+                    if (st.firmwareCloudState is FirmwareCloudUpdateState.Downloading) {
+                        st.copy(firmwareCloudState = FirmwareCloudUpdateState.Downloading(pct, release.fileName))
+                    } else st
+                }
+            }
+            dl.onSuccess { bytes ->
+                _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Idle) }
+                appendLog(LogDirection.SYS, "FW-CLOUD", "Unduhan selesai (${bytes.size / 1024} KB), memulai flash OTA…")
+                uploadLocalOtaFirmware(
+                    hostOrIp = hostOrIp,
+                    fileName = release.fileName,
+                    bytes = bytes,
+                    otaToken = otaToken
+                )
+            }.onFailure { err ->
+                val msg = err.message ?: "Gagal mengunduh firmware"
+                _uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Error(msg)) }
+                appendLog(LogDirection.ERR, "FW-CLOUD", msg)
+                _snackbarMessages.tryEmit(msg)
+            }
+        }
     }
 
     // ==================== ANDROID APP UPDATE (GITHUB RELEASES) ====================

@@ -40,6 +40,10 @@
 #define BLYNK_PULSE_COOLDOWN_MS 350
 #define HEAP_LOG_INTERVAL_MS 60000
 
+/* ===================== OFFLINE SCHEDULE CONFIG ===================== */
+#define WIB_OFFSET_SEC (7 * 3600)
+#define MAX_SCHEDULES 16
+
 /* ===================== BLYNK VIRTUAL PINS ===================== */
 /* Numeric constants match Blynk V9..V12 without pulling BlynkSimpleEsp32.h into shared headers */
 #define VPIN_ALL_ON 9
@@ -56,6 +60,7 @@ enum LedState { LED_AP,
                 LED_OTA };
 
 extern Preferences pref;
+extern Preferences factoryPref;
 
 extern SystemState systemState;
 extern LedState ledState;

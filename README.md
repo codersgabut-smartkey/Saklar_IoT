@@ -9,8 +9,9 @@ Sistem kontrol saklar pintar 8 channel berbasis **ESP32** (firmware modular `Sma
   - `SmartSwitch_Sarama_v2.3.0.ino` — Loop utama, Watchdog (WDT), logging heap
   - `config.h` — Konstanta hardware, timing, virtual pin Blynk, dan opsi keamanan
   - `relay_ctrl.cpp` / `.h` — Kontrol relay aktif-LOW, debounce saklar fisik, sequential ALL ON/OFF, tombol BOOT
-  - `net_blynk.cpp` / `.h` — Bluetooth Classic, Wi-Fi auto-reconnect, Blynk Cloud, ArduinoOTA, HTTP Local OTA
-  - `web_ap.cpp` / `.h` — Captive web setup (`SWITCH_SETUP` di `192.168.4.1`)
+  - `schedule_ctrl.cpp` / `.h` — Jadwal harian offline (maks. 16 jadwal) di NVS + NTP **WIB (UTC+7)** + fallback waktu via Bluetooth
+  - `net_blynk.cpp` / `.h` — Bluetooth Classic, Wi-Fi auto-reconnect, Blynk Cloud, ArduinoOTA, HTTP Local OTA, endpoint `/schedules`
+  - `web_ap.cpp` / `.h` — Captive web setup (`SWITCH_SETUP` di `192.168.4.1`) dengan async `/scan`
 
 ## Pemetaan Pin GPIO & Blynk
 
@@ -50,11 +51,27 @@ Perintah keluar (Android → ESP32):
 - `I` — Minta alamat IP lokal ESP32
 - `X` — Reboot perangkat (2x dalam 5 detik)
 - `W` — Masuk mode WiFi Setup AP (2x dalam 5 detik)
+- `T:<epoch>\n` — Sinkronisasi waktu perangkat (Unix epoch detik) untuk fallback jadwal offline WIB saat tanpa internet
 
 Respon masuk (ESP32 → Android):
 - `S,<index>,<0|1>` — Update status relay real-time
 - `MENU_FW:<version>` — Versi firmware
 - `IP:<addr>` — Alamat IP lokal
+- `TIME_OK:<epoch>` — Konfirmasi sinkronisasi waktu berhasil
+
+## Jadwal Offline ESP32 (WIB / UTC+7)
+
+ESP32 menyimpan hingga **16 jadwal** secara permanen di NVS (`sched_v1`). Jam otomatis disinkronkan via NTP saat Wi-Fi terhubung, atau via Bluetooth (`T:<epoch>\n`) dari aplikasi Android ketika tidak ada internet.
+
+- `GET http://<ip>/schedules` — membaca status jam (`timeValid`, `epoch`, `tz`) dan daftar jadwal.
+- `POST http://<ip>/schedules` — menyimpan array jadwal JSON (mendukung header `X-OTA-Token` jika token diaktifkan).
+  Contoh payload:
+  ```json
+  [
+    { "ch": 0, "on": true, "h": 18, "m": 0, "days": 127, "en": true }
+  ]
+  ```
+  (`days` adalah bitmask: bit 0 = Senin … bit 6 = Minggu, `127` = setiap hari.)
 
 ## Konfigurasi Keamanan Opsional (Firmware)
 

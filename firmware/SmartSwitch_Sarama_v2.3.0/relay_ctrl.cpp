@@ -2,6 +2,7 @@
 #include "net_blynk.h"
 
 Preferences pref;
+Preferences factoryPref;
 
 SystemState systemState = STATE_AP;
 LedState ledState = LED_AP;
@@ -114,7 +115,8 @@ void readSwitch() {
     }
     if ((now - db[i]) > DEBOUNCE_MS && r != stable[i]) {
       stable[i] = r;
-      setRelay(i, r == LOW);
+      // OEM edge-toggle (hotel/two-way style): setiap perubahan saklar fisik membalik status relay
+      setRelay(i, !relayState[i]);
     }
   }
 }

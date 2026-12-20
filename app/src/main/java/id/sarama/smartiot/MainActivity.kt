@@ -288,7 +288,8 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onToggleDailySchedule = viewModel::toggleDailySchedule,
                                 onDeleteDailySchedule = viewModel::deleteDailySchedule,
                                 onSetTimer = viewModel::setChannelTimer,
-                                onCancelTimer = viewModel::cancelChannelTimer
+                                onCancelTimer = viewModel::cancelChannelTimer,
+                                onSyncSchedulesToDevice = { viewModel.syncSchedulesToDevice() }
                             )
 
                             AppDestination.DIAGNOSTICS -> DeviceDiagnosticsScreen(
@@ -301,6 +302,8 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onCheckOtaDevice = viewModel::checkLocalOtaDevice,
                                 onUploadOtaFirmware = viewModel::uploadLocalOtaFirmware,
                                 onResetOtaState = viewModel::resetLocalOtaState,
+                                onCheckCloudFirmware = viewModel::checkCloudFirmwareUpdate,
+                                onDownloadAndFlashCloudFirmware = viewModel::downloadAndFlashCloudFirmware,
                                 onOpenConnect = {
                                     settingsSection = SettingsSection.CONNECTIVITY
                                     currentDestination = AppDestination.SETTINGS

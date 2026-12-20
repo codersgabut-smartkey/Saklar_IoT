@@ -9,6 +9,7 @@ import id.sarama.smartiot.model.ConnectionState
 import id.sarama.smartiot.model.ConsoleLogEntry
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.DailySchedule
+import id.sarama.smartiot.model.FirmwareCloudUpdateState
 import id.sarama.smartiot.model.FirmwareSpec
 import id.sarama.smartiot.model.OtaUpdateState
 import id.sarama.smartiot.model.RelayChannel
@@ -53,6 +54,7 @@ data class SmartSwitchUiState(
     val lastBtName: String = "",
     val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
     val otaState: OtaUpdateState = OtaUpdateState.Idle,
+    val firmwareCloudState: FirmwareCloudUpdateState = FirmwareCloudUpdateState.Idle,
     val appVersionName: String = BuildConfig.VERSION_NAME,
     val appVersionCode: Int = BuildConfig.VERSION_CODE,
     val appUpdateState: AppUpdateState = AppUpdateState.Idle,

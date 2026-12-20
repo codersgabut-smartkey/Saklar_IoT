@@ -93,6 +93,7 @@ fun ScenesTimersScreen(
     onDeleteDailySchedule: (String) -> Unit,
     onSetTimer: (Int, Int, Boolean) -> Unit,
     onCancelTimer: (Int) -> Unit,
+    onSyncSchedulesToDevice: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -362,12 +363,32 @@ fun ScenesTimersScreen(
                                         )
                                     }
                                 }
-                                Text(
-                                    text = "Berjalan otomatis saat aplikasi aktif di ponsel.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = cs.onSurfaceVariant.copy(alpha = 0.85f),
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Kirim ke memori alat agar tetap jalan offline (WIB).",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onSurfaceVariant.copy(alpha = 0.85f),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = onSyncSchedulesToDevice,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        modifier = Modifier
+                                            .height(40.dp)
+                                            .testTag("sync_schedules_device_button")
+                                    ) {
+                                        Text(
+                                            text = "Kirim ke Alat",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

@@ -2,6 +2,7 @@
 #include <BlynkSimpleEsp32.h>
 #include "net_blynk.h"
 #include "relay_ctrl.h"
+#include "schedule_ctrl.h"
 #include "web_ap.h"
 #include <WiFi.h>
 #include <BluetoothSerial.h>
@@ -31,6 +32,7 @@ static char otaToken[65] = "";
 static char btPin[17] = DEFAULT_BT_PIN;
 
 static bool otaUploadAuthorized = false;
+static bool otaFirstChunkChecked = false;
 
 static bool isValidHexMd5(const String& md5) {
   if (md5.length() != 32) return false;
@@ -126,9 +128,44 @@ static void requestWifiSetup(const char* source) {
 void readBT() {
   if (systemState != STATE_NORMAL || !btReady || otaActive) return;
 
+  static bool readingTimeLine = false;
+  static char timeBuf[24];
+  static uint8_t timeLen = 0;
+
   while (SerialBT.available()) {
     char c = SerialBT.read();
-    if (c == 'R') {
+
+    if (readingTimeLine) {
+      if (c == '\n' || c == '\r') {
+        timeBuf[timeLen] = '\0';
+        readingTimeLine = false;
+        timeLen = 0;
+        const char* numPtr = (timeBuf[0] == ':') ? (timeBuf + 1) : timeBuf;
+        uint32_t epoch = (uint32_t)strtoul(numPtr, nullptr, 10);
+        if (setDeviceEpoch(epoch)) {
+          if (SerialBT.hasClient()) {
+            SerialBT.printf("TIME_OK:%u\n", epoch);
+          }
+        } else if (SerialBT.hasClient()) {
+          SerialBT.println("TIME_ERR:invalid_epoch");
+        }
+      } else if (timeLen < sizeof(timeBuf) - 1 && (c == ':' || (c >= '0' && c <= '9'))) {
+        timeBuf[timeLen++] = c;
+        continue;
+      } else {
+        // Corrupted/interrupted T-frame: exit time mode and re-process `c` as a normal command
+        readingTimeLine = false;
+        timeLen = 0;
+      }
+      if (readingTimeLine || c == '\n' || c == '\r') {
+        continue;
+      }
+    }
+
+    if (c == 'T') {
+      readingTimeLine = true;
+      timeLen = 0;
+    } else if (c == 'R') {
       for (uint8_t i = 0; i < RELAY_COUNT; i++) {
         sendBtStatus(i);
       }
@@ -266,8 +303,19 @@ static void startLocalOtaServer() {
     json += "\"hostname\":\"" + String(DEVICE_HOSTNAME) + "\",";
     json += "\"fw\":\"" + String(FW_VERSION) + "\",";
     json += "\"ip\":\"" + WiFi.localIP().toString() + "\",";
+    char chipHex[5];
+    snprintf(chipHex, sizeof(chipHex), "%04X", (uint16_t)(ESP.getEfuseMac() & 0xFFFF));
+    String serial = factoryPref.getString("serial", "");
+    serial.trim();
+    if (serial.length() == 0) {
+      serial = String("SRM-") + chipHex;
+    }
+    serial.replace("\\", "");
+    serial.replace("\"", "");
     json += "\"heap\":" + String(ESP.getFreeHeap()) + ",";
-    json += "\"authRequired\":" + String(strlen(otaToken) > 0 ? "true" : "false");
+    json += "\"authRequired\":" + String(strlen(otaToken) > 0 ? "true" : "false") + ",";
+    json += "\"chip\":\"" + String(chipHex) + "\",";
+    json += "\"serial\":\"" + serial + "\"";
     json += "}";
     otaServer.send(200, "application/json", json);
   });
@@ -304,6 +352,7 @@ static void startLocalOtaServer() {
           return;
         }
         otaActive = true;
+        otaFirstChunkChecked = false;
         otaLastActivityMs = millis();
         ledState = LED_OTA;
         Serial.printf("[HTTP-OTA] Start: %s\n", upload.filename.c_str());
@@ -329,6 +378,15 @@ static void startLocalOtaServer() {
         if (!otaUploadAuthorized) return;
         otaLastActivityMs = millis();
         if (Update.isRunning()) {
+          if (!otaFirstChunkChecked && upload.currentSize > 0) {
+            otaFirstChunkChecked = true;
+            if (upload.buf[0] != 0xE9) {
+              Serial.printf("[HTTP-OTA] Ditolak: magic byte tidak valid (0x%02X != 0xE9)\n", upload.buf[0]);
+              Update.abort();
+              otaActive = false;
+              return;
+            }
+          }
           if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
             Update.printError(Serial);
             Update.abort();
@@ -351,11 +409,34 @@ static void startLocalOtaServer() {
         }
         otaActive = false;
         otaUploadAuthorized = false;
+        otaFirstChunkChecked = false;
         Serial.println("[HTTP-OTA] Aborted");
       }
       yield();
     }
   );
+
+  otaServer.on("/schedules", HTTP_GET, []() {
+    otaServer.send(200, "application/json", getSchedulesJson());
+  });
+
+  otaServer.on("/schedules", HTTP_POST, []() {
+    if (!isOtaRequestAuthorized()) {
+      otaServer.send(401, "application/json", "{\"ok\":false,\"error\":\"Token OTA tidak valid atau belum diisi\"}");
+      return;
+    }
+    String body = otaServer.arg("plain");
+    if (body.length() > 4096) {
+      otaServer.send(413, "application/json", "{\"ok\":false,\"error\":\"Payload jadwal terlalu besar (maks 4096 byte)\"}");
+      return;
+    }
+    String err;
+    if (!saveSchedulesFromJson(body, err)) {
+      otaServer.send(400, "application/json", "{\"ok\":false,\"error\":\"" + err + "\"}");
+      return;
+    }
+    otaServer.send(200, "application/json", getSchedulesJson());
+  });
 
   otaServer.begin();
   otaServerStarted = true;
@@ -398,6 +479,7 @@ static void startOrRefreshNetworkOta(IPAddress currentIp) {
   }
 
   lastOtaIpRaw = currentIpRaw;
+  startNtpSync();
   startLocalOtaServer();
 }
 
@@ -443,8 +525,14 @@ void startNormal() {
   String s = pref.getString("ssid", "");
   String p = pref.getString("pass", "");
   String t = pref.getString("token", "");
-  String storedOta = pref.getString("ota_tok", OTA_AUTH_TOKEN);
-  String storedBtPin = pref.getString("bt_pin", DEFAULT_BT_PIN);
+  String storedOta = factoryPref.getString("ota_tok", "");
+  if (storedOta.length() == 0) {
+    storedOta = pref.getString("ota_tok", OTA_AUTH_TOKEN);
+  }
+  String storedBtPin = factoryPref.getString("bt_pin", "");
+  if (storedBtPin.length() == 0) {
+    storedBtPin = pref.getString("bt_pin", DEFAULT_BT_PIN);
+  }
   s.trim();
   t.trim();
   storedOta.trim();
@@ -465,6 +553,13 @@ void startNormal() {
     systemState = STATE_AP;
     startAP();
     return;
+  }
+
+  if (strlen(otaToken) == 0) {
+    Serial.println("[WARN] OTA auth NONAKTIF. Set OTA_AUTH_TOKEN (config.h) atau NVS key \"ota_tok\" untuk unit produksi.");
+  }
+  if (strcmp(btPin, DEFAULT_BT_PIN) == 0) {
+    Serial.println("[WARN] BT PIN masih default. Set NVS key \"bt_pin\" unik per unit untuk produksi.");
   }
 
   btReady = SerialBT.begin(DEVICE_HOSTNAME);

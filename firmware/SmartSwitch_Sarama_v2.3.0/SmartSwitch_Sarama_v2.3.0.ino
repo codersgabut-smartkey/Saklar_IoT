@@ -8,6 +8,7 @@
 
 #include "config.h"
 #include "relay_ctrl.h"
+#include "schedule_ctrl.h"
 #include "web_ap.h"
 #include "net_blynk.h"
 #include <esp_task_wdt.h>
@@ -31,12 +32,14 @@ void setup() {
   Serial.println(FW_VERSION);
 
   pref.begin("sys", false);
+  factoryPref.begin("factory", true); // Read-only pabrik: tahan Factory Reset
 
   pinMode(LED_STATUS, OUTPUT);
   pinMode(BOOT_PIN, INPUT_PULLUP);
   digitalWrite(LED_STATUS, LOW);
 
   initRelayHardware();
+  initSchedules();
 
 #if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
   esp_task_wdt_config_t wdtCfg = {
@@ -65,6 +68,7 @@ void loop() {
   readSwitch();
   processSeq();
   handleBoot();
+  processSchedules();
   logHealth();
 
   if (systemState == STATE_AP) {

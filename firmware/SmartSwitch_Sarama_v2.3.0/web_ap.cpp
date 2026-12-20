@@ -1,10 +1,51 @@
 #include "web_ap.h"
 #include "config.h"
+#include "relay_ctrl.h"
+#include "net_blynk.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <esp_task_wdt.h>
 
 static WebServer server(80);
+static String cachedScanJson = "[]";
+static uint32_t lastScanCompleteMs = 0;
+static const uint32_t SCAN_CACHE_TTL_MS = 10000;
+
+static void buildScanJson(int count) {
+  String j = "[";
+  if (count > 0) {
+    j.reserve(count * 24 + 8);
+    for (int i = 0; i < count; i++) {
+      String s = WiFi.SSID(i);
+      if (s.length() == 0) continue;
+      s.replace("\\", "\\\\");
+      s.replace("\"", "\\\"");
+      if (j.length() > 1) j += ",";
+      j += "\"" + s + "\"";
+    }
+    WiFi.scanDelete();
+  }
+  j += "]";
+  cachedScanJson = j;
+  lastScanCompleteMs = millis();
+}
+
+static void pollAsyncScan() {
+  int status = WiFi.scanComplete();
+  if (status >= 0) {
+    buildScanJson(status);
+  }
+}
+
+static void startAsyncScanIfIdle() {
+  int status = WiFi.scanComplete();
+  if (status == WIFI_SCAN_RUNNING) return;
+  if (status >= 0) {
+    buildScanJson(status);
+    return;
+  }
+  WiFi.scanNetworks(true /* async */);
+}
 
 static const char PAGE_HTML[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
@@ -123,12 +164,20 @@ fetch('/scan')
 
 void startAP() {
   WiFi.mode(WIFI_AP_STA);
-  if (strlen(AP_SETUP_PASS) >= 8) {
-    WiFi.softAP(AP_SSID_NAME, AP_SETUP_PASS);
-    Serial.printf("AP Mode aktif (WPA2): SSID %s (192.168.4.1)\n", AP_SSID_NAME);
+  String apPass = factoryPref.getString("ap_pass", "");
+  if (apPass.length() == 0) {
+    apPass = pref.getString("ap_pass", AP_SETUP_PASS);
+  }
+  apPass.trim();
+  uint16_t chipSuffix = (uint16_t)(ESP.getEfuseMac() & 0xFFFF);
+
+  if (apPass.length() >= 8) {
+    WiFi.softAP(AP_SSID_NAME, apPass.c_str());
+    Serial.printf("AP Mode aktif (WPA2): SSID %s | Chip: %04X (192.168.4.1)\n", AP_SSID_NAME, chipSuffix);
   } else {
     WiFi.softAP(AP_SSID_NAME);
-    Serial.printf("AP Mode aktif: SSID %s (192.168.4.1)\n", AP_SSID_NAME);
+    Serial.printf("AP Mode aktif (TERBUKA): SSID %s | Chip: %04X (192.168.4.1)\n", AP_SSID_NAME, chipSuffix);
+    Serial.println("[WARN] Set AP_SETUP_PASS (config.h) atau NVS key \"ap_pass\" >= 8 karakter untuk unit produksi.");
   }
 
   server.on("/", HTTP_GET, []() {
@@ -138,23 +187,27 @@ void startAP() {
   });
 
   server.on("/scan", HTTP_GET, []() {
-    esp_task_wdt_reset();
-    int n = WiFi.scanNetworks();
-    esp_task_wdt_reset();
-    String j = "[";
-    if (n > 0) {
-      j.reserve(n * 24 + 8);
-      for (int i = 0; i < n; i++) {
-        String s = WiFi.SSID(i);
-        s.replace("\\", "\\\\");
-        s.replace("\"", "\\\"");
-        if (i) j += ",";
-        j += "\"" + s + "\"";
+    pollAsyncScan();
+
+    uint32_t now = millis();
+    bool cacheFresh = (lastScanCompleteMs > 0) && ((now - lastScanCompleteMs) < SCAN_CACHE_TTL_MS);
+    if (!cacheFresh) {
+      startAsyncScanIfIdle();
+      // Keep physical switches, BOOT button, LED, and WDT alive while waiting for async scan
+      uint32_t waitStart = millis();
+      while (WiFi.scanComplete() == WIFI_SCAN_RUNNING && (millis() - waitStart) < 5000) {
+        esp_task_wdt_reset();
+        readSwitch();
+        processSeq();
+        handleBoot();
+        ledTask();
+        delay(10);
+        yield();
       }
-      WiFi.scanDelete();
+      pollAsyncScan();
     }
-    j += "]";
-    server.send(200, "application/json", j);
+
+    server.send(200, "application/json", cachedScanJson);
   });
 
   server.on("/save", HTTP_POST, []() {
@@ -189,8 +242,11 @@ void startAP() {
   });
 
   server.begin();
+  // Kick off first background scan so /scan returns fast without stalling switches
+  WiFi.scanNetworks(true /* async */);
 }
 
 void handleAPClient() {
+  pollAsyncScan();
   server.handleClient();
 }

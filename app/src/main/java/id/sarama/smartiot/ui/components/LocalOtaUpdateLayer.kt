@@ -1,9 +1,5 @@
 package id.sarama.smartiot.ui.components
 
-import android.net.Uri
-import android.provider.OpenableColumns
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -51,13 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.sarama.smartiot.model.FirmwareCloudUpdateState
+import id.sarama.smartiot.model.FirmwareReleaseInfo
 import id.sarama.smartiot.model.FirmwareSpec
 import id.sarama.smartiot.model.OtaUpdateState
 import id.sarama.smartiot.ui.theme.JetBrainsMonoFontFamily
@@ -70,18 +66,17 @@ fun LocalOtaUpdateLayer(
     onCheckDevice: (String) -> Unit,
     onUploadFirmware: (host: String, fileName: String, bytes: ByteArray, otaToken: String) -> Unit,
     onResetState: () -> Unit,
+    firmwareCloudState: FirmwareCloudUpdateState = FirmwareCloudUpdateState.Idle,
+    onCheckCloudFirmware: () -> Unit = {},
+    onDownloadAndFlashCloudFirmware: (host: String, release: FirmwareReleaseInfo, otaToken: String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
-    val context = LocalContext.current
 
     var hostInput by rememberSaveable { mutableStateOf(otaHost) }
     var otaTokenInput by rememberSaveable { mutableStateOf("") }
     var showOtaToken by rememberSaveable { mutableStateOf(false) }
-    var selectedFileName by rememberSaveable { mutableStateOf("") }
-    var selectedFileBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var fileReadError by remember { mutableStateOf<String?>(null) }
-    var showConfirmFlash by remember { mutableStateOf(false) }
+    var pendingRelease by remember { mutableStateOf<FirmwareReleaseInfo?>(null) }
 
     val authRequired = (otaState as? OtaUpdateState.Ready)?.info?.authRequired == true
 
@@ -91,27 +86,10 @@ fun LocalOtaUpdateLayer(
         }
     }
 
-    val binPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        fileReadError = null
-        runCatching {
-            val resolvedName = resolveDisplayName(context, uri)
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: error("Tidak bisa membaca berkas yang dipilih")
-            selectedFileName = resolvedName
-            selectedFileBytes = bytes
-            onResetState()
-        }.onFailure { err ->
-            fileReadError = err.message ?: "Gagal membaca berkas sistem alat"
-            selectedFileBytes = null
-            selectedFileName = ""
-        }
-    }
-
     val isUploading = otaState is OtaUpdateState.Uploading
-    val isBusy = isUploading || otaState is OtaUpdateState.Discovering || otaState is OtaUpdateState.Checking
+    val cloudBusy = firmwareCloudState is FirmwareCloudUpdateState.Checking ||
+        firmwareCloudState is FirmwareCloudUpdateState.Downloading
+    val isBusy = isUploading || cloudBusy || otaState is OtaUpdateState.Discovering || otaState is OtaUpdateState.Checking
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -150,18 +128,18 @@ fun LocalOtaUpdateLayer(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Pembaruan Sistem Alat (Wi-Fi)",
+                            text = "Pembaruan Sistem Alat",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = cs.onSurface
                         )
                         OemMonoBadge(
-                            text = "WI-FI LOKAL",
+                            text = "OTOMATIS",
                             containerColor = cs.surfaceContainerHigh,
                             contentColor = cs.primary
                         )
                     }
                     Text(
-                        text = "Ponsel & perangkat harus terhubung ke Wi-Fi yang sama",
+                        text = "Cek & unduh firmware resmi langsung dari GitHub Releases",
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant
                     )
@@ -320,7 +298,7 @@ fun LocalOtaUpdateLayer(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Mengirim ${otaState.fileName}…",
+                                    text = "Memasang ${otaState.fileName}…",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = cs.onTertiaryContainer,
                                     maxLines = 1,
@@ -376,44 +354,13 @@ fun LocalOtaUpdateLayer(
 
             HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
 
-            // Step 2: Select .bin Firmware File
+            // Step 2: Automatic Firmware Update from GitHub Releases ONLY
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
-                    text = "2. Pilih Berkas Pembaruan (.bin)",
+                    text = "2. Update Otomatis (GitHub Releases)",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                     color = cs.onSurface
                 )
-
-                OutlinedButton(
-                    onClick = { binPickerLauncher.launch(arrayOf("*/*")) },
-                    enabled = !isUploading,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("ota_pick_file_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FolderOpen,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (selectedFileName.isBlank()) "Pilih Berkas (.bin)"
-                        else "$selectedFileName (${(selectedFileBytes?.size ?: 0) / 1024} KB)",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (fileReadError != null) {
-                    Text(
-                        text = fileReadError.orEmpty(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cs.error
-                    )
-                }
 
                 OutlinedTextField(
                     value = otaTokenInput,
@@ -439,58 +386,142 @@ fun LocalOtaUpdateLayer(
                         .fillMaxWidth()
                         .testTag("ota_token_input")
                 )
-            }
 
-            // Step 3: Flash Button
-            Button(
-                onClick = { showConfirmFlash = true },
-                enabled = !isBusy && selectedFileBytes != null && hostInput.isNotBlank() && (!authRequired || otaTokenInput.isNotBlank()),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = cs.primary,
-                    contentColor = cs.onPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("ota_start_upload_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.SystemUpdate,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Kirim & Pasang Pembaruan")
+                Button(
+                    onClick = {
+                        onResetState()
+                        onCheckCloudFirmware()
+                    },
+                    enabled = !isUploading && !cloudBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = cs.primary,
+                        contentColor = cs.onPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("ota_check_cloud_fw_button")
+                ) {
+                    if (firmwareCloudState is FirmwareCloudUpdateState.Checking) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            color = cs.onPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Memeriksa Firmware…")
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Cek Firmware Terbaru")
+                    }
+                }
+
+                when (firmwareCloudState) {
+                    is FirmwareCloudUpdateState.Available -> {
+                        val rel = firmwareCloudState.release
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = cs.primaryContainer.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Tersedia v${rel.version} (${rel.sizeBytes / 1024} KB)",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = cs.onPrimaryContainer
+                                )
+                                Text(
+                                    text = rel.fileName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Button(
+                                    onClick = { pendingRelease = rel },
+                                    enabled = !isBusy && hostInput.isNotBlank() && (!authRequired || otaTokenInput.isNotBlank()),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(46.dp)
+                                        .testTag("ota_download_flash_cloud_fw_button")
+                                ) {
+                                    Text("Unduh & Pasang ke Alat")
+                                }
+                            }
+                        }
+                    }
+
+                    is FirmwareCloudUpdateState.Downloading -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Mengunduh ${firmwareCloudState.fileName} (${firmwareCloudState.progressPct}%)…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant
+                            )
+                            LinearProgressIndicator(
+                                progress = { firmwareCloudState.progressPct / 100f },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(4.dp))
+                            )
+                        }
+                    }
+
+                    is FirmwareCloudUpdateState.UpToDate -> {
+                        Text(
+                            text = "Firmware alat sudah versi terbaru (v${firmwareCloudState.latestVersion}).",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.secondary
+                        )
+                    }
+
+                    is FirmwareCloudUpdateState.Error -> {
+                        Text(
+                            text = firmwareCloudState.message,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.error
+                        )
+                    }
+
+                    else -> Unit
+                }
             }
 
             Text(
-                text = "Pilih berkas pembaruan (.bin) resmi untuk perangkat Anda.",
+                text = "Ponsel & perangkat harus berada di Wi-Fi yang sama saat proses pemasangan.",
                 style = MaterialTheme.typography.labelSmall,
                 color = cs.onSurfaceVariant
             )
         }
     }
 
-    if (showConfirmFlash) {
-        val bytes = selectedFileBytes
+    pendingRelease?.let { release ->
         ConfirmActionDialog(
             title = "Mulai Pembaruan Perangkat?",
-            message = "Berkas \"$selectedFileName\" akan dipasang ke perangkat ($hostInput). Semua saklar terkunci sementara hingga selesai memulai ulang.",
+            message = "Firmware v${release.version} (${release.fileName}) akan diunduh dari GitHub Releases lalu dipasang ke $hostInput. Semua saklar terkunci sementara hingga selesai memulai ulang.",
             icon = Icons.Rounded.SystemUpdate,
             accentColor = cs.primary,
-            onConfirmText = "Ya, Perbarui",
+            onConfirmText = "Ya, Unduh & Pasang",
             confirmColor = cs.primary,
             confirmContentColor = cs.onPrimary,
             confirmTestTag = "confirm_ota_yes",
             dismissTestTag = "confirm_ota_no",
             onConfirm = {
-                showConfirmFlash = false
-                if (bytes != null) {
-                    onUploadFirmware(hostInput, selectedFileName, bytes, otaTokenInput)
-                }
+                pendingRelease = null
+                onDownloadAndFlashCloudFirmware(hostInput, release, otaTokenInput)
             },
-            onDismiss = { showConfirmFlash = false }
+            onDismiss = { pendingRelease = null }
         )
     }
 }
@@ -530,17 +561,4 @@ private fun OtaTelemetryChip(
             )
         }
     }
-}
-
-private fun resolveDisplayName(context: android.content.Context, uri: Uri): String {
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (idx >= 0) {
-                val name = cursor.getString(idx)
-                if (!name.isNullOrBlank()) return name
-            }
-        }
-    }
-    return uri.lastPathSegment?.substringAfterLast('/') ?: "firmware.bin"
 }
