@@ -170,6 +170,8 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
             val useNavigationRail = maxWidth >= 600.dp
             val hasAppUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable ||
                 state.appUpdateState is AppUpdateState.ReadyToInstall
+            val hasFwUpdate = state.firmwareCloudState is id.sarama.smartiot.model.FirmwareCloudUpdateState.Available
+            val hasAnyUpdate = hasAppUpdate || hasFwUpdate
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
@@ -188,7 +190,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                             ) {
                                 AppDestination.entries.forEach { dest ->
                                     val selected = dest == currentDestination
-                                    val showUpdateDot = dest == AppDestination.SETTINGS && hasAppUpdate
+                                    val showUpdateDot = dest == AppDestination.DIAGNOSTICS && hasAnyUpdate
                                     NavigationBarItem(
                                         selected = selected,
                                         onClick = { currentDestination = dest },
@@ -225,7 +227,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                         ) {
                             AppDestination.entries.forEach { dest ->
                                 val selected = dest == currentDestination
-                                val showUpdateDot = dest == AppDestination.SETTINGS && hasAppUpdate
+                                val showUpdateDot = dest == AppDestination.DIAGNOSTICS && hasAnyUpdate
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { currentDestination = dest },
@@ -300,10 +302,12 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onClearLogs = viewModel::clearConsoleLogs,
                                 onDiscoverOtaDevice = viewModel::discoverLocalOtaDevice,
                                 onCheckOtaDevice = viewModel::checkLocalOtaDevice,
-                                onUploadOtaFirmware = viewModel::uploadLocalOtaFirmware,
                                 onResetOtaState = viewModel::resetLocalOtaState,
                                 onCheckCloudFirmware = viewModel::checkCloudFirmwareUpdate,
                                 onDownloadAndFlashCloudFirmware = viewModel::downloadAndFlashCloudFirmware,
+                                onCheckAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
+                                onDownloadAndInstallApp = viewModel::downloadAndInstallAppUpdate,
+                                onInstallReadyApk = viewModel::installDownloadedApk,
                                 onOpenConnect = {
                                     settingsSection = SettingsSection.CONNECTIVITY
                                     currentDestination = AppDestination.SETTINGS
@@ -321,9 +325,6 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                     settingsSection = SettingsSection.CONNECTIVITY
                                     connectSubTab = ConnectSubTab.AP
                                 },
-                                onCheckAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
-                                onDownloadAndInstallApp = viewModel::downloadAndInstallAppUpdate,
-                                onInstallReadyApk = viewModel::installDownloadedApk,
                                 onRequestBtPermissions = {
                                     btPermissionLauncher.launch(btPermissions)
                                 },

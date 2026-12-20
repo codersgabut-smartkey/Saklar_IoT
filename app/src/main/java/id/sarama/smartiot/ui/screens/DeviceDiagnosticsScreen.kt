@@ -66,23 +66,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.sarama.smartiot.R
+import id.sarama.smartiot.model.AppReleaseInfo
+import id.sarama.smartiot.model.AppUpdateState
+import id.sarama.smartiot.model.FirmwareCloudUpdateState
 import id.sarama.smartiot.model.FirmwareReleaseInfo
 import id.sarama.smartiot.model.FirmwareSpec
 import id.sarama.smartiot.model.LogDirection
 import id.sarama.smartiot.model.OtaUpdateState
 import id.sarama.smartiot.ui.components.ConnectionAlertBanner
-import id.sarama.smartiot.ui.components.LocalOtaUpdateLayer
 import id.sarama.smartiot.ui.components.OemMonoBadge
 import id.sarama.smartiot.ui.components.OemSegmentItem
 import id.sarama.smartiot.ui.components.OemSegmentedRail
+import id.sarama.smartiot.ui.components.UnifiedUpdatesLayer
 import id.sarama.smartiot.ui.theme.JetBrainsMonoFontFamily
 import id.sarama.smartiot.ui.theme.LocalOemPalette
 import id.sarama.smartiot.viewmodel.SmartSwitchUiState
 
 private enum class DiagnosticsSubTab {
-    OTA,
-    CONSOLE,
-    PINOUT
+    UPDATES,
+    CONSOLE
 }
 
 @Composable
@@ -94,22 +96,26 @@ fun DeviceDiagnosticsScreen(
     onClearLogs: () -> Unit,
     onDiscoverOtaDevice: () -> Unit,
     onCheckOtaDevice: (String) -> Unit,
-    onUploadOtaFirmware: (host: String, fileName: String, bytes: ByteArray, otaToken: String) -> Unit,
     onResetOtaState: () -> Unit,
     onCheckCloudFirmware: () -> Unit = {},
     onDownloadAndFlashCloudFirmware: (host: String, release: FirmwareReleaseInfo, otaToken: String) -> Unit = { _, _, _ -> },
+    onCheckAppUpdate: () -> Unit = {},
+    onDownloadAndInstallApp: (AppReleaseInfo) -> Unit = {},
+    onInstallReadyApk: (String) -> Unit = {},
     onOpenConnect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedSubTab by rememberSaveable { mutableStateOf(DiagnosticsSubTab.OTA) }
+    var selectedSubTab by rememberSaveable { mutableStateOf(DiagnosticsSubTab.UPDATES) }
     val otaInfo = (state.otaState as? OtaUpdateState.Ready)?.info
+    val hasAnyUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable ||
+        state.appUpdateState is AppUpdateState.ReadyToInstall ||
+        state.firmwareCloudState is FirmwareCloudUpdateState.Available
 
     val cs = MaterialTheme.colorScheme
     val isDark = LocalOemPalette.current.isDark
     val topGlowTarget = when (selectedSubTab) {
-        DiagnosticsSubTab.OTA -> cs.primary.copy(alpha = if (isDark) 0.12f else 0.08f)
+        DiagnosticsSubTab.UPDATES -> cs.primary.copy(alpha = if (isDark) 0.12f else 0.08f)
         DiagnosticsSubTab.CONSOLE -> cs.secondary.copy(alpha = if (isDark) 0.12f else 0.08f)
-        DiagnosticsSubTab.PINOUT -> cs.tertiary.copy(alpha = if (isDark) 0.10f else 0.07f)
     }
     val topGlow by animateColorAsState(targetValue = topGlowTarget, label = "diag_top_glow")
     val bgBrush = remember(cs.background, topGlow) {
@@ -136,7 +142,7 @@ fun DeviceDiagnosticsScreen(
                 onAction = onOpenConnect
             )
 
-            // OEM Hardware Telemetry Banner: FW Version, Local IP, Free Heap (from /ota/info)
+            // Compact Device Telemetry Banner: FW Version, Local IP, Free Heap
             OemHardwareTelemetryCard(
                 firmwareVersion = otaInfo?.firmwareVersion
                     ?: state.detectedFirmwareVersion
@@ -147,15 +153,16 @@ fun DeviceDiagnosticsScreen(
                 onQueryLocalIp = onQueryLocalIp
             )
 
-            // 3-Tab Diagnostics Rail: Perbarui | Catatan | Panduan
+            // Clean 2-Tab Diagnostics Rail: Pembaruan (App + Firmware) | Catatan
             OemSegmentedRail(
                 items = listOf(
                     OemSegmentItem(
-                        value = DiagnosticsSubTab.OTA,
-                        label = "Perbarui",
+                        value = DiagnosticsSubTab.UPDATES,
+                        label = "Pembaruan",
                         icon = Icons.Rounded.SystemUpdate,
                         accentColor = cs.primary,
                         onAccentColor = cs.onPrimary,
+                        hasBadgeDot = hasAnyUpdate,
                         testTag = "device_subtab_ota"
                     ),
                     OemSegmentItem(
@@ -165,14 +172,6 @@ fun DeviceDiagnosticsScreen(
                         accentColor = cs.secondary,
                         onAccentColor = cs.onSecondary,
                         testTag = "device_subtab_console"
-                    ),
-                    OemSegmentItem(
-                        value = DiagnosticsSubTab.PINOUT,
-                        label = "Panduan",
-                        icon = Icons.Rounded.Lightbulb,
-                        accentColor = cs.tertiary,
-                        onAccentColor = cs.onTertiary,
-                        testTag = "device_subtab_pinout"
                     )
                 ),
                 selected = selectedSubTab,
@@ -193,14 +192,19 @@ fun DeviceDiagnosticsScreen(
                     label = "diagnostics_tab_transition"
                 ) { tab ->
                     when (tab) {
-                        DiagnosticsSubTab.OTA -> LocalOtaUpdateLayer(
+                        DiagnosticsSubTab.UPDATES -> UnifiedUpdatesLayer(
+                            appVersionName = state.appVersionName,
+                            appVersionCode = state.appVersionCode,
+                            appUpdateState = state.appUpdateState,
+                            onCheckAppUpdate = onCheckAppUpdate,
+                            onDownloadAndInstallApp = onDownloadAndInstallApp,
+                            onInstallReadyApk = onInstallReadyApk,
                             otaHost = state.otaHost,
                             otaState = state.otaState,
+                            firmwareCloudState = state.firmwareCloudState,
                             onDiscoverDevice = onDiscoverOtaDevice,
                             onCheckDevice = onCheckOtaDevice,
-                            onUploadFirmware = onUploadOtaFirmware,
-                            onResetState = onResetOtaState,
-                            firmwareCloudState = state.firmwareCloudState,
+                            onResetOtaState = onResetOtaState,
                             onCheckCloudFirmware = onCheckCloudFirmware,
                             onDownloadAndFlashCloudFirmware = onDownloadAndFlashCloudFirmware
                         )
@@ -212,8 +216,6 @@ fun DeviceDiagnosticsScreen(
                             onQueryLocalIp = onQueryLocalIp,
                             onClearLogs = onClearLogs
                         )
-
-                        DiagnosticsSubTab.PINOUT -> HardwarePinoutAndGuideLayer(state = state)
                     }
                 }
             }
@@ -543,126 +545,3 @@ private fun ProtocolConsoleLayer(
     }
 }
 
-@Composable
-private fun HardwarePinoutAndGuideLayer(state: SmartSwitchUiState) {
-    val cs = MaterialTheme.colorScheme
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = cs.surface,
-        border = BorderStroke(1.dp, cs.outlineVariant),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(11.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(
-                    text = "Daftar Saklar (${FirmwareSpec.RELAY_COUNT} Saluran)",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = cs.onSurface
-                )
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    Text("NAMA SAKLAR", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(2f))
-                    Text("STATUS", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(0.9f))
-                    Text("JALUR", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant, modifier = Modifier.weight(1f))
-                }
-                HorizontalDivider(color = cs.outlineVariant)
-            }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                state.channels.forEach { ch ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = ch.name,
-                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                            color = cs.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(2f)
-                        )
-                        Text(
-                            text = if (ch.isOn) "Nyala" else "Mati",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = if (ch.isOn) cs.secondary else cs.onSurfaceVariant,
-                            modifier = Modifier.weight(0.9f)
-                        )
-                        Text(
-                            text = "BT / Blynk",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = cs.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(color = cs.outlineVariant)
-
-            Text(
-                text = "Arti Lampu Indikator",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = cs.onSurface
-            )
-
-            LedGuideRow(cs.primary, "Kedip 1 dtk", "Mode atur Wi-Fi (${FirmwareSpec.AP_SSID})")
-            LedGuideRow(cs.tertiary, "Kedip cepat", "Sedang mencari Wi-Fi rumah")
-            LedGuideRow(cs.secondary, "Nyala terus", "Terhubung (BT, Blynk & pembaruan siap)")
-            LedGuideRow(cs.error, "Kedip sangat cepat", "Pembaruan perangkat sedang berjalan")
-
-            HorizontalDivider(color = cs.outlineVariant)
-
-            Text(
-                text = "Tombol Reset di Perangkat",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = cs.onSurface
-            )
-            Text(
-                text = "• Tahan 3–8 dtk: atur ulang Wi-Fi dan buka jaringan ${FirmwareSpec.AP_SSID}.\n• Tahan lebih dari 8 dtk: kembalikan ke setelan awal.",
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun LedGuideRow(
-    dotColor: Color,
-    title: String,
-    detail: String
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(9.dp)
-                .clip(CircleShape)
-                .background(dotColor)
-        )
-        Text(
-            text = "$title — ",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            text = detail,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}

@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeveloperBoard
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Password
@@ -74,14 +73,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import id.sarama.smartiot.model.AppReleaseInfo
 import id.sarama.smartiot.model.AppUpdateState
 import id.sarama.smartiot.model.BluetoothDeviceInfo
 import id.sarama.smartiot.model.ConnectionState
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.FirmwareSpec
 import id.sarama.smartiot.model.ThemeMode
-import id.sarama.smartiot.ui.components.AppUpdateLayer
 import id.sarama.smartiot.ui.components.OemMonoBadge
 import id.sarama.smartiot.ui.components.OemSegmentItem
 import id.sarama.smartiot.ui.components.OemSegmentedRail
@@ -101,8 +98,7 @@ import id.sarama.smartiot.viewmodel.SmartSwitchUiState
 
 enum class SettingsSection {
     CONNECTIVITY,
-    SYSTEM,
-    APP_UPDATE
+    SYSTEM
 }
 
 @Composable
@@ -113,9 +109,6 @@ fun SettingsHubScreen(
     onThemeChange: (ThemeMode) -> Unit,
     onRebootRequest: () -> Unit,
     onWifiSetupRequest: () -> Unit,
-    onCheckAppUpdate: () -> Unit,
-    onDownloadAndInstallApp: (AppReleaseInfo) -> Unit,
-    onInstallReadyApk: (String) -> Unit,
     onRequestBtPermissions: () -> Unit,
     onRefreshPairedDevices: () -> Unit,
     onStartBtScan: () -> Unit,
@@ -135,12 +128,9 @@ fun SettingsHubScreen(
 ) {
     val cs = MaterialTheme.colorScheme
     val palette = LocalOemPalette.current
-    val hasAppUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable ||
-        state.appUpdateState is AppUpdateState.ReadyToInstall
     val topGlowTarget = when (selectedSection) {
         SettingsSection.CONNECTIVITY -> cs.primary.copy(alpha = if (palette.isDark) 0.12f else 0.08f)
         SettingsSection.SYSTEM -> cs.tertiary.copy(alpha = if (palette.isDark) 0.10f else 0.07f)
-        SettingsSection.APP_UPDATE -> cs.secondary.copy(alpha = if (palette.isDark) 0.12f else 0.08f)
     }
     val topGlow by animateColorAsState(targetValue = topGlowTarget, label = "settings_top_glow")
     val bgBrush = remember(cs.background, topGlow) {
@@ -201,7 +191,6 @@ fun SettingsHubScreen(
                         text = when (selectedSection) {
                             SettingsSection.CONNECTIVITY -> "BT, Blynk & penyiapan Wi-Fi alat"
                             SettingsSection.SYSTEM -> "Tema tampilan & kontrol perangkat"
-                            SettingsSection.APP_UPDATE -> "Informasi & pembaruan aplikasi"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant,
@@ -261,15 +250,6 @@ fun SettingsHubScreen(
                         accentColor = cs.tertiary,
                         onAccentColor = cs.onTertiary,
                         testTag = "settings_tab_system"
-                    ),
-                    OemSegmentItem(
-                        value = SettingsSection.APP_UPDATE,
-                        label = "Tentang",
-                        icon = Icons.Rounded.Info,
-                        accentColor = cs.secondary,
-                        onAccentColor = cs.onSecondary,
-                        hasBadgeDot = hasAppUpdate,
-                        testTag = "settings_tab_app_update"
                     )
                 ),
                 selected = selectedSection,
@@ -315,15 +295,6 @@ fun SettingsHubScreen(
                             onThemeChange = onThemeChange,
                             onRebootRequest = onRebootRequest,
                             onWifiSetupRequest = onWifiSetupRequest
-                        )
-
-                        SettingsSection.APP_UPDATE -> AppUpdateLayer(
-                            currentVersionName = state.appVersionName,
-                            currentVersionCode = state.appVersionCode,
-                            updateState = state.appUpdateState,
-                            onCheckUpdate = onCheckAppUpdate,
-                            onDownloadAndInstall = onDownloadAndInstallApp,
-                            onInstallReadyApk = onInstallReadyApk
                         )
                     }
                 }
