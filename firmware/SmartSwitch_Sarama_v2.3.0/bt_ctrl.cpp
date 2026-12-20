@@ -16,9 +16,9 @@ void startBT(const char* pin) {
     Serial.println("[WARN] BT PIN masih default. Set NVS key \"bt_pin\" unik per unit untuk produksi.");
   }
 
-  btReady = SerialBT.begin(DEVICE_HOSTNAME);
+  btReady = static_cast<bool>(SerialBT.begin(DEVICE_HOSTNAME));
   if (btReady) {
-#if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 3
     SerialBT.setPin(pin, strlen(pin));
 #else
     SerialBT.setPin(pin);
