@@ -129,6 +129,8 @@ fun SettingsHubScreen(
     onSubmitApConfig: (String, String, String) -> Unit,
     onResetApState: () -> Unit,
     onToggleSmartAutoSwitch: (Boolean) -> Unit,
+    selectedConnectSubTab: ConnectSubTab = ConnectSubTab.BLUETOOTH,
+    onSelectConnectSubTab: (ConnectSubTab) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -303,7 +305,9 @@ fun SettingsHubScreen(
                             onSubmitApConfig = onSubmitApConfig,
                             onResetApState = onResetApState,
                             onRequestWifiSetup = onWifiSetupRequest,
-                            onToggleSmartAutoSwitch = onToggleSmartAutoSwitch
+                            onToggleSmartAutoSwitch = onToggleSmartAutoSwitch,
+                            selectedSubTab = selectedConnectSubTab,
+                            onSelectSubTab = onSelectConnectSubTab
                         )
 
                         SettingsSection.SYSTEM -> SystemAndThemeLayer(

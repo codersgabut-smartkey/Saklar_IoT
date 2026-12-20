@@ -60,6 +60,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import id.sarama.smartiot.model.AppUpdateState
 import id.sarama.smartiot.ui.components.AppUpdateAvailableDialog
+import id.sarama.smartiot.ui.screens.ConnectSubTab
 import id.sarama.smartiot.ui.screens.ControlDashboardScreen
 import id.sarama.smartiot.ui.screens.DeviceDiagnosticsScreen
 import id.sarama.smartiot.ui.screens.ScenesTimersScreen
@@ -117,6 +118,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
     val snackbarHostState = remember { SnackbarHostState() }
     var currentDestination by rememberSaveable { mutableStateOf(AppDestination.CONTROL) }
     var settingsSection by rememberSaveable { mutableStateOf(SettingsSection.CONNECTIVITY) }
+    var connectSubTab by rememberSaveable { mutableStateOf(ConnectSubTab.BLUETOOTH) }
     var dismissedUpdateKey by rememberSaveable { mutableStateOf("") }
 
     val btPermissions = remember {
@@ -311,7 +313,11 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onSelectSection = { settingsSection = it },
                                 onThemeChange = viewModel::setThemeMode,
                                 onRebootRequest = viewModel::requestEsp32Reboot,
-                                onWifiSetupRequest = viewModel::requestEsp32WifiSetup,
+                                onWifiSetupRequest = {
+                                    viewModel.requestEsp32WifiSetup()
+                                    settingsSection = SettingsSection.CONNECTIVITY
+                                    connectSubTab = ConnectSubTab.AP
+                                },
                                 onCheckAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
                                 onDownloadAndInstallApp = viewModel::downloadAndInstallAppUpdate,
                                 onInstallReadyApk = viewModel::installDownloadedApk,
@@ -329,7 +335,9 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onScanApWifi = viewModel::scanApWifiNetworks,
                                 onSubmitApConfig = viewModel::submitApProvisioning,
                                 onResetApState = viewModel::resetApProvisioningState,
-                                onToggleSmartAutoSwitch = viewModel::setSmartAutoSwitch
+                                onToggleSmartAutoSwitch = viewModel::setSmartAutoSwitch,
+                                selectedConnectSubTab = connectSubTab,
+                                onSelectConnectSubTab = { connectSubTab = it }
                             )
                         }
                     }

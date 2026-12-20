@@ -42,7 +42,7 @@ import id.sarama.smartiot.ui.components.OemSegmentedRail
 import id.sarama.smartiot.ui.components.WifiApSetupLayer
 import id.sarama.smartiot.viewmodel.SmartSwitchUiState
 
-private enum class ConnectSubTab {
+enum class ConnectSubTab {
     BLUETOOTH,
     CLOUD,
     AP
@@ -65,9 +65,10 @@ fun ConnectSetupScreen(
     onResetApState: () -> Unit,
     onRequestWifiSetup: () -> Unit,
     onToggleSmartAutoSwitch: (Boolean) -> Unit,
+    selectedSubTab: ConnectSubTab = ConnectSubTab.BLUETOOTH,
+    onSelectSubTab: (ConnectSubTab) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var selectedSubTab by rememberSaveable { mutableStateOf(ConnectSubTab.BLUETOOTH) }
     val cs = MaterialTheme.colorScheme
 
     Column(
@@ -197,7 +198,7 @@ fun ConnectSetupScreen(
                 )
             ),
             selected = selectedSubTab,
-            onSelect = { selectedSubTab = it }
+            onSelect = onSelectSubTab
         )
 
         Box(
