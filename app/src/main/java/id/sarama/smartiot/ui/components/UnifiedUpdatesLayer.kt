@@ -1,5 +1,6 @@
 package id.sarama.smartiot.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Radar
@@ -30,7 +33,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -39,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -91,7 +94,16 @@ fun UnifiedUpdatesLayer(
     var hostInput by rememberSaveable { mutableStateOf(otaHost) }
     var otaTokenInput by rememberSaveable { mutableStateOf("") }
     var showOtaToken by rememberSaveable { mutableStateOf(false) }
+    var showAdvancedOta by rememberSaveable { mutableStateOf(false) }
     var pendingRelease by remember { mutableStateOf<FirmwareReleaseInfo?>(null) }
+
+    val authRequired = (otaState as? OtaUpdateState.Ready)?.info?.authRequired == true
+
+    LaunchedEffect(authRequired) {
+        if (authRequired) {
+            showAdvancedOta = true
+        }
+    }
 
     LaunchedEffect(otaHost) {
         if (otaHost.isNotBlank() && hostInput != otaHost) {
@@ -104,7 +116,6 @@ fun UnifiedUpdatesLayer(
     val fwCloudBusy = firmwareCloudState is FirmwareCloudUpdateState.Checking ||
         firmwareCloudState is FirmwareCloudUpdateState.Downloading
     val fwBusy = isUploading || fwCloudBusy || otaState is OtaUpdateState.Discovering || otaState is OtaUpdateState.Checking
-    val authRequired = (otaState as? OtaUpdateState.Ready)?.info?.authRequired == true
 
     val appStatusPill = when (appUpdateState) {
         is AppUpdateState.Idle -> Triple("Siap", cs.surfaceContainerHigh, cs.onSurfaceVariant)
@@ -274,19 +285,6 @@ fun UnifiedUpdatesLayer(
                     )
                 }
 
-                OutlinedTextField(
-                    value = hostInput,
-                    onValueChange = { hostInput = it },
-                    enabled = !isUploading,
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    label = { Text("IP Lokal / Nama Perangkat") },
-                    placeholder = { Text(FirmwareSpec.DEFAULT_OTA_HOST) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("ota_host_input")
-                )
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -327,6 +325,66 @@ fun UnifiedUpdatesLayer(
                         }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Cek Alat", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                // Expandable advanced options (IP & Token OTA) to keep main UI minimal
+                TextButton(
+                    onClick = { showAdvancedOta = !showAdvancedOta },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .height(36.dp)
+                        .testTag("ota_advanced_toggle")
+                ) {
+                    Icon(
+                        imageVector = if (showAdvancedOta) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (authRequired) "Pengaturan Lanjutan (Token Wajib)" else "Pengaturan Lanjutan (IP / Token)",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+
+                AnimatedVisibility(visible = showAdvancedOta) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = hostInput,
+                            onValueChange = { hostInput = it },
+                            enabled = !isUploading,
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            label = { Text("IP Lokal / Nama Perangkat") },
+                            placeholder = { Text(FirmwareSpec.DEFAULT_OTA_HOST) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ota_host_input")
+                        )
+
+                        OutlinedTextField(
+                            value = otaTokenInput,
+                            onValueChange = { otaTokenInput = it },
+                            enabled = !isUploading,
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            isError = authRequired && otaTokenInput.isBlank(),
+                            visualTransformation = if (showOtaToken) VisualTransformation.None else PasswordVisualTransformation(),
+                            label = { Text(if (authRequired) "Token OTA (Wajib)" else "Token OTA (Opsional)") },
+                            placeholder = { Text("Kosongkan jika tanpa token") },
+                            trailingIcon = {
+                                IconButton(onClick = { showOtaToken = !showOtaToken }) {
+                                    Icon(
+                                        imageVector = if (showOtaToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = if (showOtaToken) "Sembunyikan token" else "Tampilkan token"
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("ota_token_input")
+                        )
                     }
                 }
 
@@ -422,31 +480,6 @@ fun UnifiedUpdatesLayer(
 
                     else -> Unit
                 }
-
-                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
-
-                OutlinedTextField(
-                    value = otaTokenInput,
-                    onValueChange = { otaTokenInput = it },
-                    enabled = !isUploading,
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    isError = authRequired && otaTokenInput.isBlank(),
-                    visualTransformation = if (showOtaToken) VisualTransformation.None else PasswordVisualTransformation(),
-                    label = { Text(if (authRequired) "Token OTA (Wajib)" else "Token OTA (Opsional)") },
-                    placeholder = { Text("Kosongkan jika tanpa token") },
-                    trailingIcon = {
-                        IconButton(onClick = { showOtaToken = !showOtaToken }) {
-                            Icon(
-                                imageVector = if (showOtaToken) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = if (showOtaToken) "Sembunyikan token" else "Tampilkan token"
-                            )
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("ota_token_input")
-                )
 
                 Button(
                     onClick = {
