@@ -172,14 +172,14 @@ fun UnifiedUpdatesLayer(
                 when (appUpdateState) {
                     is AppUpdateState.Downloading -> DownloadProgressCard(appUpdateState)
                     is AppUpdateState.ReadyToInstall -> ReadyToInstallCard(
-                        state = appUpdateState,
+                        release = appUpdateState.release,
                         onInstall = { onInstallReadyApk(appUpdateState.apkPath) }
                     )
                     is AppUpdateState.UpdateAvailable -> ReleaseDetailCard(
-                        release = appUpdateState.release,
-                        isLatestInstalled = false,
                         currentVersionName = appVersionName,
-                        onDownload = { onDownloadAndInstallApp(appUpdateState.release) }
+                        release = appUpdateState.release,
+                        isNewer = true,
+                        onDownloadApk = { onDownloadAndInstallApp(appUpdateState.release) }
                     )
                     is AppUpdateState.UpToDate -> {
                         Text(
