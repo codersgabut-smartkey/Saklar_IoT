@@ -24,8 +24,8 @@
 
 # Keep DataStore & AndroidX core metadata
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
--keep class com.example.model.** { *; }
+-keep class id.sarama.smartiot.model.** { *; }
 
 # Keep BroadcastReceivers declared in AndroidManifest.xml
--keep class com.example.data.DailyScheduleReceiver { *; }
--keep class com.example.data.DailyScheduleBootReceiver { *; }
+-keep class id.sarama.smartiot.data.DailyScheduleReceiver { *; }
+-keep class id.sarama.smartiot.data.DailyScheduleBootReceiver { *; }

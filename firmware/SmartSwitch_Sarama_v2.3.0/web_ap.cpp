@@ -72,7 +72,7 @@ button:disabled{ background:#94a3b8; cursor:not-allowed; box-shadow:none; }
       <h2 style="margin:0 0 10px 0;">Konfigurasi Disimpan</h2>
       <p style="color:var(--muted); font-size:14px; line-height:1.5;">Perangkat sedang melakukan restart.<br>Silakan hubungkan kembali HP Anda ke jaringan WiFi utama Anda.</p>
     </div>
-    <div class="footer">Firmware v2.3.0<br><strong>Created by AHMAD NURDIN</strong> © 2026</div>
+    <div class="footer">Firmware v%FW_VERSION%<br><strong>Created by AHMAD NURDIN</strong> © 2026</div>
   </div>
 </div>
 <script>
@@ -123,10 +123,18 @@ fetch('/scan')
 
 void startAP() {
   WiFi.mode(WIFI_AP_STA);
-  WiFi.softAP("SWITCH_SETUP");
+  if (strlen(AP_SETUP_PASS) >= 8) {
+    WiFi.softAP(AP_SSID_NAME, AP_SETUP_PASS);
+    Serial.printf("AP Mode aktif (WPA2): SSID %s (192.168.4.1)\n", AP_SSID_NAME);
+  } else {
+    WiFi.softAP(AP_SSID_NAME);
+    Serial.printf("AP Mode aktif: SSID %s (192.168.4.1)\n", AP_SSID_NAME);
+  }
 
   server.on("/", HTTP_GET, []() {
-    server.send_P(200, "text/html", PAGE_HTML);
+    String html = FPSTR(PAGE_HTML);
+    html.replace("%FW_VERSION%", FW_VERSION);
+    server.send(200, "text/html", html);
   });
 
   server.on("/scan", HTTP_GET, []() {
@@ -156,8 +164,16 @@ void startAP() {
     newSsid.trim();
     newToken.trim();
 
-    if (newSsid.length() == 0 || newToken.length() == 0) {
-      server.send(400, "text/plain", "SSID dan Token wajib diisi");
+    if (newSsid.length() == 0 || newSsid.length() > 32) {
+      server.send(400, "text/plain", "SSID wajib diisi (maks 32 karakter)");
+      return;
+    }
+    if (newPass.length() > 64) {
+      server.send(400, "text/plain", "Password WiFi maksimal 64 karakter");
+      return;
+    }
+    if (newToken.length() < 20 || newToken.length() > 40) {
+      server.send(400, "text/plain", "Blynk Token harus 20-40 karakter");
       return;
     }
 
@@ -173,7 +189,6 @@ void startAP() {
   });
 
   server.begin();
-  Serial.println("AP Mode aktif: SSID SWITCH_SETUP (192.168.4.1)");
 }
 
 void handleAPClient() {

@@ -9,6 +9,13 @@
 #define DEVICE_HOSTNAME "Sarama_IoT"
 #define FW_VERSION "2.3.0"
 
+/* ===================== SECURITY CONFIG (OPTIONAL) ===================== */
+/* Biarkan kosong untuk kompatibilitas default, atau isi untuk proteksi tambahan */
+#define AP_SSID_NAME "SWITCH_SETUP"
+#define AP_SETUP_PASS ""        // Minimal 8 karakter jika ingin SoftAP pakai WPA2
+#define DEFAULT_BT_PIN "1234"   // Bisa ditimpa via NVS key "bt_pin"
+#define OTA_AUTH_TOKEN ""       // Bisa ditimpa via NVS key "ota_tok"
+
 /* ===================== HARDWARE CONFIG ===================== */
 #define RELAY_COUNT 8
 #define LED_STATUS 2

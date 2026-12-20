@@ -27,6 +27,30 @@ static bool blynkFirstConnect = true;
 static char ssid[33] = "";
 static char pass[65] = "";
 static char token[41] = "";
+static char otaToken[65] = "";
+static char btPin[17] = DEFAULT_BT_PIN;
+
+static bool otaUploadAuthorized = false;
+
+static bool isValidHexMd5(const String& md5) {
+  if (md5.length() != 32) return false;
+  for (size_t i = 0; i < md5.length(); i++) {
+    char c = md5[i];
+    bool isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+    if (!isHex) return false;
+  }
+  return true;
+}
+
+static bool isOtaRequestAuthorized() {
+  if (strlen(otaToken) == 0) return true;
+  String supplied = otaServer.header("X-OTA-Token");
+  if (supplied.length() == 0) {
+    supplied = otaServer.arg("token");
+  }
+  supplied.trim();
+  return supplied.equals(otaToken);
+}
 
 static bool wifiSetupArmed = false;
 static uint32_t wifiSetupArmAt = 0;
@@ -199,6 +223,9 @@ BLYNK_WRITE(VPIN_WIFI_SETUP) {
 
 static void setupOTA() {
   ArduinoOTA.setHostname(DEVICE_HOSTNAME);
+  if (strlen(otaToken) > 0) {
+    ArduinoOTA.setPassword(otaToken);
+  }
 
   ArduinoOTA.onStart([]() {
     otaActive = true;
@@ -230,13 +257,17 @@ static void setupOTA() {
 static void startLocalOtaServer() {
   if (otaServerStarted) return;
 
+  const char* collectedHeaders[] = { "X-OTA-Token", "X-OTA-MD5" };
+  otaServer.collectHeaders(collectedHeaders, 2);
+
   otaServer.on("/ota/info", HTTP_GET, []() {
     String json = "{";
     json += "\"device\":\"" + String(DEVICE_ID) + "\",";
     json += "\"hostname\":\"" + String(DEVICE_HOSTNAME) + "\",";
     json += "\"fw\":\"" + String(FW_VERSION) + "\",";
     json += "\"ip\":\"" + WiFi.localIP().toString() + "\",";
-    json += "\"heap\":" + String(ESP.getFreeHeap());
+    json += "\"heap\":" + String(ESP.getFreeHeap()) + ",";
+    json += "\"authRequired\":" + String(strlen(otaToken) > 0 ? "true" : "false");
     json += "}";
     otaServer.send(200, "application/json", json);
   });
@@ -246,9 +277,14 @@ static void startLocalOtaServer() {
     HTTP_POST,
     []() {
       esp_task_wdt_reset();
+      if (!otaUploadAuthorized) {
+        otaActive = false;
+        otaServer.send(401, "application/json", "{\"ok\":false,\"error\":\"Token OTA tidak valid atau belum diisi\"}");
+        return;
+      }
       if (Update.hasError() || !Update.isFinished()) {
         otaActive = false;
-        otaServer.send(500, "application/json", "{\"ok\":false,\"error\":\"Update firmware gagal ditulis ke flash\"}");
+        otaServer.send(500, "application/json", "{\"ok\":false,\"error\":\"Update firmware gagal ditulis atau MD5 tidak cocok\"}");
       } else {
         otaServer.send(200, "application/json", "{\"ok\":true,\"message\":\"Firmware berhasil diperbarui, ESP32 restart...\"}");
         otaServer.client().flush();
@@ -261,6 +297,12 @@ static void startLocalOtaServer() {
       esp_task_wdt_reset();
 
       if (upload.status == UPLOAD_FILE_START) {
+        otaUploadAuthorized = isOtaRequestAuthorized();
+        if (!otaUploadAuthorized) {
+          Serial.println("[HTTP-OTA] Ditolak: X-OTA-Token tidak valid");
+          otaActive = false;
+          return;
+        }
         otaActive = true;
         otaLastActivityMs = millis();
         ledState = LED_OTA;
@@ -268,8 +310,23 @@ static void startLocalOtaServer() {
         if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
           Update.printError(Serial);
           otaActive = false;
+          return;
+        }
+        String expectedMd5 = otaServer.header("X-OTA-MD5");
+        expectedMd5.trim();
+        if (expectedMd5.length() > 0) {
+          if (isValidHexMd5(expectedMd5)) {
+            expectedMd5.toLowerCase();
+            Update.setMD5(expectedMd5.c_str());
+            Serial.printf("[HTTP-OTA] MD5 verification aktif: %s\n", expectedMd5.c_str());
+          } else {
+            Serial.println("[HTTP-OTA] Header X-OTA-MD5 tidak valid -> dibatalkan");
+            Update.abort();
+            otaActive = false;
+          }
         }
       } else if (upload.status == UPLOAD_FILE_WRITE) {
+        if (!otaUploadAuthorized) return;
         otaLastActivityMs = millis();
         if (Update.isRunning()) {
           if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
@@ -280,6 +337,7 @@ static void startLocalOtaServer() {
           ledTask();
         }
       } else if (upload.status == UPLOAD_FILE_END) {
+        if (!otaUploadAuthorized) return;
         otaLastActivityMs = millis();
         if (Update.end(true)) {
           Serial.printf("[HTTP-OTA] Success: %u bytes\n", upload.totalSize);
@@ -288,8 +346,11 @@ static void startLocalOtaServer() {
           otaActive = false;
         }
       } else if (upload.status == UPLOAD_FILE_ABORTED) {
-        Update.abort();
+        if (Update.isRunning()) {
+          Update.abort();
+        }
         otaActive = false;
+        otaUploadAuthorized = false;
         Serial.println("[HTTP-OTA] Aborted");
       }
       yield();
@@ -298,7 +359,9 @@ static void startLocalOtaServer() {
 
   otaServer.begin();
   otaServerStarted = true;
-  Serial.printf("HTTP Local OTA siap: http://%s/ota/info\n", WiFi.localIP().toString().c_str());
+  Serial.printf("HTTP Local OTA siap: http://%s/ota/info (auth=%s)\n",
+                WiFi.localIP().toString().c_str(),
+                strlen(otaToken) > 0 ? "ON" : "OFF");
 }
 
 static void startOrRefreshNetworkOta(IPAddress currentIp) {
@@ -380,12 +443,21 @@ void startNormal() {
   String s = pref.getString("ssid", "");
   String p = pref.getString("pass", "");
   String t = pref.getString("token", "");
+  String storedOta = pref.getString("ota_tok", OTA_AUTH_TOKEN);
+  String storedBtPin = pref.getString("bt_pin", DEFAULT_BT_PIN);
   s.trim();
   t.trim();
+  storedOta.trim();
+  storedBtPin.trim();
+  if (storedBtPin.length() < 4 || storedBtPin.length() > 16) {
+    storedBtPin = DEFAULT_BT_PIN;
+  }
 
   strlcpy(ssid, s.c_str(), sizeof(ssid));
   strlcpy(pass, p.c_str(), sizeof(pass));
   strlcpy(token, t.c_str(), sizeof(token));
+  strlcpy(otaToken, storedOta.c_str(), sizeof(otaToken));
+  strlcpy(btPin, storedBtPin.c_str(), sizeof(btPin));
 
   if (strlen(ssid) == 0 || strlen(token) == 0) {
     Serial.println("Konfigurasi kosong, kembali ke mode AP.");
@@ -398,14 +470,14 @@ void startNormal() {
   btReady = SerialBT.begin(DEVICE_HOSTNAME);
   if (btReady) {
 #if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
-    SerialBT.setPin("1234", 4);
+    SerialBT.setPin(btPin, strlen(btPin));
 #else
-    SerialBT.setPin("1234");
+    SerialBT.setPin(btPin);
 #endif
 #if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
     esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
 #endif
-    Serial.printf("Bluetooth Classic AKTIF: %s (PIN: 1234) | Free Heap: %u bytes\n",
+    Serial.printf("Bluetooth Classic AKTIF: %s | Free Heap: %u bytes\n",
                   DEVICE_HOSTNAME, ESP.getFreeHeap());
   } else {
     Serial.printf("ERROR: Bluetooth Classic GAGAL start! Free Heap: %u bytes\n",
