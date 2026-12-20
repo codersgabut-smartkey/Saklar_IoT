@@ -125,7 +125,13 @@ static void startLocalOtaServer() {
       }
       if (Update.hasError() || !Update.isFinished()) {
         otaActive = false;
-        otaServer.send(500, "application/json", "{\"ok\":false,\"error\":\"Update firmware gagal ditulis atau MD5 tidak cocok\"}");
+        String errDetail = String(Update.errorString());
+        errDetail.replace("\\", "");
+        errDetail.replace("\"", "");
+        if (errDetail.length() == 0) {
+          errDetail = "Update firmware gagal ditulis atau MD5 tidak cocok";
+        }
+        otaServer.send(500, "application/json", "{\"ok\":false,\"error\":\"" + errDetail + "\"}");
       } else {
         otaServer.send(200, "application/json", "{\"ok\":true,\"message\":\"Firmware berhasil diperbarui, ESP32 restart...\"}");
         otaServer.client().flush();
