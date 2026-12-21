@@ -154,7 +154,7 @@ class LocalOtaClient {
                     OtaDeviceInfo(
                         deviceId = json.optString("device", FirmwareSpec.DEVICE_ID),
                         hostname = json.optString("hostname", FirmwareSpec.DEVICE_HOSTNAME),
-                        firmwareVersion = json.optString("fw", FirmwareSpec.DEFAULT_FW_VERSION),
+                        firmwareVersion = json.optString("fw", "").trim(),
                         ipAddress = json.optString("ip", safeHost),
                         freeHeap = json.optLong("heap", 0L),
                         authRequired = json.optBoolean("authRequired", false),

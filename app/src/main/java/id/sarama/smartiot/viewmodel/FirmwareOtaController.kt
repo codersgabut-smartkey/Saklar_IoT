@@ -99,17 +99,22 @@ internal class FirmwareOtaController(
 
             res.onSuccess { info ->
                 val resolvedHost = info.ipAddress.ifBlank { activeHost }
+                val detectedFw = info.firmwareVersion.takeIf { it.isNotBlank() }
                 settingsRepository.saveLastOtaHost(resolvedHost)
+                if (detectedFw != null) {
+                    settingsRepository.saveLastFirmwareVersion(detectedFw)
+                }
                 uiState.update {
                     it.copy(
                         otaHost = resolvedHost,
-                        detectedFirmwareVersion = info.firmwareVersion,
+                        detectedFirmwareVersion = detectedFw ?: it.detectedFirmwareVersion,
                         powerMode = info.powerMode,
                         otaState = OtaUpdateState.Ready(info)
                     )
                 }
-                appendLog(LogDirection.RX, "OTA", "Siap diperbarui: ${info.hostname} v${info.firmwareVersion} (${info.ipAddress})")
-                emitSnackbar("Perangkat terdeteksi di Wi-Fi (${info.ipAddress} • v${info.firmwareVersion})")
+                val fwLabel = detectedFw?.let { " v$it" }.orEmpty()
+                appendLog(LogDirection.RX, "OTA", "Siap diperbarui: ${info.hostname}$fwLabel (${info.ipAddress})")
+                emitSnackbar("Perangkat terdeteksi di Wi-Fi (${info.ipAddress}${detectedFw?.let { " • v$it" }.orEmpty()})")
             }.onFailure { err ->
                 val msg = err.message ?: "Gagal menghubungi perangkat di Wi-Fi lokal"
                 uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
@@ -162,8 +167,12 @@ internal class FirmwareOtaController(
             )
 
             res.onSuccess { msg ->
+                val resolvedNewFw = targetVersion?.takeIf { it.isNotBlank() } ?: uiState.value.detectedFirmwareVersion
+                if (!resolvedNewFw.isNullOrBlank()) {
+                    settingsRepository.saveLastFirmwareVersion(resolvedNewFw)
+                }
                 uiState.update { st ->
-                    val newFw = targetVersion?.takeIf { it.isNotBlank() } ?: st.detectedFirmwareVersion
+                    val newFw = resolvedNewFw ?: st.detectedFirmwareVersion
                     st.copy(
                         otaState = OtaUpdateState.Success(msg),
                         detectedFirmwareVersion = newFw,
@@ -197,18 +206,23 @@ internal class FirmwareOtaController(
 
         scope.launch {
             uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Checking) }
-            // Always query live /ota/info first so we never compare against stale default 2.3.0
+            // Always query live /ota/info first so we compare against the real device firmware version
             var currentFw = (uiState.value.otaState as? OtaUpdateState.Ready)?.info?.firmwareVersion
-                ?: uiState.value.detectedFirmwareVersion
+                ?.takeIf { it.isNotBlank() }
+                ?: uiState.value.detectedFirmwareVersion?.takeIf { it.isNotBlank() }
 
             val host = uiState.value.otaHost.trim()
             if (host.isNotBlank()) {
                 localOtaClient.checkDeviceInfo(host).onSuccess { info ->
-                    currentFw = info.firmwareVersion
+                    val detectedFw = info.firmwareVersion.takeIf { it.isNotBlank() }
+                    if (detectedFw != null) {
+                        currentFw = detectedFw
+                        settingsRepository.saveLastFirmwareVersion(detectedFw)
+                    }
                     uiState.update {
                         it.copy(
                             otaHost = info.ipAddress.ifBlank { host },
-                            detectedFirmwareVersion = info.firmwareVersion,
+                            detectedFirmwareVersion = detectedFw ?: it.detectedFirmwareVersion,
                             powerMode = info.powerMode,
                             otaState = OtaUpdateState.Ready(info)
                         )
@@ -216,13 +230,20 @@ internal class FirmwareOtaController(
                 }
             }
 
-            val resolvedCurrentFw = currentFw?.takeIf { it.isNotBlank() } ?: FirmwareSpec.DEFAULT_FW_VERSION
+            val resolvedCurrentFw = currentFw?.takeIf { it.isNotBlank() }
 
             val res = firmwareUpdateClient.fetchLatestFirmware()
             res.onSuccess { release ->
-                if (firmwareUpdateClient.isNewerVersion(release.version, resolvedCurrentFw)) {
+                val isUpdateAvailable = resolvedCurrentFw == null ||
+                    firmwareUpdateClient.isNewerVersion(release.version, resolvedCurrentFw)
+                if (isUpdateAvailable) {
                     uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.Available(release)) }
-                    appendLog(LogDirection.SYS, "FW-CLOUD", "Firmware baru tersedia: v${release.version} (${release.fileName})")
+                    val detail = if (resolvedCurrentFw == null) {
+                        "Firmware terbaru: v${release.version} (versi alat belum terdeteksi)"
+                    } else {
+                        "Firmware baru tersedia: v${release.version} (${release.fileName})"
+                    }
+                    appendLog(LogDirection.SYS, "FW-CLOUD", detail)
                 } else {
                     uiState.update { it.copy(firmwareCloudState = FirmwareCloudUpdateState.UpToDate(release.version)) }
                     appendLog(LogDirection.SYS, "FW-CLOUD", "Firmware sudah terbaru (v$resolvedCurrentFw)")

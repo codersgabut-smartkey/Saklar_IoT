@@ -40,6 +40,7 @@ data class AppPreferences(
     val lastBtAddress: String = "",
     val lastBtName: String = "",
     val lastOtaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
+    val lastFirmwareVersion: String = "",
     val channelConfigs: List<StoredChannelConfig> = List(FirmwareSpec.RELAY_COUNT) { idx ->
         StoredChannelConfig(
             name = FirmwareSpec.defaultChannelName(idx),
@@ -152,6 +153,7 @@ class SettingsRepository(private val context: Context) {
             lastBtAddress = activeDevice.btAddress,
             lastBtName = activeDevice.btName,
             lastOtaHost = activeDevice.otaHost.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST },
+            lastFirmwareVersion = activeDevice.firmwareVersion,
             channelConfigs = resolvedChannelConfigs,
             scenes = parsedScenes,
             dailySchedules = parsedSchedules,
@@ -204,6 +206,14 @@ class SettingsRepository(private val context: Context) {
         context.smartSwitchDataStore.edit { prefs ->
             prefs[Keys.LAST_OTA_HOST] = clean
             updateActiveDeviceInPrefs(prefs) { it.copy(otaHost = clean) }
+        }
+    }
+
+    suspend fun saveLastFirmwareVersion(version: String) {
+        val clean = version.trim()
+        if (clean.isEmpty()) return
+        context.smartSwitchDataStore.edit { prefs ->
+            updateActiveDeviceInPrefs(prefs) { it.copy(firmwareVersion = clean) }
         }
     }
 
@@ -261,6 +271,9 @@ class SettingsRepository(private val context: Context) {
                     put("btAddress", d.btAddress)
                     put("btName", d.btName)
                     put("otaHost", d.otaHost)
+                    if (d.firmwareVersion.isNotBlank()) {
+                        put("fwVersion", d.firmwareVersion)
+                    }
                     if (d.channelConfigs.isNotEmpty()) {
                         val chArr = JSONArray()
                         d.channelConfigs.forEach { ch ->
@@ -294,6 +307,7 @@ class SettingsRepository(private val context: Context) {
                         btAddress = obj.optString("btAddress", ""),
                         btName = obj.optString("btName", ""),
                         otaHost = obj.optString("otaHost", FirmwareSpec.DEFAULT_OTA_HOST).ifBlank { FirmwareSpec.DEFAULT_OTA_HOST },
+                        firmwareVersion = obj.optString("fwVersion", "").trim(),
                         channelConfigs = obj.optJSONArray("channels")?.let { chArr ->
                             buildList {
                                 for (c in 0 until chArr.length()) {

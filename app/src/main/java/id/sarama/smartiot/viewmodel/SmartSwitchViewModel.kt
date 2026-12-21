@@ -3,6 +3,7 @@ package id.sarama.smartiot.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import id.sarama.smartiot.BuildConfig
 import id.sarama.smartiot.data.ApProvisioningClient
 import id.sarama.smartiot.data.AppPreferences
 import id.sarama.smartiot.data.AppUpdateClient
@@ -149,7 +150,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         appendLog(
             LogDirection.SYS,
             "APP",
-            "Konsol ${FirmwareSpec.PROJECT_NAME} siap (${FirmwareSpec.DEVICE_ID} v${FirmwareSpec.DEFAULT_FW_VERSION})"
+            "Konsol ${FirmwareSpec.PROJECT_NAME} siap (App v${BuildConfig.VERSION_NAME})"
         )
         checkForAppUpdate(manual = false)
         automationController.startDailyScheduleChecker()
@@ -227,7 +228,11 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 lastBtName = prefs.lastBtName,
                 otaHost = prefs.lastOtaHost,
                 otaState = if (deviceChanged) OtaUpdateState.Idle else state.otaState,
-                detectedFirmwareVersion = if (deviceChanged) null else state.detectedFirmwareVersion,
+                detectedFirmwareVersion = if (deviceChanged) {
+                    prefs.lastFirmwareVersion.takeIf { it.isNotBlank() }
+                } else {
+                    state.detectedFirmwareVersion ?: prefs.lastFirmwareVersion.takeIf { it.isNotBlank() }
+                },
                 firmwareCloudState = if (deviceChanged) FirmwareCloudUpdateState.Idle else state.firmwareCloudState,
                 cloudHardwareOnline = if (deviceChanged) null else state.cloudHardwareOnline,
                 devices = prefs.devices,
@@ -316,6 +321,9 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     }
                     is BtProtocolEvent.FirmwareVersion -> {
                         _uiState.update { it.copy(detectedFirmwareVersion = event.version) }
+                        viewModelScope.launch {
+                            settingsRepository.saveLastFirmwareVersion(event.version)
+                        }
                     }
                     is BtProtocolEvent.LocalIp -> {
                         _uiState.update { it.copy(otaHost = event.ipAddress) }
