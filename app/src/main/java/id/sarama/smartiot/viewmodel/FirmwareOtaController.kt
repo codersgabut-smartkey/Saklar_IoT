@@ -104,6 +104,7 @@ internal class FirmwareOtaController(
                     it.copy(
                         otaHost = resolvedHost,
                         detectedFirmwareVersion = info.firmwareVersion,
+                        powerMode = info.powerMode,
                         otaState = OtaUpdateState.Ready(info)
                     )
                 }
@@ -208,6 +209,7 @@ internal class FirmwareOtaController(
                         it.copy(
                             otaHost = info.ipAddress.ifBlank { host },
                             detectedFirmwareVersion = info.firmwareVersion,
+                            powerMode = info.powerMode,
                             otaState = OtaUpdateState.Ready(info)
                         )
                     }

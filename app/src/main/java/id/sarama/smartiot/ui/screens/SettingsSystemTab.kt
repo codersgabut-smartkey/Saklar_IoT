@@ -85,7 +85,8 @@ internal fun SystemAndThemeLayer(
     state: SmartSwitchUiState,
     onThemeChange: (ThemeMode) -> Unit,
     onRebootRequest: () -> Unit,
-    onWifiSetupRequest: () -> Unit
+    onWifiSetupRequest: () -> Unit,
+    onPowerModeChange: (Int) -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     val palette = LocalOemPalette.current
@@ -261,6 +262,60 @@ internal fun SystemAndThemeLayer(
                     testTag = "settings_wifi_setup_button",
                     onClick = { showWifiSetupConfirm = true }
                 )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = cs.outlineVariant.copy(alpha = 0.6f)
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Saat Listrik Nyala Kembali",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = cs.onSurface
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val options = listOf(
+                            0 to "Terakhir",
+                            1 to "Mati Semua",
+                            2 to "Nyala Semua"
+                        )
+                        options.forEach { (mode, label) ->
+                            val selected = state.powerMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) cs.primaryContainer else cs.surfaceContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (selected) cs.primary.copy(alpha = 0.6f) else cs.outlineVariant
+                                ),
+                                onClick = { onPowerModeChange(mode) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        ),
+                                        color = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

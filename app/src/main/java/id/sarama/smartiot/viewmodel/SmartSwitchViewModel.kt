@@ -642,6 +642,27 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun setPowerOnMode(mode: Int, otaToken: String = "") {
+        viewModelScope.launch {
+            val host = _uiState.value.otaHost.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST }
+            val res = localOtaClient.setPowerOnMode(hostOrIp = host, mode = mode, otaToken = otaToken)
+            res.onSuccess { applied ->
+                _uiState.update { it.copy(powerMode = applied) }
+                val label = when (applied) {
+                    1 -> "Mati Semua"
+                    2 -> "Nyala Semua"
+                    else -> "Terakhir (Restore)"
+                }
+                appendLog(LogDirection.SYS, "POWER", "Mode nyala ulang listrik: $label")
+                _snackbarMessages.tryEmit("Saat listrik nyala kembali: $label")
+            }.onFailure { err ->
+                val msg = err.message ?: "Gagal mengubah mode daya perangkat"
+                appendLog(LogDirection.ERR, "POWER", msg)
+                _snackbarMessages.tryEmit(msg)
+            }
+        }
+    }
+
     // ==================== SCENES, TIMERS & DAILY SCHEDULES ====================
 
     fun executeScene(scene: SmartScene) = automationController.executeScene(scene)

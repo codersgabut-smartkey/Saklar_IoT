@@ -15,6 +15,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okio.BufferedSink
 import org.json.JSONObject
 import java.io.EOFException
@@ -168,6 +169,42 @@ class LocalOtaClient {
                     "Tidak dapat menjangkau $safeHost. Pastikan ponsel dan perangkat terhubung ke Wi-Fi rumah yang sama.",
                     e
                 )
+            )
+        }
+    }
+
+    suspend fun setPowerOnMode(
+        hostOrIp: String,
+        mode: Int,
+        otaToken: String = ""
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        if (mode !in 0..2) {
+            return@withContext Result.failure(IllegalArgumentException("Mode harus 0, 1, atau 2"))
+        }
+        val safeHost = sanitizeAndValidateLocalHost(hostOrIp).getOrElse { return@withContext Result.failure(it) }
+        val body = JSONObject().put("mode", mode).toString()
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val reqBuilder = Request.Builder()
+            .url("http://$safeHost/power-mode")
+            .post(body)
+        val cleanToken = otaToken.trim()
+        if (cleanToken.isNotEmpty()) {
+            reqBuilder.header("X-OTA-Token", cleanToken)
+        }
+        return@withContext try {
+            infoClient.newCall(reqBuilder.build()).execute().use { response ->
+                val respBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val err = runCatching { JSONObject(respBody).optString("error") }.getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "Gagal mengatur mode daya (HTTP ${response.code})"
+                    return@withContext Result.failure(IOException(err))
+                }
+                Result.success(mode)
+            }
+        } catch (e: Exception) {
+            Result.failure(
+                IOException("Tidak dapat menjangkau $safeHost. Pastikan ponsel & alat di Wi-Fi yang sama.", e)
             )
         }
     }

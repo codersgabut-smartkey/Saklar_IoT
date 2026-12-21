@@ -344,6 +344,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onSubmitApConfig = viewModel::submitApProvisioning,
                                 onResetApState = viewModel::resetApProvisioningState,
                                 onToggleSmartAutoSwitch = viewModel::setSmartAutoSwitch,
+                                onPowerModeChange = { mode -> viewModel.setPowerOnMode(mode) },
                                 selectedConnectSubTab = connectSubTab,
                                 onSelectConnectSubTab = { connectSubTab = it }
                             )

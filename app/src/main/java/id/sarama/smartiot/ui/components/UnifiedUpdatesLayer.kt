@@ -285,50 +285,7 @@ fun UnifiedUpdatesLayer(
                     )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilledTonalButton(
-                        onClick = onDiscoverDevice,
-                        enabled = !fwBusy,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp)
-                            .testTag("ota_discover_button")
-                    ) {
-                        if (otaState is OtaUpdateState.Discovering) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                        } else {
-                            Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(17.dp))
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cari Alat", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-
-                    OutlinedButton(
-                        onClick = { onCheckDevice(hostInput) },
-                        enabled = !fwBusy && hostInput.isNotBlank(),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp)
-                            .testTag("ota_check_button")
-                    ) {
-                        if (otaState is OtaUpdateState.Checking) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                        } else {
-                            Icon(Icons.Rounded.Router, contentDescription = null, modifier = Modifier.size(17.dp))
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cek Alat", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-
-                // Expandable advanced options (IP & Token OTA) to keep main UI minimal
+                // Expandable advanced options (Cari/Cek Alat, IP & Token OTA) to keep main UI 1-button clean
                 TextButton(
                     onClick = { showAdvancedOta = !showAdvancedOta },
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
@@ -343,13 +300,56 @@ fun UnifiedUpdatesLayer(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (authRequired) "Pengaturan Lanjutan (Token Wajib)" else "Pengaturan Lanjutan (IP / Token)",
+                        text = if (authRequired) "Pengaturan Lanjutan (Token Wajib)" else "Pengaturan Lanjutan",
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
 
                 AnimatedVisibility(visible = showAdvancedOta) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilledTonalButton(
+                                onClick = onDiscoverDevice,
+                                enabled = !fwBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .testTag("ota_discover_button")
+                            ) {
+                                if (otaState is OtaUpdateState.Discovering) {
+                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                } else {
+                                    Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(17.dp))
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Cari Alat", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+
+                            OutlinedButton(
+                                onClick = { onCheckDevice(hostInput) },
+                                enabled = !fwBusy && hostInput.isNotBlank(),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(44.dp)
+                                    .testTag("ota_check_button")
+                            ) {
+                                if (otaState is OtaUpdateState.Checking) {
+                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                } else {
+                                    Icon(Icons.Rounded.Router, contentDescription = null, modifier = Modifier.size(17.dp))
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Cek Alat", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+
                         OutlinedTextField(
                             value = hostInput,
                             onValueChange = { hostInput = it },

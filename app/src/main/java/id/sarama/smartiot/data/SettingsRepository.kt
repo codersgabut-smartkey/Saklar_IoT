@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import id.sarama.smartiot.model.ChannelConfigProfile
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.DailySchedule
 import id.sarama.smartiot.model.DeviceProfile
@@ -122,6 +123,25 @@ class SettingsRepository(private val context: Context) {
 
         val storedActiveId = prefs[Keys.ACTIVE_DEVICE_ID].orEmpty()
         val activeDevice = parsedDevices.firstOrNull { it.id == storedActiveId } ?: parsedDevices.first()
+        val resolvedChannelConfigs = if (activeDevice.channelConfigs.size == FirmwareSpec.RELAY_COUNT) {
+            activeDevice.channelConfigs.mapIndexed { idx, cp ->
+                StoredChannelConfig(
+                    name = cp.name.ifBlank { FirmwareSpec.defaultChannelName(idx) },
+                    iconType = RelayIconType.fromKey(cp.iconKey),
+                    room = RelayRoom.fromKey(cp.roomKey)
+                )
+            }
+        } else if (activeDevice.id == "dev_1") {
+            configs
+        } else {
+            List(FirmwareSpec.RELAY_COUNT) { idx ->
+                StoredChannelConfig(
+                    name = FirmwareSpec.defaultChannelName(idx),
+                    iconType = FirmwareSpec.defaultIconType(idx),
+                    room = FirmwareSpec.defaultRoom(idx)
+                )
+            }
+        }
 
         AppPreferences(
             controlMode = mode,
@@ -132,7 +152,7 @@ class SettingsRepository(private val context: Context) {
             lastBtAddress = activeDevice.btAddress,
             lastBtName = activeDevice.btName,
             lastOtaHost = activeDevice.otaHost.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST },
-            channelConfigs = configs,
+            channelConfigs = resolvedChannelConfigs,
             scenes = parsedScenes,
             dailySchedules = parsedSchedules,
             devices = parsedDevices,
@@ -241,6 +261,19 @@ class SettingsRepository(private val context: Context) {
                     put("btAddress", d.btAddress)
                     put("btName", d.btName)
                     put("otaHost", d.otaHost)
+                    if (d.channelConfigs.isNotEmpty()) {
+                        val chArr = JSONArray()
+                        d.channelConfigs.forEach { ch ->
+                            chArr.put(
+                                JSONObject().apply {
+                                    put("n", ch.name)
+                                    put("i", ch.iconKey)
+                                    put("r", ch.roomKey)
+                                }
+                            )
+                        }
+                        put("channels", chArr)
+                    }
                 }
             )
         }
@@ -260,7 +293,21 @@ class SettingsRepository(private val context: Context) {
                         blynkToken = TokenCrypto.decrypt(obj.optString("blynkToken", "")),
                         btAddress = obj.optString("btAddress", ""),
                         btName = obj.optString("btName", ""),
-                        otaHost = obj.optString("otaHost", FirmwareSpec.DEFAULT_OTA_HOST).ifBlank { FirmwareSpec.DEFAULT_OTA_HOST }
+                        otaHost = obj.optString("otaHost", FirmwareSpec.DEFAULT_OTA_HOST).ifBlank { FirmwareSpec.DEFAULT_OTA_HOST },
+                        channelConfigs = obj.optJSONArray("channels")?.let { chArr ->
+                            buildList {
+                                for (c in 0 until chArr.length()) {
+                                    val cObj = chArr.optJSONObject(c) ?: continue
+                                    add(
+                                        ChannelConfigProfile(
+                                            name = cObj.optString("n", FirmwareSpec.defaultChannelName(c)),
+                                            iconKey = cObj.optString("i", FirmwareSpec.defaultIconType(c).key),
+                                            roomKey = cObj.optString("r", FirmwareSpec.defaultRoom(c).key)
+                                        )
+                                    )
+                                }
+                            }
+                        }.orEmpty()
                     )
                 )
             }
@@ -276,12 +323,31 @@ class SettingsRepository(private val context: Context) {
         room: RelayRoom
     ) {
         if (index !in 0 until FirmwareSpec.RELAY_COUNT) return
-        context.smartSwitchDataStore.edit {
-            it[Keys.channelName(index)] = name.trim().ifBlank {
-                FirmwareSpec.defaultChannelName(index)
+        val cleanName = name.trim().ifBlank { FirmwareSpec.defaultChannelName(index) }
+        context.smartSwitchDataStore.edit { prefs ->
+            prefs[Keys.channelName(index)] = cleanName
+            prefs[Keys.channelIcon(index)] = iconType.key
+            prefs[Keys.channelRoom(index)] = room.key
+            updateActiveDeviceInPrefs(prefs) { dev ->
+                val baseList = if (dev.channelConfigs.size == FirmwareSpec.RELAY_COUNT) {
+                    dev.channelConfigs.toMutableList()
+                } else {
+                    MutableList(FirmwareSpec.RELAY_COUNT) { idx ->
+                        ChannelConfigProfile(
+                            name = prefs[Keys.channelName(idx)]?.takeIf { it.isNotBlank() }
+                                ?: FirmwareSpec.defaultChannelName(idx),
+                            iconKey = prefs[Keys.channelIcon(idx)] ?: FirmwareSpec.defaultIconType(idx).key,
+                            roomKey = prefs[Keys.channelRoom(idx)] ?: FirmwareSpec.defaultRoom(idx).key
+                        )
+                    }
+                }
+                baseList[index] = ChannelConfigProfile(
+                    name = cleanName,
+                    iconKey = iconType.key,
+                    roomKey = room.key
+                )
+                dev.copy(channelConfigs = baseList)
             }
-            it[Keys.channelIcon(index)] = iconType.key
-            it[Keys.channelRoom(index)] = room.key
         }
     }
 

@@ -122,6 +122,7 @@ fun SettingsHubScreen(
     onSubmitApConfig: (String, String, String) -> Unit,
     onResetApState: () -> Unit,
     onToggleSmartAutoSwitch: (Boolean) -> Unit,
+    onPowerModeChange: (Int) -> Unit = {},
     selectedConnectSubTab: ConnectSubTab = ConnectSubTab.BLUETOOTH,
     onSelectConnectSubTab: (ConnectSubTab) -> Unit = {},
     modifier: Modifier = Modifier
@@ -189,8 +190,8 @@ fun SettingsHubScreen(
                     )
                     Text(
                         text = when (selectedSection) {
-                            SettingsSection.CONNECTIVITY -> "BT, Blynk & penyiapan Wi-Fi alat"
-                            SettingsSection.SYSTEM -> "Tema tampilan & kontrol perangkat"
+                            SettingsSection.CONNECTIVITY -> "Mengatur: ${state.activeDeviceName} • BT, Blynk & Wi-Fi"
+                            SettingsSection.SYSTEM -> "Mengatur: ${state.activeDeviceName} • Tema & daya"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = cs.onSurfaceVariant,
@@ -294,7 +295,8 @@ fun SettingsHubScreen(
                             state = state,
                             onThemeChange = onThemeChange,
                             onRebootRequest = onRebootRequest,
-                            onWifiSetupRequest = onWifiSetupRequest
+                            onWifiSetupRequest = onWifiSetupRequest,
+                            onPowerModeChange = onPowerModeChange
                         )
                     }
                 }

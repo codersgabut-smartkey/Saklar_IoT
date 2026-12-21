@@ -55,6 +55,7 @@ data class SmartSwitchUiState(
     val lastBtName: String = "",
     val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
     val otaState: OtaUpdateState = OtaUpdateState.Idle,
+    val powerMode: Int = 0,
     val firmwareCloudState: FirmwareCloudUpdateState = FirmwareCloudUpdateState.Idle,
     val appVersionName: String = BuildConfig.VERSION_NAME,
     val appVersionCode: Int = BuildConfig.VERSION_CODE,

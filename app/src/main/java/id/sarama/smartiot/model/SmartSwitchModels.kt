@@ -224,6 +224,12 @@ data class DailySchedule(
     }
 }
 
+data class ChannelConfigProfile(
+    val name: String,
+    val iconKey: String,
+    val roomKey: String
+)
+
 data class DeviceProfile(
     val id: String,
     val name: String,
@@ -231,7 +237,8 @@ data class DeviceProfile(
     val blynkToken: String = "",
     val btAddress: String = "",
     val btName: String = "",
-    val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST
+    val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
+    val channelConfigs: List<ChannelConfigProfile> = emptyList()
 )
 
 enum class ControlMode {

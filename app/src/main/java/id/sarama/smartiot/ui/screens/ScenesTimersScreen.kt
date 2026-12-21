@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -371,21 +372,23 @@ fun ScenesTimersScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Kirim ke memori alat agar tetap jalan offline (WIB).",
+                                        text = "Tersimpan di alat • tetap jalan saat HP mati (WIB)",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = cs.onSurfaceVariant.copy(alpha = 0.85f),
                                         modifier = Modifier.weight(1f)
                                     )
-                                    TextButton(
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    FilledTonalButton(
                                         onClick = onSyncSchedulesToDevice,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                         modifier = Modifier
                                             .height(40.dp)
                                             .testTag("sync_schedules_device_button")
                                     ) {
                                         Text(
                                             text = "Kirim ke Alat",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            maxLines = 1
                                         )
                                     }
                                 }
