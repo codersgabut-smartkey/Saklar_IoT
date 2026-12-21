@@ -218,7 +218,7 @@ internal class AutomationController(
                 otaToken = otaToken
             )
             res.onSuccess { count ->
-                val msg = "$count jadwal disinkronkan ke memori alat (WIB offline)"
+                val msg = "$count jadwal disinkronkan ke memori alat (WIB, tetap aktif tanpa internet)"
                 appendLog(LogDirection.SYS, "SCHED", msg)
                 emitSnackbar(msg)
             }.onFailure { err ->

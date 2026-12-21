@@ -271,7 +271,7 @@ fun UnifiedUpdatesLayer(
                             color = cs.onSurface
                         )
                         Text(
-                            text = "Unduh otomatis dari GitHub & pasang via Wi-Fi lokal",
+                            text = "Pembaruan otomatis & pasang melalui Wi-Fi lokal",
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSurfaceVariant,
                             maxLines = 1,
@@ -590,7 +590,7 @@ fun UnifiedUpdatesLayer(
     pendingRelease?.let { release ->
         ConfirmActionDialog(
             title = "Mulai Pembaruan Perangkat?",
-            message = "Firmware v${release.version} (${release.fileName}) akan diunduh dari GitHub Releases lalu dipasang ke $hostInput. Semua saklar terkunci sementara hingga perangkat selesai memulai ulang.",
+            message = "Firmware v${release.version} (${release.fileName}) akan diunduh dari server resmi lalu dipasang ke $hostInput. Semua saklar terkunci sementara hingga perangkat selesai memulai ulang.",
             icon = Icons.Rounded.SystemUpdate,
             accentColor = cs.primary,
             onConfirmText = "Ya, Unduh & Pasang",

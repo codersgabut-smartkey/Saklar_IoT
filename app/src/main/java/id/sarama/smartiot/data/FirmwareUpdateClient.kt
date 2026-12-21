@@ -142,7 +142,7 @@ class FirmwareUpdateClient(
             }
         } catch (e: Exception) {
             Result.failure(
-                IOException("Tidak dapat terhubung ke GitHub Releases. Periksa koneksi internet.", e)
+                IOException("Tidak dapat terhubung ke server pembaruan. Periksa koneksi internet.", e)
             )
         }
     }

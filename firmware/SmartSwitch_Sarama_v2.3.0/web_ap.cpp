@@ -97,13 +97,13 @@ button:disabled{ background:#94a3b8; cursor:not-allowed; box-shadow:none; }
           <select id="ssid" name="ssid" required><option value="" disabled selected>Memuat WiFi...</option></select>
         </div>
         <div class="form-group password-wrap">
-          <label>Password WiFi</label>
-          <input id="pass" type="password" name="pass" placeholder="Masukan Password WiFi">
+          <label>Kata Sandi Wi-Fi</label>
+          <input id="pass" type="password" name="pass" placeholder="Masukkan kata sandi Wi-Fi">
           <span class="toggle-pass" onclick="togglePass()">LIHAT</span>
         </div>
         <div class="form-group">
-          <label>Blynk Auth Token</label>
-          <input name="token" placeholder="Masukan token Blynk" required minlength="20" maxlength="40">
+          <label>Token Autentikasi Blynk</label>
+          <input name="token" placeholder="Masukkan token Blynk" required minlength="20" maxlength="40">
         </div>
         <button type="submit" id="btnSave">SIMPAN & RESTART</button>
       </form>
