@@ -11,7 +11,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -221,9 +220,9 @@ class LocalOtaClient {
 
         val md5Hex = computeMd5Hex(bytes)
         var lastReportedPct = 0
-        val progressBody = ProgressBinaryRequestBody(
+        val multipartBody = Esp32MultipartRequestBody(
+            fileName = fileName,
             data = bytes,
-            contentType = "application/octet-stream".toMediaType(),
             onProgress = { pct ->
                 if (pct != lastReportedPct) {
                     lastReportedPct = pct
@@ -232,16 +231,11 @@ class LocalOtaClient {
             }
         )
 
-        val multipart = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("firmware", fileName.ifBlank { "firmware.bin" }, progressBody)
-            .build()
-
         val requestBuilder = Request.Builder()
             .url("http://$safeHost/ota/update")
             .header("Connection", "close")
             .header("X-OTA-MD5", md5Hex)
-            .post(multipart)
+            .post(multipartBody)
 
         val cleanToken = otaToken.trim()
         if (cleanToken.isNotEmpty()) {
@@ -383,15 +377,45 @@ class LocalOtaClient {
         }
     }
 
-    private class ProgressBinaryRequestBody(
+    /**
+     * Builds a browser/`curl -F` style `multipart/form-data` body with exact outer
+     * `Content-Length` and NO inner `Content-Length` part header.
+     *
+     * OkHttp's built-in `MultipartBody` automatically adds an inner `Content-Length` header
+     * when the part's length is known, which breaks ESP32 `WebServer 2.0.x` (`Parsing.cpp`)
+     * on firmware v2.3.0–v2.3.3 by shifting the line parser by 1 line and feeding `\r\n` as
+     * the first bytes of the firmware binary (`0x0D != 0xE9`).
+     */
+    internal class Esp32MultipartRequestBody(
+        fileName: String,
         private val data: ByteArray,
-        private val contentType: MediaType,
-        private val onProgress: (Int) -> Unit
+        private val boundary: String = "----SaramaOtaBoundary${System.currentTimeMillis()}",
+        private val onProgress: (Int) -> Unit = {}
     ) : RequestBody() {
-        override fun contentType(): MediaType = contentType
-        override fun contentLength(): Long = data.size.toLong()
+        private val safeName = fileName
+            .replace("\"", "")
+            .replace("\r", "")
+            .replace("\n", "")
+            .trim()
+            .ifBlank { "firmware.bin" }
+
+        private val prefixBytes: ByteArray = (
+            "--$boundary\r\n" +
+                "Content-Disposition: form-data; name=\"firmware\"; filename=\"$safeName\"\r\n" +
+                "Content-Type: application/octet-stream\r\n" +
+                "\r\n"
+            ).toByteArray(Charsets.UTF_8)
+
+        private val suffixBytes: ByteArray = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
+
+        override fun contentType(): MediaType =
+            "multipart/form-data; boundary=$boundary".toMediaType()
+
+        override fun contentLength(): Long =
+            prefixBytes.size.toLong() + data.size.toLong() + suffixBytes.size.toLong()
 
         override fun writeTo(sink: BufferedSink) {
+            sink.write(prefixBytes)
             val total = data.size.toLong().coerceAtLeast(1L)
             var uploaded = 0
             while (uploaded < data.size) {
@@ -401,6 +425,7 @@ class LocalOtaClient {
                 val pct = ((uploaded.toLong() * 98L) / total).toInt().coerceIn(0, 98)
                 onProgress(pct)
             }
+            sink.write(suffixBytes)
         }
     }
 }
