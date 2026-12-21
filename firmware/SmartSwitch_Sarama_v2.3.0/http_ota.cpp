@@ -190,17 +190,28 @@ static void startLocalOtaServer() {
         if (!otaUploadAuthorized) return;
         otaLastActivityMs = millis();
         if (Update.isRunning()) {
-          if (!otaFirstChunkChecked && upload.currentSize > 0) {
+          uint8_t* writeBuf = upload.buf;
+          size_t writeLen = upload.currentSize;
+
+          if (!otaFirstChunkChecked && writeLen > 0) {
+            // Skip stray leading CR/LF bytes emitted by ESP32 WebServer 2.x multipart parser
+            while (writeLen > 0 && (writeBuf[0] == 0x0D || writeBuf[0] == 0x0A)) {
+              writeBuf++;
+              writeLen--;
+            }
+            if (writeLen == 0) {
+              return;
+            }
             otaFirstChunkChecked = true;
-            if (upload.buf[0] != 0xE9) {
-              lastOtaError = "Magic byte tidak valid (0x" + String(upload.buf[0], HEX) + ")";
-              Serial.printf("[HTTP-OTA] Ditolak: magic byte tidak valid (0x%02X != 0xE9)\n", upload.buf[0]);
+            if (writeBuf[0] != 0xE9) {
+              lastOtaError = "Magic byte tidak valid (0x" + String(writeBuf[0], HEX) + ")";
+              Serial.printf("[HTTP-OTA] Ditolak: magic byte tidak valid (0x%02X != 0xE9)\n", writeBuf[0]);
               Update.abort();
               otaActive = false;
               return;
             }
           }
-          if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+          if (writeLen > 0 && Update.write(writeBuf, writeLen) != writeLen) {
             Update.printError(Serial);
             captureUpdateError("write", upload.totalSize);
             Update.abort();

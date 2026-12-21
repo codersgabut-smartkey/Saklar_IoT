@@ -7,7 +7,7 @@
 #define BLYNK_TEMPLATE_NAME "ESP32BULD"
 #define DEVICE_ID "SMART_SWITCH_V1"
 #define DEVICE_HOSTNAME "Sarama_IoT"
-#define FW_VERSION "2.3.3"
+#define FW_VERSION "2.3.4"
 
 /* ===================== SECURITY CONFIG (OPTIONAL) ===================== */
 /* Biarkan kosong untuk kompatibilitas default, atau isi untuk proteksi tambahan */

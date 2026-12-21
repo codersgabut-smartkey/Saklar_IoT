@@ -200,6 +200,7 @@ class LocalOtaClient {
 
         val requestBuilder = Request.Builder()
             .url("http://$safeHost/ota/update")
+            .header("Connection", "close")
             .header("X-OTA-MD5", md5Hex)
             .post(multipart)
 
@@ -361,7 +362,6 @@ class LocalOtaClient {
                 val pct = ((uploaded.toLong() * 98L) / total).toInt().coerceIn(0, 98)
                 onProgress(pct)
             }
-            sink.flush()
         }
     }
 }
