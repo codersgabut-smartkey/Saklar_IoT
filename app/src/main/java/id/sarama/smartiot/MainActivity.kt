@@ -33,8 +33,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -179,13 +181,21 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
                     if (!useNavigationRail) {
+                        val cs = MaterialTheme.colorScheme
+                        val navItemColors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = cs.primary,
+                            selectedTextColor = cs.primary,
+                            indicatorColor = cs.primary.copy(alpha = 0.16f),
+                            unselectedIconColor = cs.onSurfaceVariant,
+                            unselectedTextColor = cs.onSurfaceVariant
+                        )
                         Column {
                             HorizontalDivider(
                                 thickness = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                color = cs.outlineVariant.copy(alpha = 0.55f)
                             )
                             NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
+                                containerColor = cs.surfaceContainerLow,
                                 tonalElevation = 0.dp
                             ) {
                                 AppDestination.entries.forEach { dest ->
@@ -194,6 +204,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                     NavigationBarItem(
                                         selected = selected,
                                         onClick = { currentDestination = dest },
+                                        colors = navItemColors,
                                         icon = {
                                             DestinationNavIcon(
                                                 dest = dest,
@@ -222,8 +233,16 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                         .padding(innerPadding)
                 ) {
                     if (useNavigationRail) {
+                        val cs = MaterialTheme.colorScheme
+                        val railItemColors = NavigationRailItemDefaults.colors(
+                            selectedIconColor = cs.primary,
+                            selectedTextColor = cs.primary,
+                            indicatorColor = cs.primary.copy(alpha = 0.16f),
+                            unselectedIconColor = cs.onSurfaceVariant,
+                            unselectedTextColor = cs.onSurfaceVariant
+                        )
                         NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface
+                            containerColor = cs.surfaceContainerLow
                         ) {
                             AppDestination.entries.forEach { dest ->
                                 val selected = dest == currentDestination
@@ -231,6 +250,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 NavigationRailItem(
                                     selected = selected,
                                     onClick = { currentDestination = dest },
+                                    colors = railItemColors,
                                     icon = {
                                         DestinationNavIcon(
                                             dest = dest,

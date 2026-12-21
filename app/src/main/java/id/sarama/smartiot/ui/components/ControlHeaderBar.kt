@@ -129,15 +129,31 @@ fun ControlHeaderBar(
     }
 
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = cs.surface,
-        border = BorderStroke(1.dp, modeAccent.copy(alpha = if (isDark) 0.45f else 0.35f)),
+        border = BorderStroke(1.dp, modeAccent.copy(alpha = if (isDark) 0.36f else 0.30f)),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                modeAccent.copy(alpha = if (isDark) 0.07f else 0.04f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                    drawLine(
+                        color = modeAccent.copy(alpha = if (isDark) 0.45f else 0.25f),
+                        start = androidx.compose.ui.geometry.Offset(22.dp.toPx(), 1.dp.toPx()),
+                        end = androidx.compose.ui.geometry.Offset(size.width - 22.dp.toPx(), 1.dp.toPx()),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                }
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {

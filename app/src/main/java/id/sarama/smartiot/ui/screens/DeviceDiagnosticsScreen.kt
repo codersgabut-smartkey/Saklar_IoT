@@ -235,14 +235,14 @@ private fun OemHardwareTelemetryCard(
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = cs.surface,
-        border = BorderStroke(1.dp, cs.outlineVariant),
+        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.72f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(64.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_esp32_controller_hero_1797523013914),
@@ -256,8 +256,8 @@ private fun OemHardwareTelemetryCard(
                         .background(
                             Brush.horizontalGradient(
                                 colors = listOf(
-                                    Color(0xFF06090F).copy(alpha = 0.92f),
-                                    Color(0xFF06090F).copy(alpha = 0.60f)
+                                    Color(0xFF05070B).copy(alpha = 0.94f),
+                                    Color(0xFF05070B).copy(alpha = 0.62f)
                                 )
                             )
                         )
@@ -265,7 +265,7 @@ private fun OemHardwareTelemetryCard(
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -286,15 +286,15 @@ private fun OemHardwareTelemetryCard(
                             )
                             OemMonoBadge(
                                 text = "8 SAKLAR",
-                                containerColor = Color.White.copy(alpha = 0.14f),
-                                contentColor = Color.White,
-                                borderColor = Color.White.copy(alpha = 0.25f)
+                                containerColor = Color.White.copy(alpha = 0.12f),
+                                contentColor = Color.White.copy(alpha = 0.92f),
+                                borderColor = Color.White.copy(alpha = 0.20f)
                             )
                         }
                         Text(
                             text = "${FirmwareSpec.DEVICE_ID} • ${FirmwareSpec.COMPANY}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = Color(0xFF93C5FD),
+                            color = Color(0xFF7DD3FC),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -305,9 +305,13 @@ private fun OemHardwareTelemetryCard(
                     FilledTonalButton(
                         onClick = onQueryFirmware,
                         shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        colors = androidx.compose.material3.ButtonDefaults.filledTonalButtonColors(
+                            containerColor = Color.White.copy(alpha = 0.13f),
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .height(48.dp)
+                            .height(42.dp)
                             .testTag("query_firmware_button")
                     ) {
                         Icon(
@@ -315,7 +319,7 @@ private fun OemHardwareTelemetryCard(
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text("Cek Versi")
                     }
                 }

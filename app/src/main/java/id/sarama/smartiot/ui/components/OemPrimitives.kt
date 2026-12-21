@@ -236,11 +236,11 @@ fun <T> OemSegmentedRail(
                 Brush.verticalGradient(
                     colors = listOf(
                         cs.surfaceContainerLow,
-                        cs.surfaceContainer
+                        cs.surface
                     )
                 )
             )
-            .border(1.dp, cs.outlineVariant, trackShape)
+            .border(1.dp, cs.outlineVariant.copy(alpha = if (isDark) 0.75f else 0.9f), trackShape)
             .padding(4.dp)
     ) {
         Row(
@@ -250,7 +250,7 @@ fun <T> OemSegmentedRail(
             items.forEach { item ->
                 val isSelected = item.value == selected
                 val activeBg = item.accentColor ?: cs.primary
-                val activeFg = item.onAccentColor ?: cs.onPrimary
+                val activeFg = if (isDark) activeBg else (item.onAccentColor ?: cs.onPrimary)
                 val interactionSource = remember { MutableInteractionSource() }
                 val fg by animateColorAsState(
                     targetValue = if (isSelected) activeFg else cs.onSurfaceVariant,
@@ -261,28 +261,53 @@ fun <T> OemSegmentedRail(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(46.dp)
                         .tactilePressScale(interactionSource, pressedScale = 0.96f)
                         .clip(pillShape)
                         .drawBehind {
                             if (isSelected) {
-                                drawRoundRect(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            activeBg.copy(alpha = if (isDark) 0.96f else 1f),
-                                            activeBg.copy(alpha = if (isDark) 0.78f else 0.88f)
-                                        )
-                                    ),
-                                    cornerRadius = CornerRadius(24.dp.toPx())
-                                )
-                                drawLine(
-                                    color = Color.White.copy(alpha = if (isDark) 0.30f else 0.42f),
-                                    start = Offset(18.dp.toPx(), 1.dp.toPx()),
-                                    end = Offset(size.width - 18.dp.toPx(), 1.dp.toPx()),
-                                    strokeWidth = 1.dp.toPx()
-                                )
+                                if (isDark) {
+                                    drawRoundRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                activeBg.copy(alpha = 0.22f),
+                                                activeBg.copy(alpha = 0.10f)
+                                            )
+                                        ),
+                                        cornerRadius = CornerRadius(24.dp.toPx())
+                                    )
+                                    drawLine(
+                                        color = activeBg.copy(alpha = 0.55f),
+                                        start = Offset(18.dp.toPx(), 1.dp.toPx()),
+                                        end = Offset(size.width - 18.dp.toPx(), 1.dp.toPx()),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
+                                } else {
+                                    drawRoundRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(
+                                                activeBg,
+                                                activeBg.copy(alpha = 0.88f)
+                                            )
+                                        ),
+                                        cornerRadius = CornerRadius(24.dp.toPx())
+                                    )
+                                    drawLine(
+                                        color = Color.White.copy(alpha = 0.42f),
+                                        start = Offset(18.dp.toPx(), 1.dp.toPx()),
+                                        end = Offset(size.width - 18.dp.toPx(), 1.dp.toPx()),
+                                        strokeWidth = 1.dp.toPx()
+                                    )
+                                }
                             }
                         }
+                        .then(
+                            if (isSelected && isDark) {
+                                Modifier.border(1.dp, activeBg.copy(alpha = 0.55f), pillShape)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .clickable(
                             interactionSource = interactionSource,
                             indication = ripple(color = activeBg),

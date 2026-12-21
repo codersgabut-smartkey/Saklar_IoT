@@ -104,14 +104,14 @@ fun RelaySwitchTile(
     val borderColor by animateColorAsState(
         targetValue = when {
             isPending -> cs.tertiary
-            isOn && !isOffline -> channelAccent.copy(alpha = if (isDark) 0.85f else 0.78f)
-            isOn && isOffline -> channelAccent.copy(alpha = 0.45f)
-            else -> cs.outlineVariant.copy(alpha = if (isDark) 0.9f else 0.85f)
+            isOn && !isOffline -> channelAccent.copy(alpha = if (isDark) 0.78f else 0.75f)
+            isOn && isOffline -> channelAccent.copy(alpha = 0.40f)
+            else -> cs.outlineVariant.copy(alpha = if (isDark) 0.58f else 0.78f)
         },
         label = "oem_tile_border_${channel.index}"
     )
     val borderWidth by animateDpAsState(
-        targetValue = if (isOn || isPending) 1.6.dp else 1.dp,
+        targetValue = if (isOn || isPending) 1.4.dp else 1.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "oem_tile_bw_${channel.index}"
     )
@@ -143,7 +143,7 @@ fun RelaySwitchTile(
         targetValue = when {
             isPending -> cs.tertiary
             isOn -> channelAccent
-            else -> channelAccent.copy(alpha = if (isDark) 0.28f else 0.24f)
+            else -> channelAccent.copy(alpha = if (isDark) 0.22f else 0.20f)
         },
         label = "oem_spine_${channel.index}"
     )
@@ -156,20 +156,20 @@ fun RelaySwitchTile(
 
     val topBevelColor = when {
         isPending -> cs.tertiary.copy(alpha = 0.55f)
-        isOn -> channelAccent.copy(alpha = if (isDark) 0.65f else 0.45f)
-        else -> Color.White.copy(alpha = if (isDark) 0.08f else 0.75f)
+        isOn -> channelAccent.copy(alpha = if (isDark) 0.75f else 0.45f)
+        else -> Color.White.copy(alpha = if (isDark) 0.10f else 0.75f)
     }
 
     val bottomLipColor = if (isDark) {
-        Color.Black.copy(alpha = 0.45f)
+        Color.Black.copy(alpha = 0.55f)
     } else {
         cs.outline.copy(alpha = 0.16f)
     }
 
     val haloColor = when {
-        isPending -> cs.tertiary.copy(alpha = 0.28f * pendingAlpha)
+        isPending -> cs.tertiary.copy(alpha = 0.30f * pendingAlpha)
         isOn -> signature.glow
-        else -> channelAccent.copy(alpha = if (isDark) 0.05f else 0.04f)
+        else -> channelAccent.copy(alpha = if (isDark) 0.04f else 0.03f)
     }
 
     Box(
@@ -185,7 +185,7 @@ fun RelaySwitchTile(
                     )
                     isOn -> Brush.linearGradient(
                         colors = listOf(
-                            channelTint.copy(alpha = if (isDark) 0.92f else 0.82f),
+                            channelTint.copy(alpha = if (isDark) 0.95f else 0.82f),
                             cs.surface
                         ),
                         start = Offset(0f, 0f),
@@ -194,7 +194,7 @@ fun RelaySwitchTile(
                     else -> Brush.verticalGradient(
                         colors = listOf(
                             if (isDark) cs.surfaceContainer else cs.surface,
-                            if (isDark) cs.surfaceContainerLow else cs.surfaceContainerLow
+                            if (isDark) cs.surface else cs.surfaceContainerLow
                         )
                     )
                 }
@@ -206,17 +206,30 @@ fun RelaySwitchTile(
                     brush = Brush.radialGradient(
                         colors = listOf(haloColor, Color.Transparent),
                         center = haloCenter,
-                        radius = size.maxDimension * 0.72f
+                        radius = size.maxDimension * 0.82f
                     ),
                     center = haloCenter,
-                    radius = size.maxDimension * 0.72f
+                    radius = size.maxDimension * 0.82f
                 )
+                if (isOn && isDark) {
+                    // Subtle secondary EV cockpit floor-glow on the opposite corner
+                    val ambientCenter = Offset(size.width * 0.85f, size.height * 0.85f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(channelAccent.copy(alpha = 0.10f), Color.Transparent),
+                            center = ambientCenter,
+                            radius = size.maxDimension * 0.65f
+                        ),
+                        center = ambientCenter,
+                        radius = size.maxDimension * 0.65f
+                    )
+                }
 
                 // Tactile anodized top specular rim
                 drawLine(
                     color = topBevelColor,
-                    start = Offset(20.dp.toPx(), 1.dp.toPx()),
-                    end = Offset(size.width - 20.dp.toPx(), 1.dp.toPx()),
+                    start = Offset(18.dp.toPx(), 1.dp.toPx()),
+                    end = Offset(size.width - 18.dp.toPx(), 1.dp.toPx()),
                     strokeWidth = 1.2.dp.toPx()
                 )
 
