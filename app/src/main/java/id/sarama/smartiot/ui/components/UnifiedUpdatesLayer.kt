@@ -137,12 +137,12 @@ fun UnifiedUpdatesLayer(
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = cs.surface,
-            border = BorderStroke(1.dp, cs.outlineVariant),
+            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.72f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -214,6 +214,10 @@ fun UnifiedUpdatesLayer(
                     onClick = onCheckAppUpdate,
                     enabled = !appBusy,
                     shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = cs.surfaceContainerHigh,
+                        contentColor = cs.onSurface
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
@@ -227,6 +231,7 @@ fun UnifiedUpdatesLayer(
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = null,
+                            tint = cs.primary,
                             modifier = Modifier.size(17.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -238,14 +243,14 @@ fun UnifiedUpdatesLayer(
 
         // ==================== 2. FIRMWARE ESP32 AUTO-UPDATE ====================
         Surface(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(20.dp),
             color = cs.surface,
-            border = BorderStroke(1.dp, cs.outlineVariant),
+            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.72f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -486,32 +491,37 @@ fun UnifiedUpdatesLayer(
                     else -> Unit
                 }
 
-                Button(
+                FilledTonalButton(
                     onClick = {
                         onResetOtaState()
                         onCheckCloudFirmware()
                     },
                     enabled = !isUploading && !fwCloudBusy,
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = cs.primary,
-                        contentColor = cs.onPrimary
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = cs.surfaceContainerHigh,
+                        contentColor = cs.onSurface
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(46.dp)
                         .testTag("ota_check_cloud_fw_button")
                 ) {
                     if (firmwareCloudState is FirmwareCloudUpdateState.Checking) {
                         CircularProgressIndicator(
                             strokeWidth = 2.dp,
-                            color = cs.onPrimary,
+                            color = cs.primary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Memeriksa Firmware…")
                     } else {
-                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Cek Firmware Terbaru")
                     }
@@ -521,14 +531,14 @@ fun UnifiedUpdatesLayer(
                     is FirmwareCloudUpdateState.Available -> {
                         val rel = firmwareCloudState.release
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = cs.primaryContainer.copy(alpha = 0.42f),
-                            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.4f)),
+                            shape = RoundedCornerShape(14.dp),
+                            color = cs.primaryContainer.copy(alpha = 0.36f),
+                            border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
                                     text = "Tersedia v${rel.version} (${rel.sizeBytes / 1024} KB)",
@@ -537,7 +547,7 @@ fun UnifiedUpdatesLayer(
                                 )
                                 Text(
                                     text = rel.fileName,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                     color = cs.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -545,13 +555,20 @@ fun UnifiedUpdatesLayer(
                                 Button(
                                     onClick = { pendingRelease = rel },
                                     enabled = !fwBusy && hostInput.isNotBlank() && (!authRequired || otaTokenInput.isNotBlank()),
-                                    shape = RoundedCornerShape(10.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = cs.primary,
+                                        contentColor = cs.onPrimary
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(44.dp)
+                                        .height(46.dp)
                                         .testTag("ota_download_flash_cloud_fw_button")
                                 ) {
-                                    Text("Unduh & Pasang ke Alat")
+                                    Text(
+                                        text = "Unduh & Pasang ke Alat",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                                    )
                                 }
                             }
                         }
