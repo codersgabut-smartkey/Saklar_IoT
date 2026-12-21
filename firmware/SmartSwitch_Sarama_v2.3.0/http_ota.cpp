@@ -1,5 +1,6 @@
 #include "http_ota.h"
 #include "net_blynk.h"
+#include "relay_ctrl.h"
 #include "schedule_ctrl.h"
 #include <WiFi.h>
 #include <ArduinoOTA.h>
@@ -117,7 +118,8 @@ static void startLocalOtaServer() {
     json += "\"heap\":" + String(ESP.getFreeHeap()) + ",";
     json += "\"authRequired\":" + String(strlen(otaToken) > 0 ? "true" : "false") + ",";
     json += "\"chip\":\"" + String(chipHex) + "\",";
-    json += "\"serial\":\"" + serial + "\"";
+    json += "\"serial\":\"" + serial + "\",";
+    json += "\"powerMode\":" + String(getPowerOnMode());
     json += "}";
     otaServer.send(200, "application/json", json);
   });
@@ -244,6 +246,31 @@ static void startLocalOtaServer() {
       yield();
     }
   );
+
+  otaServer.on("/power-mode", HTTP_POST, []() {
+    if (!isOtaRequestAuthorized()) {
+      otaServer.send(401, "application/json", "{\"ok\":false,\"error\":\"Token OTA tidak valid atau belum diisi\"}");
+      return;
+    }
+    int mode = -1;
+    if (otaServer.hasArg("mode")) {
+      mode = otaServer.arg("mode").toInt();
+    } else {
+      String body = otaServer.arg("plain");
+      int idx = body.indexOf("\"mode\"");
+      if (idx >= 0) {
+        int colon = body.indexOf(':', idx + 6);
+        if (colon >= 0) {
+          mode = body.substring(colon + 1).toInt();
+        }
+      }
+    }
+    if (mode < 0 || mode > POWER_ON_ALL_ON || !setPowerOnMode((uint8_t)mode)) {
+      otaServer.send(400, "application/json", "{\"ok\":false,\"error\":\"mode harus 0 (Restore), 1 (All Off), atau 2 (All On)\"}");
+      return;
+    }
+    otaServer.send(200, "application/json", "{\"ok\":true,\"powerMode\":" + String(mode) + "}");
+  });
 
   otaServer.on("/schedules", HTTP_GET, []() {
     otaServer.send(200, "application/json", getSchedulesJson());

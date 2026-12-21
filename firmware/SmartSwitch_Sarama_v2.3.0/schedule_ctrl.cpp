@@ -126,23 +126,42 @@ void processSchedules() {
   if (!isDeviceTimeValid()) return;
 
   time_t now = time(nullptr);
-  struct tm ti;
-  localtime_r(&now, &ti);
-
-  // Convert tm_wday (0=Min..6=Sab) -> bit0=Sen .. bit6=Min
-  uint8_t isoIdx = (ti.tm_wday == 0) ? 6 : (uint8_t)(ti.tm_wday - 1);
-  int32_t dayKey = (int32_t)ti.tm_year * 400 + ti.tm_yday;
 
   for (uint8_t i = 0; i < scheduleCount; i++) {
     const DeviceSchedule& s = schedules[i];
     if (!s.enabled || s.channel >= RELAY_COUNT) continue;
-    if ((s.daysMask & (1 << isoIdx)) == 0) continue;
-    if (s.hour != (uint8_t)ti.tm_hour || s.minute != (uint8_t)ti.tm_min) continue;
-    if (lastFiredDayKey[i] == dayKey) continue;
 
-    lastFiredDayKey[i] = dayKey;
+    // Cek hari ini (dan kemarin untuk kasus lintas tengah malam dalam grace window)
+    bool matched = false;
+    int32_t matchedDayKey = -1;
+    int matchedHour = s.hour;
+    int matchedMinute = s.minute;
+
+    for (int dayOffset = 0; dayOffset >= -1; dayOffset--) {
+      time_t ref = now + (time_t)(dayOffset * 86400);
+      struct tm ti;
+      localtime_r(&ref, &ti);
+      uint8_t isoIdx = (ti.tm_wday == 0) ? 6 : (uint8_t)(ti.tm_wday - 1);
+      if ((s.daysMask & (1 << isoIdx)) == 0) continue;
+
+      ti.tm_hour = s.hour;
+      ti.tm_min = s.minute;
+      ti.tm_sec = 0;
+      ti.tm_isdst = 0;
+      time_t schedEpoch = mktime(&ti);
+      long diffSec = (long)(now - schedEpoch);
+      if (diffSec >= 0 && diffSec <= (SCHEDULE_GRACE_MINUTES * 60L)) {
+        matched = true;
+        matchedDayKey = (int32_t)ti.tm_year * 400 + ti.tm_yday;
+        break;
+      }
+    }
+
+    if (!matched || lastFiredDayKey[i] == matchedDayKey) continue;
+
+    lastFiredDayKey[i] = matchedDayKey;
     Serial.printf("[SCHED] Trigger #%u: CH%u -> %s (%02d:%02d WIB)\n",
-                  i, s.channel + 1, s.targetOn ? "ON" : "OFF", ti.tm_hour, ti.tm_min);
+                  i, s.channel + 1, s.targetOn ? "ON" : "OFF", matchedHour, matchedMinute);
     setRelay(s.channel, s.targetOn);
   }
 }

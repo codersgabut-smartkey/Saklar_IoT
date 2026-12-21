@@ -7,7 +7,7 @@
 #define BLYNK_TEMPLATE_NAME "ESP32BULD"
 #define DEVICE_ID "SMART_SWITCH_V1"
 #define DEVICE_HOSTNAME "Sarama_IoT"
-#define FW_VERSION "2.3.4"
+#define FW_VERSION "2.3.5"
 
 /* ===================== SECURITY CONFIG (OPTIONAL) ===================== */
 /* Biarkan kosong untuk kompatibilitas default, atau isi untuk proteksi tambahan */
@@ -43,6 +43,14 @@
 /* ===================== OFFLINE SCHEDULE CONFIG ===================== */
 #define WIB_OFFSET_SEC (7 * 3600)
 #define MAX_SCHEDULES 16
+#define SCHEDULE_GRACE_MINUTES 3
+
+/* ===================== POWER-ON STATE POLICY ===================== */
+enum PowerOnMode : uint8_t {
+  POWER_ON_RESTORE = 0, // Kembali ke status terakhir sebelum mati listrik (default)
+  POWER_ON_ALL_OFF = 1, // Semua relay mati saat listrik nyala kembali
+  POWER_ON_ALL_ON = 2   // Semua relay nyala saat listrik nyala kembali
+};
 
 /* ===================== BLYNK VIRTUAL PINS ===================== */
 /* Numeric constants match Blynk V9..V12 without pulling BlynkSimpleEsp32.h into shared headers */

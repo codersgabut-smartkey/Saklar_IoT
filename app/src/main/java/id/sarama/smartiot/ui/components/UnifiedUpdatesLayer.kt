@@ -410,8 +410,9 @@ fun UnifiedUpdatesLayer(
                                         tint = cs.secondary,
                                         modifier = Modifier.size(16.dp)
                                     )
+                                    val identityLabel = otaState.info.serial.ifBlank { otaState.info.hostname }
                                     Text(
-                                        text = "${otaState.info.hostname} • v${otaState.info.firmwareVersion} • ${otaState.info.ipAddress}",
+                                        text = "$identityLabel • v${otaState.info.firmwareVersion} • ${otaState.info.ipAddress}",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontWeight = FontWeight.Bold

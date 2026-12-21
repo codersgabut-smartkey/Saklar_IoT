@@ -129,5 +129,12 @@ jobs:
                 --notes "$NOTES" \
                 --latest
             fi
+
+            # 3. Hapus otomatis rilis versi v* lama agar halaman Releases selalu bersih
+            OLD_RELEASES="$(gh release list --limit 50 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+' | grep -vx "$VERSION_TAG" || true)"
+            for old_tag in $OLD_RELEASES; do
+              echo "Menghapus rilis lama: $old_tag"
+              gh release delete "$old_tag" --yes --cleanup-tag || true
+            done
           fi
 

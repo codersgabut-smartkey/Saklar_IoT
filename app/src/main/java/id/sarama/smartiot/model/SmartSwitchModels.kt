@@ -289,7 +289,9 @@ data class OtaDeviceInfo(
     val firmwareVersion: String,
     val ipAddress: String,
     val freeHeap: Long,
-    val authRequired: Boolean = false
+    val authRequired: Boolean = false,
+    val serial: String = "",
+    val powerMode: Int = 0
 )
 
 sealed interface OtaUpdateState {

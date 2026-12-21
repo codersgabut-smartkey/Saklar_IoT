@@ -38,17 +38,39 @@ static void applyRelayPin(uint8_t i) {
   digitalWrite(relayPin[i], relayState[i] ? RELAY_ON : RELAY_OFF);
 }
 
+static const char* POWER_MODE_NVS_KEY = "pwr_mode";
+
+uint8_t getPowerOnMode() {
+  uint8_t mode = pref.getUChar(POWER_MODE_NVS_KEY, POWER_ON_RESTORE);
+  return (mode <= POWER_ON_ALL_ON) ? mode : POWER_ON_RESTORE;
+}
+
+bool setPowerOnMode(uint8_t mode) {
+  if (mode > POWER_ON_ALL_ON) return false;
+  pref.putUChar(POWER_MODE_NVS_KEY, mode);
+  Serial.printf("[RELAY] Power-On Mode diset ke %u\n", mode);
+  return true;
+}
+
 void initRelayHardware() {
+  uint8_t pwrMode = getPowerOnMode();
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     char k[4];
     snprintf(k, sizeof(k), "R%d", i);
-    relayState[i] = pref.getBool(k, false);
+    if (pwrMode == POWER_ON_ALL_OFF) {
+      relayState[i] = false;
+    } else if (pwrMode == POWER_ON_ALL_ON) {
+      relayState[i] = true;
+    } else {
+      relayState[i] = pref.getBool(k, false);
+    }
     // Write output level BEFORE pinMode(OUTPUT) to prevent active-LOW boot glitch
     applyRelayPin(i);
     pinMode(relayPin[i], OUTPUT);
     applyRelayPin(i);
     pinMode(switchPin[i], INPUT_PULLUP);
   }
+  Serial.printf("[RELAY] Init selesai (Power-On Mode: %u)\n", pwrMode);
 }
 
 void setRelay(uint8_t i, bool s) {

@@ -156,7 +156,9 @@ class LocalOtaClient {
                         firmwareVersion = json.optString("fw", FirmwareSpec.DEFAULT_FW_VERSION),
                         ipAddress = json.optString("ip", safeHost),
                         freeHeap = json.optLong("heap", 0L),
-                        authRequired = json.optBoolean("authRequired", false)
+                        authRequired = json.optBoolean("authRequired", false),
+                        serial = json.optString("serial", ""),
+                        powerMode = json.optInt("powerMode", 0)
                     )
                 )
             }

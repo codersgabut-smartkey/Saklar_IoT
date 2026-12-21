@@ -260,7 +260,7 @@ void handleWiFi() {
       lastBlynkRetry = now;
       Serial.println("Connect/Reconnect Blynk...");
       esp_task_wdt_reset();
-      Blynk.connect(1500);
+      Blynk.connect(600);
       esp_task_wdt_reset();
     }
   }
