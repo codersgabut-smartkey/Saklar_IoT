@@ -2,6 +2,7 @@ package id.sarama.smartiot.viewmodel
 
 import id.sarama.smartiot.BuildConfig
 import id.sarama.smartiot.model.ApProvisioningState
+import id.sarama.smartiot.model.AppStylePreset
 import id.sarama.smartiot.model.AppUpdateState
 import id.sarama.smartiot.model.BluetoothDeviceInfo
 import id.sarama.smartiot.model.ChannelTimer
@@ -20,6 +21,7 @@ import id.sarama.smartiot.model.ThemeMode
 data class SmartSwitchUiState(
     val controlMode: ControlMode = ControlMode.BLUETOOTH,
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val stylePreset: AppStylePreset = AppStylePreset.COCKPIT,
     val smartAutoSwitch: Boolean = true,
     val manualModeOverride: Boolean = false,
     val channels: List<RelayChannel> = List(FirmwareSpec.RELAY_COUNT) { idx ->

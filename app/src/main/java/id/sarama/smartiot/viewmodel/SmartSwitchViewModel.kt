@@ -18,6 +18,7 @@ import id.sarama.smartiot.data.LocalOtaClient
 import id.sarama.smartiot.data.SettingsRepository
 import id.sarama.smartiot.model.ApProvisioningState
 import id.sarama.smartiot.model.AppReleaseInfo
+import id.sarama.smartiot.model.AppStylePreset
 import id.sarama.smartiot.model.AppUpdateState
 import id.sarama.smartiot.model.BluetoothDeviceInfo
 import id.sarama.smartiot.model.BtProtocolEvent
@@ -221,6 +222,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             state.copy(
                 controlMode = prefs.controlMode,
                 themeMode = prefs.themeMode,
+                stylePreset = prefs.stylePreset,
                 smartAutoSwitch = prefs.smartAutoSwitch,
                 blynkToken = prefs.blynkToken,
                 blynkHost = prefs.blynkHost,
@@ -576,6 +578,12 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun setThemeMode(theme: ThemeMode) {
         viewModelScope.launch {
             settingsRepository.setThemeMode(theme)
+        }
+    }
+
+    fun setStylePreset(preset: AppStylePreset) {
+        viewModelScope.launch {
+            settingsRepository.setStylePreset(preset)
         }
     }
 

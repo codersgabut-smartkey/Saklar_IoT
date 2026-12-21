@@ -17,9 +17,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -61,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.sarama.smartiot.model.AppStylePreset
 import id.sarama.smartiot.model.ConnectionState
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.FirmwareSpec
@@ -78,12 +82,14 @@ import id.sarama.smartiot.ui.theme.CockpitObsidianSurfaceContainer
 import id.sarama.smartiot.ui.theme.CockpitOutlineDark
 import id.sarama.smartiot.ui.theme.JetBrainsMonoFontFamily
 import id.sarama.smartiot.ui.theme.LocalOemPalette
+import id.sarama.smartiot.ui.theme.stylePresetSwatches
 import id.sarama.smartiot.viewmodel.SmartSwitchUiState
 
 @Composable
 internal fun SystemAndThemeLayer(
     state: SmartSwitchUiState,
     onThemeChange: (ThemeMode) -> Unit,
+    onStylePresetChange: (AppStylePreset) -> Unit = {},
     onRebootRequest: () -> Unit,
     onWifiSetupRequest: () -> Unit,
     onPowerModeChange: (Int) -> Unit = {}
@@ -101,8 +107,11 @@ internal fun SystemAndThemeLayer(
     var showWifiSetupConfirm by remember { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         val isConnected = state.isActiveTransportConnected
         val connText = when (state.activeConnectionState) {
@@ -221,6 +230,37 @@ internal fun SystemAndThemeLayer(
                     onClick = { onThemeChange(mode) },
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+        SettingsGroupHeader(
+            icon = Icons.Rounded.AutoAwesome,
+            title = "Gaya Visual",
+            accent = cs.primary
+        )
+
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AppStylePreset.entries.chunked(2).forEach { rowPresets ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    rowPresets.forEach { preset ->
+                        StylePresetCard(
+                            preset = preset,
+                            isDarkPreview = palette.isDark,
+                            selected = state.stylePreset == preset,
+                            onClick = { onStylePresetChange(preset) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (rowPresets.size == 1) {
+                        Box(modifier = Modifier.weight(1f))
+                    }
+                }
             }
         }
 
@@ -756,6 +796,105 @@ private fun SpecTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+}
+
+@Composable
+private fun StylePresetCard(
+    preset: AppStylePreset,
+    isDarkPreview: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val (bgSwatch, primarySwatch, secondarySwatch) = stylePresetSwatches(preset, isDarkPreview)
+    val interactionSource = remember { MutableInteractionSource() }
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) cs.primary else cs.outlineVariant.copy(alpha = 0.72f),
+        label = "style_preset_border_${preset.name}"
+    )
+    val shape = RoundedCornerShape(14.dp)
+
+    Surface(
+        shape = shape,
+        color = if (selected) cs.primaryContainer.copy(alpha = 0.28f) else cs.surface,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier
+            .tactilePressScale(interactionSource, pressedScale = 0.96f)
+            .clip(shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = primarySwatch),
+                role = Role.RadioButton,
+                onClick = onClick
+            )
+            .testTag("style_preset_${preset.name.lowercase()}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Mini color swatch preview pill (bg + primary & secondary accent dots)
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(bgSwatch)
+                    .border(1.dp, primarySwatch.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(primarySwatch)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(secondarySwatch)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
+            ) {
+                Text(
+                    text = preset.label,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = if (selected) cs.primary else cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = preset.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }

@@ -20,6 +20,13 @@ bool isBlynkConnected() {
   return wifiConnectedFlag && Blynk.connected();
 }
 
+void disconnectBlynkForOta() {
+  if (Blynk.connected()) {
+    Blynk.disconnect();
+    Serial.println("[BLYNK] Diputus sementara untuk membebaskan heap saat OTA");
+  }
+}
+
 void handleBlynk() {
   if (systemState != STATE_NORMAL || otaActive) return;
   if (wifiConnectedFlag && Blynk.connected()) {
@@ -194,7 +201,7 @@ void startNormal() {
   WiFi.setSleep(true);
   WiFi.setAutoReconnect(true);
   WiFi.persistent(false);
-  WiFi.setTxPower(WIFI_POWER_11dBm);
+  WiFi.setTxPower(WIFI_POWER_17dBm);
   WiFi.begin(ssid, pass);
 
   wifiConnectedFlag = false;
@@ -208,6 +215,7 @@ void handleWiFi() {
 
   static uint32_t lastWifiRetry = 0;
   static uint32_t lastBlynkRetry = 0;
+  static uint32_t blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
   static bool wifiFailActive = false;
   static uint32_t failStart = 0;
   uint32_t now = millis();
@@ -235,7 +243,7 @@ void handleWiFi() {
       WiFi.setSleep(true);
       WiFi.setAutoReconnect(true);
       WiFi.persistent(false);
-      WiFi.setTxPower(WIFI_POWER_11dBm);
+      WiFi.setTxPower(WIFI_POWER_17dBm);
       WiFi.begin(ssid, pass);
       esp_task_wdt_reset();
       return;
@@ -256,14 +264,21 @@ void handleWiFi() {
 
   startOrRefreshNetworkOta(WiFi.localIP());
 
-  if (!Blynk.connected()) {
-    if (blynkFirstConnect || (now - lastBlynkRetry) >= BLYNK_RETRY_INTERVAL_MS) {
+  if (Blynk.connected()) {
+    blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
+  } else {
+    if (blynkFirstConnect || (now - lastBlynkRetry) >= blynkBackoffMs) {
       blynkFirstConnect = false;
       lastBlynkRetry = now;
-      Serial.println("Connect/Reconnect Blynk...");
+      Serial.printf("Connect/Reconnect Blynk (interval=%lus)...\n", (unsigned long)(blynkBackoffMs / 1000UL));
       esp_task_wdt_reset();
-      Blynk.connect(600);
+      bool ok = Blynk.connect(600);
       esp_task_wdt_reset();
+      if (ok) {
+        blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
+      } else if (blynkBackoffMs < BLYNK_RETRY_MAX_MS) {
+        blynkBackoffMs = min((uint32_t)(blynkBackoffMs * 2U), (uint32_t)BLYNK_RETRY_MAX_MS);
+      }
     }
   }
 }

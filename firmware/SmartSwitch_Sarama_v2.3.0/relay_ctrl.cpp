@@ -28,10 +28,41 @@ static bool bootDone = false;
 static bool rebootArmed = false;
 static uint32_t rebootTimer = 0;
 
-static void saveRelayState(uint8_t i, bool s) {
-  char k[4];
-  snprintf(k, sizeof(k), "R%d", i);
-  pref.putBool(k, s);
+static const char* RELAY_MASK_NVS_KEY = "rmask";
+static bool relayNvsDirty = false;
+static uint32_t relayNvsDirtyAt = 0;
+static uint8_t lastSavedRelayMask = 0xFF;
+
+static uint8_t computeRelayMask() {
+  uint8_t mask = 0;
+  for (uint8_t i = 0; i < RELAY_COUNT; i++) {
+    if (relayState[i]) {
+      mask |= (uint8_t)(1U << i);
+    }
+  }
+  return mask;
+}
+
+static void markRelayNvsDirty() {
+  relayNvsDirty = true;
+  relayNvsDirtyAt = millis();
+}
+
+void flushRelayNvsNow() {
+  if (!relayNvsDirty) return;
+  uint8_t mask = computeRelayMask();
+  relayNvsDirty = false;
+  if (mask != lastSavedRelayMask) {
+    pref.putUChar(RELAY_MASK_NVS_KEY, mask);
+    lastSavedRelayMask = mask;
+  }
+}
+
+void processRelayNvsSave() {
+  if (!relayNvsDirty || otaActive || seqActive) return;
+  if ((millis() - relayNvsDirtyAt) >= NVS_RELAY_SAVE_DELAY_MS) {
+    flushRelayNvsNow();
+  }
 }
 
 static void applyRelayPin(uint8_t i) {
@@ -68,14 +99,19 @@ bool setPowerOnMode(uint8_t mode) {
 
 void initRelayHardware() {
   uint8_t pwrMode = getPowerOnMode();
+  bool hasMask = pref.isKey(RELAY_MASK_NVS_KEY);
+  uint8_t storedMask = hasMask ? pref.getUChar(RELAY_MASK_NVS_KEY, 0) : 0;
+
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
-    char k[4];
-    snprintf(k, sizeof(k), "R%d", i);
     if (pwrMode == POWER_ON_ALL_OFF) {
       relayState[i] = false;
     } else if (pwrMode == POWER_ON_ALL_ON) {
       relayState[i] = true;
+    } else if (hasMask) {
+      relayState[i] = ((storedMask & (1U << i)) != 0);
     } else {
+      char k[4];
+      snprintf(k, sizeof(k), "R%d", i);
       relayState[i] = pref.getBool(k, false);
     }
     // Write output level BEFORE pinMode(OUTPUT) to prevent active-LOW boot glitch
@@ -84,7 +120,11 @@ void initRelayHardware() {
     applyRelayPin(i);
     pinMode(switchPin[i], INPUT_PULLUP);
   }
-  Serial.printf("[RELAY] Init selesai (Power-On Mode: %u)\n", pwrMode);
+  lastSavedRelayMask = hasMask ? storedMask : computeRelayMask();
+  if (!hasMask && pwrMode == POWER_ON_RESTORE) {
+    pref.putUChar(RELAY_MASK_NVS_KEY, lastSavedRelayMask);
+  }
+  Serial.printf("[RELAY] Init selesai (Power-On Mode: %u, mask=0x%02X)\n", pwrMode, computeRelayMask());
 }
 
 void setRelay(uint8_t i, bool s) {
@@ -93,7 +133,7 @@ void setRelay(uint8_t i, bool s) {
 
   relayState[i] = s;
   applyRelayPin(i);
-  saveRelayState(i, s);
+  markRelayNvsDirty();
   notifyRelayChanged(i, s);
 }
 
@@ -118,7 +158,7 @@ void processSeq() {
   if (relayState[idx] != seqTarget) {
     relayState[idx] = seqTarget;
     applyRelayPin(idx);
-    saveRelayState(idx, seqTarget);
+    markRelayNvsDirty();
     notifyRelayChanged(idx, seqTarget);
     seqTimer = millis();
   }
@@ -202,6 +242,7 @@ void handleBoot() {
 }
 
 static void restartDevice(const char* source) {
+  flushRelayNvsNow();
   Serial.printf("REBOOT EXECUTED from %s (Free Heap: %u)\n", source, ESP.getFreeHeap());
   notifyRebootExecuting();
   delay(300);

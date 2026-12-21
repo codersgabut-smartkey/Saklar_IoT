@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import id.sarama.smartiot.model.AppStylePreset
 import id.sarama.smartiot.model.ChannelConfigProfile
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.DailySchedule
@@ -34,6 +35,7 @@ data class StoredChannelConfig(
 data class AppPreferences(
     val controlMode: ControlMode = ControlMode.BLUETOOTH,
     val themeMode: ThemeMode = ThemeMode.DARK,
+    val stylePreset: AppStylePreset = AppStylePreset.COCKPIT,
     val smartAutoSwitch: Boolean = true,
     val blynkToken: String = "",
     val blynkHost: String = "sgp1.blynk.cloud",
@@ -59,6 +61,7 @@ class SettingsRepository(private val context: Context) {
     private object Keys {
         val CONTROL_MODE = stringPreferencesKey("control_mode")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val STYLE_PRESET = stringPreferencesKey("style_preset")
         val SMART_AUTO_SWITCH = booleanPreferencesKey("smart_auto_switch")
         val BLYNK_TOKEN = stringPreferencesKey("blynk_token")
         val BLYNK_HOST = stringPreferencesKey("blynk_host")
@@ -83,6 +86,10 @@ class SettingsRepository(private val context: Context) {
         val theme = prefs[Keys.THEME_MODE]?.let { name ->
             ThemeMode.entries.firstOrNull { it.name == name }
         } ?: ThemeMode.DARK
+
+        val stylePreset = prefs[Keys.STYLE_PRESET]?.let { name ->
+            AppStylePreset.entries.firstOrNull { it.name == name }
+        } ?: AppStylePreset.COCKPIT
 
         val configs = List(FirmwareSpec.RELAY_COUNT) { idx ->
             StoredChannelConfig(
@@ -147,6 +154,7 @@ class SettingsRepository(private val context: Context) {
         AppPreferences(
             controlMode = mode,
             themeMode = theme,
+            stylePreset = stylePreset,
             smartAutoSwitch = prefs[Keys.SMART_AUTO_SWITCH] ?: true,
             blynkToken = activeDevice.blynkToken,
             blynkHost = activeDevice.blynkHost.ifBlank { "sgp1.blynk.cloud" },
@@ -168,6 +176,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setThemeMode(theme: ThemeMode) {
         context.smartSwitchDataStore.edit { it[Keys.THEME_MODE] = theme.name }
+    }
+
+    suspend fun setStylePreset(preset: AppStylePreset) {
+        context.smartSwitchDataStore.edit { it[Keys.STYLE_PRESET] = preset.name }
     }
 
     suspend fun setSmartAutoSwitch(enabled: Boolean) {
