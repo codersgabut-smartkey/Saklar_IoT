@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.DailySchedule
+import id.sarama.smartiot.model.DeviceProfile
 import id.sarama.smartiot.model.FirmwareSpec
 import id.sarama.smartiot.model.RelayIconType
 import id.sarama.smartiot.model.RelayRoom
@@ -46,7 +47,9 @@ data class AppPreferences(
         )
     },
     val scenes: List<SmartScene> = FirmwareSpec.defaultScenes(),
-    val dailySchedules: List<DailySchedule> = emptyList()
+    val dailySchedules: List<DailySchedule> = emptyList(),
+    val devices: List<DeviceProfile> = listOf(DeviceProfile(id = "dev_1", name = "Modul 1")),
+    val activeDeviceId: String = "dev_1"
 )
 
 class SettingsRepository(private val context: Context) {
@@ -62,6 +65,8 @@ class SettingsRepository(private val context: Context) {
         val LAST_OTA_HOST = stringPreferencesKey("last_ota_host")
         val SCENES_JSON = stringPreferencesKey("smart_scenes_json")
         val DAILY_SCHEDULES_JSON = stringPreferencesKey("daily_schedules_json")
+        val DEVICES_JSON = stringPreferencesKey("device_profiles_json")
+        val ACTIVE_DEVICE_ID = stringPreferencesKey("active_device_id")
 
         fun channelName(index: Int) = stringPreferencesKey("channel_${index}_name")
         fun channelIcon(index: Int) = stringPreferencesKey("channel_${index}_icon")
@@ -96,18 +101,42 @@ class SettingsRepository(private val context: Context) {
         val parsedSchedules = prefs[Keys.DAILY_SCHEDULES_JSON]?.let { decodeDailySchedules(it) }
             ?: emptyList()
 
+        val legacyHost = prefs[Keys.BLYNK_HOST]?.takeIf { it.isNotBlank() } ?: "sgp1.blynk.cloud"
+        val legacyToken = TokenCrypto.decrypt(prefs[Keys.BLYNK_TOKEN].orEmpty())
+        val legacyBtAddr = prefs[Keys.LAST_BT_ADDRESS].orEmpty()
+        val legacyBtName = prefs[Keys.LAST_BT_NAME].orEmpty()
+        val legacyOtaHost = prefs[Keys.LAST_OTA_HOST]?.takeIf { it.isNotBlank() } ?: FirmwareSpec.DEFAULT_OTA_HOST
+
+        val parsedDevices = prefs[Keys.DEVICES_JSON]?.let { decodeDevices(it) }?.takeIf { it.isNotEmpty() }
+            ?: listOf(
+                DeviceProfile(
+                    id = "dev_1",
+                    name = "Modul 1",
+                    blynkHost = legacyHost,
+                    blynkToken = legacyToken,
+                    btAddress = legacyBtAddr,
+                    btName = legacyBtName,
+                    otaHost = legacyOtaHost
+                )
+            )
+
+        val storedActiveId = prefs[Keys.ACTIVE_DEVICE_ID].orEmpty()
+        val activeDevice = parsedDevices.firstOrNull { it.id == storedActiveId } ?: parsedDevices.first()
+
         AppPreferences(
             controlMode = mode,
             themeMode = theme,
             smartAutoSwitch = prefs[Keys.SMART_AUTO_SWITCH] ?: true,
-            blynkToken = TokenCrypto.decrypt(prefs[Keys.BLYNK_TOKEN].orEmpty()),
-            blynkHost = prefs[Keys.BLYNK_HOST]?.takeIf { it.isNotBlank() } ?: "sgp1.blynk.cloud",
-            lastBtAddress = prefs[Keys.LAST_BT_ADDRESS].orEmpty(),
-            lastBtName = prefs[Keys.LAST_BT_NAME].orEmpty(),
-            lastOtaHost = prefs[Keys.LAST_OTA_HOST]?.takeIf { it.isNotBlank() } ?: FirmwareSpec.DEFAULT_OTA_HOST,
+            blynkToken = activeDevice.blynkToken,
+            blynkHost = activeDevice.blynkHost.ifBlank { "sgp1.blynk.cloud" },
+            lastBtAddress = activeDevice.btAddress,
+            lastBtName = activeDevice.btName,
+            lastOtaHost = activeDevice.otaHost.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST },
             channelConfigs = configs,
             scenes = parsedScenes,
-            dailySchedules = parsedSchedules
+            dailySchedules = parsedSchedules,
+            devices = parsedDevices,
+            activeDeviceId = activeDevice.id
         )
     }
 
@@ -124,32 +153,120 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun saveBlynkConfig(host: String, token: String) {
-        context.smartSwitchDataStore.edit {
-            it[Keys.BLYNK_HOST] = host.trim().ifBlank { "sgp1.blynk.cloud" }
-            it[Keys.BLYNK_TOKEN] = TokenCrypto.encrypt(token)
+        val cleanHost = host.trim().ifBlank { "sgp1.blynk.cloud" }
+        val cleanToken = token.trim()
+        context.smartSwitchDataStore.edit { prefs ->
+            prefs[Keys.BLYNK_HOST] = cleanHost
+            prefs[Keys.BLYNK_TOKEN] = TokenCrypto.encrypt(cleanToken)
+            updateActiveDeviceInPrefs(prefs) { it.copy(blynkHost = cleanHost, blynkToken = cleanToken) }
         }
     }
 
     suspend fun saveLastBtDevice(address: String, name: String) {
-        context.smartSwitchDataStore.edit {
-            it[Keys.LAST_BT_ADDRESS] = address
-            it[Keys.LAST_BT_NAME] = name
+        context.smartSwitchDataStore.edit { prefs ->
+            prefs[Keys.LAST_BT_ADDRESS] = address
+            prefs[Keys.LAST_BT_NAME] = name
+            updateActiveDeviceInPrefs(prefs) { it.copy(btAddress = address, btName = name) }
         }
     }
 
     suspend fun clearLastBtDevice() {
-        context.smartSwitchDataStore.edit {
-            it.remove(Keys.LAST_BT_ADDRESS)
-            it.remove(Keys.LAST_BT_NAME)
+        context.smartSwitchDataStore.edit { prefs ->
+            prefs.remove(Keys.LAST_BT_ADDRESS)
+            prefs.remove(Keys.LAST_BT_NAME)
+            updateActiveDeviceInPrefs(prefs) { it.copy(btAddress = "", btName = "") }
         }
     }
 
     suspend fun saveLastOtaHost(host: String) {
         val clean = host.trim()
         if (clean.isEmpty()) return
-        context.smartSwitchDataStore.edit {
-            it[Keys.LAST_OTA_HOST] = clean
+        context.smartSwitchDataStore.edit { prefs ->
+            prefs[Keys.LAST_OTA_HOST] = clean
+            updateActiveDeviceInPrefs(prefs) { it.copy(otaHost = clean) }
         }
+    }
+
+    suspend fun saveDevices(devices: List<DeviceProfile>, activeDeviceId: String? = null) {
+        if (devices.isEmpty()) return
+        context.smartSwitchDataStore.edit { prefs ->
+            prefs[Keys.DEVICES_JSON] = encodeDevices(devices)
+            val resolvedId = activeDeviceId?.takeIf { id -> devices.any { it.id == id } }
+                ?: prefs[Keys.ACTIVE_DEVICE_ID]?.takeIf { id -> devices.any { it.id == id } }
+                ?: devices.first().id
+            prefs[Keys.ACTIVE_DEVICE_ID] = resolvedId
+        }
+    }
+
+    suspend fun setActiveDeviceId(deviceId: String) {
+        context.smartSwitchDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_DEVICE_ID] = deviceId
+        }
+    }
+
+    private fun updateActiveDeviceInPrefs(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        transform: (DeviceProfile) -> DeviceProfile
+    ) {
+        val currentDevices = prefs[Keys.DEVICES_JSON]?.let { decodeDevices(it) }?.takeIf { it.isNotEmpty() }
+            ?: listOf(
+                DeviceProfile(
+                    id = "dev_1",
+                    name = "Modul 1",
+                    blynkHost = prefs[Keys.BLYNK_HOST]?.takeIf { it.isNotBlank() } ?: "sgp1.blynk.cloud",
+                    blynkToken = TokenCrypto.decrypt(prefs[Keys.BLYNK_TOKEN].orEmpty()),
+                    btAddress = prefs[Keys.LAST_BT_ADDRESS].orEmpty(),
+                    btName = prefs[Keys.LAST_BT_NAME].orEmpty(),
+                    otaHost = prefs[Keys.LAST_OTA_HOST]?.takeIf { it.isNotBlank() } ?: FirmwareSpec.DEFAULT_OTA_HOST
+                )
+            )
+        val activeId = prefs[Keys.ACTIVE_DEVICE_ID]?.takeIf { id -> currentDevices.any { it.id == id } }
+            ?: currentDevices.first().id
+        val updated = currentDevices.map { dev ->
+            if (dev.id == activeId) transform(dev) else dev
+        }
+        prefs[Keys.DEVICES_JSON] = encodeDevices(updated)
+        prefs[Keys.ACTIVE_DEVICE_ID] = activeId
+    }
+
+    private fun encodeDevices(devices: List<DeviceProfile>): String {
+        val arr = JSONArray()
+        devices.forEach { d ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", d.id)
+                    put("name", d.name)
+                    put("blynkHost", d.blynkHost)
+                    put("blynkToken", TokenCrypto.encrypt(d.blynkToken))
+                    put("btAddress", d.btAddress)
+                    put("btName", d.btName)
+                    put("otaHost", d.otaHost)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeDevices(raw: String): List<DeviceProfile>? = try {
+        val arr = JSONArray(raw)
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                add(
+                    DeviceProfile(
+                        id = obj.optString("id", "dev_${i + 1}"),
+                        name = obj.optString("name", "Modul ${i + 1}").ifBlank { "Modul ${i + 1}" },
+                        blynkHost = obj.optString("blynkHost", "sgp1.blynk.cloud").ifBlank { "sgp1.blynk.cloud" },
+                        blynkToken = TokenCrypto.decrypt(obj.optString("blynkToken", "")),
+                        btAddress = obj.optString("btAddress", ""),
+                        btName = obj.optString("btName", ""),
+                        otaHost = obj.optString("otaHost", FirmwareSpec.DEFAULT_OTA_HOST).ifBlank { FirmwareSpec.DEFAULT_OTA_HOST }
+                    )
+                )
+            }
+        }
+    } catch (_: Exception) {
+        null
     }
 
     suspend fun updateChannelConfig(

@@ -224,6 +224,16 @@ data class DailySchedule(
     }
 }
 
+data class DeviceProfile(
+    val id: String,
+    val name: String,
+    val blynkHost: String = "sgp1.blynk.cloud",
+    val blynkToken: String = "",
+    val btAddress: String = "",
+    val btName: String = "",
+    val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST
+)
+
 enum class ControlMode {
     BLUETOOTH,
     CLOUD

@@ -62,6 +62,7 @@ import id.sarama.smartiot.ui.components.ChannelTimerDialog
 import id.sarama.smartiot.ui.components.ConnectionAlertBanner
 import id.sarama.smartiot.ui.components.ControlHeaderBar
 import id.sarama.smartiot.ui.components.ControlMasterDock
+import id.sarama.smartiot.ui.components.DeviceSwitcherDialog
 import id.sarama.smartiot.ui.components.RelaySwitchTile
 import id.sarama.smartiot.ui.components.tactilePressScale
 import id.sarama.smartiot.ui.theme.JetBrainsMonoFontFamily
@@ -89,10 +90,15 @@ fun ControlDashboardScreen(
     onStopBtScan: () -> Unit,
     onConnectBt: (BluetoothDeviceInfo) -> Unit,
     onDisconnectBt: () -> Unit,
+    onSelectDevice: (String) -> Unit = {},
+    onAddDevice: (String) -> Unit = {},
+    onRenameDevice: (String, String) -> Unit = { _, _ -> },
+    onDeleteDevice: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val cs = MaterialTheme.colorScheme
+    var showDeviceSwitcher by remember { mutableStateOf(false) }
     val isDark = LocalOemPalette.current.isDark
     val scope = rememberCoroutineScope()
     val isBlynkMode = state.controlMode == ControlMode.CLOUD
@@ -154,7 +160,8 @@ fun ControlDashboardScreen(
                     if (state.isBluetoothEnabled && state.hasBtScanPermission && !state.isBtScanning) {
                         onStartBtScan()
                     }
-                }
+                },
+                onOpenDeviceSwitcher = { showDeviceSwitcher = true }
             )
 
             ConnectionAlertBanner(
@@ -165,6 +172,18 @@ fun ControlDashboardScreen(
                     if (canQuickReconnectBt) onReconnectLastBt() else onOpenConnect()
                 }
             )
+
+            if (showDeviceSwitcher) {
+                DeviceSwitcherDialog(
+                    devices = state.devices,
+                    activeDeviceId = state.activeDeviceId,
+                    onSelectDevice = onSelectDevice,
+                    onAddDevice = onAddDevice,
+                    onRenameDevice = onRenameDevice,
+                    onDeleteDevice = onDeleteDevice,
+                    onDismiss = { showDeviceSwitcher = false }
+                )
+            }
 
             ControlMasterDock(
                 state = state,

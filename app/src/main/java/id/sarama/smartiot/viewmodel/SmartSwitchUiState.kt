@@ -9,6 +9,7 @@ import id.sarama.smartiot.model.ConnectionState
 import id.sarama.smartiot.model.ConsoleLogEntry
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.DailySchedule
+import id.sarama.smartiot.model.DeviceProfile
 import id.sarama.smartiot.model.FirmwareCloudUpdateState
 import id.sarama.smartiot.model.FirmwareSpec
 import id.sarama.smartiot.model.OtaUpdateState
@@ -59,8 +60,13 @@ data class SmartSwitchUiState(
     val appVersionCode: Int = BuildConfig.VERSION_CODE,
     val appUpdateState: AppUpdateState = AppUpdateState.Idle,
     val apState: ApProvisioningState = ApProvisioningState.Idle,
-    val consoleLogs: List<ConsoleLogEntry> = emptyList()
+    val consoleLogs: List<ConsoleLogEntry> = emptyList(),
+    val devices: List<DeviceProfile> = listOf(DeviceProfile(id = "dev_1", name = "Modul 1")),
+    val activeDeviceId: String = "dev_1"
 ) {
+    val activeDeviceName: String
+        get() = devices.firstOrNull { it.id == activeDeviceId }?.name ?: FirmwareSpec.DEVICE_HOSTNAME
+
     val isAutoSwitchActive: Boolean
         get() = smartAutoSwitch && !manualModeOverride && lastBtAddress.isNotBlank() && blynkToken.isNotBlank()
 

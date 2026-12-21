@@ -25,6 +25,7 @@ import id.sarama.smartiot.model.ConnectionState
 import id.sarama.smartiot.model.ConsoleLogEntry
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.DailySchedule
+import id.sarama.smartiot.model.DeviceProfile
 import id.sarama.smartiot.model.FirmwareCloudUpdateState
 import id.sarama.smartiot.model.FirmwareReleaseInfo
 import id.sarama.smartiot.model.FirmwareSpec
@@ -198,6 +199,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         val previousMode = _uiState.value.controlMode
         val previousToken = _uiState.value.blynkToken
         val previousHost = _uiState.value.blynkHost
+        val previousDeviceId = _uiState.value.activeDeviceId
 
         val refreshedPaired = if (_uiState.value.hasBtPermission && _uiState.value.isBluetoothEnabled) {
             btManager.getPairedDevices(prefs.lastBtAddress)
@@ -214,6 +216,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     existing
                 }
             }
+            val deviceChanged = previousDeviceId != prefs.activeDeviceId
             state.copy(
                 controlMode = prefs.controlMode,
                 themeMode = prefs.themeMode,
@@ -223,6 +226,12 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 lastBtAddress = prefs.lastBtAddress,
                 lastBtName = prefs.lastBtName,
                 otaHost = prefs.lastOtaHost,
+                otaState = if (deviceChanged) OtaUpdateState.Idle else state.otaState,
+                detectedFirmwareVersion = if (deviceChanged) null else state.detectedFirmwareVersion,
+                firmwareCloudState = if (deviceChanged) FirmwareCloudUpdateState.Idle else state.firmwareCloudState,
+                cloudHardwareOnline = if (deviceChanged) null else state.cloudHardwareOnline,
+                devices = prefs.devices,
+                activeDeviceId = prefs.activeDeviceId,
                 pairedDevices = refreshedPaired,
                 channels = updatedChannels,
                 scenes = prefs.scenes,
@@ -575,6 +584,63 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     // ==================== SMART SCENES (FIRMWARE-SYNCED SEQUENTIAL) ====================
+
+    // ==================== MULTI-DEVICE PROFILES ====================
+
+    fun selectDevice(deviceId: String) {
+        val target = _uiState.value.devices.firstOrNull { it.id == deviceId } ?: return
+        if (target.id == _uiState.value.activeDeviceId) return
+        viewModelScope.launch {
+            btManager.disconnect()
+            settingsRepository.setActiveDeviceId(deviceId)
+            appendLog(LogDirection.SYS, "DEVICE", "Beralih ke modul: ${target.name}")
+            _snackbarMessages.tryEmit("Aktif: ${target.name}")
+        }
+    }
+
+    fun addDevice(name: String) {
+        val cleanName = name.trim().ifBlank { "Modul ${_uiState.value.devices.size + 1}" }
+        val newId = "dev_${System.currentTimeMillis()}"
+        val newDevice = DeviceProfile(id = newId, name = cleanName)
+        viewModelScope.launch {
+            btManager.disconnect()
+            val updated = _uiState.value.devices + newDevice
+            settingsRepository.saveDevices(updated, activeDeviceId = newId)
+            appendLog(LogDirection.SYS, "DEVICE", "Modul baru ditambahkan: $cleanName")
+            _snackbarMessages.tryEmit("Modul \"$cleanName\" ditambahkan. Silakan atur BT / Blynk di Pengaturan.")
+        }
+    }
+
+    fun renameDevice(deviceId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            val updated = _uiState.value.devices.map { d ->
+                if (d.id == deviceId) d.copy(name = clean) else d
+            }
+            settingsRepository.saveDevices(updated)
+            _snackbarMessages.tryEmit("Nama modul diubah menjadi \"$clean\"")
+        }
+    }
+
+    fun deleteDevice(deviceId: String) {
+        val current = _uiState.value.devices
+        if (current.size <= 1) {
+            _snackbarMessages.tryEmit("Minimal 1 modul harus tersimpan")
+            return
+        }
+        viewModelScope.launch {
+            val updated = current.filterNot { it.id == deviceId }
+            val nextActive = if (_uiState.value.activeDeviceId == deviceId) {
+                btManager.disconnect()
+                updated.first().id
+            } else {
+                _uiState.value.activeDeviceId
+            }
+            settingsRepository.saveDevices(updated, activeDeviceId = nextActive)
+            _snackbarMessages.tryEmit("Modul dihapus")
+        }
+    }
 
     // ==================== SCENES, TIMERS & DAILY SCHEDULES ====================
 

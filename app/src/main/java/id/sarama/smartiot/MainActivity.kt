@@ -274,7 +274,11 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onStartBtScan = viewModel::startBluetoothScan,
                                 onStopBtScan = viewModel::stopBluetoothScan,
                                 onConnectBt = viewModel::connectBluetoothDevice,
-                                onDisconnectBt = viewModel::disconnectBluetooth
+                                onDisconnectBt = viewModel::disconnectBluetooth,
+                                onSelectDevice = viewModel::selectDevice,
+                                onAddDevice = viewModel::addDevice,
+                                onRenameDevice = viewModel::renameDevice,
+                                onDeleteDevice = viewModel::deleteDevice
                             )
 
                             AppDestination.SCHEDULES -> ScenesTimersScreen(
