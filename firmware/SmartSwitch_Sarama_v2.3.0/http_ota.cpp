@@ -61,7 +61,8 @@ static bool isOtaRequestAuthorized() {
 }
 
 static void setupOTA() {
-  ArduinoOTA.setHostname(DEVICE_HOSTNAME);
+  String uniqueHost = getUniqueHostname();
+  ArduinoOTA.setHostname(uniqueHost.c_str());
   if (strlen(otaToken) > 0) {
     ArduinoOTA.setPassword(otaToken);
   }
@@ -100,8 +101,8 @@ static void startLocalOtaServer() {
   otaServer.collectHeaders(collectedHeaders, 2);
 
   otaServer.on("/ota/info", HTTP_GET, []() {
-    char chipHex[5];
-    snprintf(chipHex, sizeof(chipHex), "%04X", (uint16_t)(ESP.getEfuseMac() & 0xFFFF));
+    String chipHex = getUniqueChipHex();
+    String uniqueHost = getUniqueHostname();
     String serial = factoryPref.getString("serial", "");
     serial.trim();
     if (serial.length() == 0) {
@@ -112,12 +113,12 @@ static void startLocalOtaServer() {
 
     String json = "{";
     json += "\"device\":\"" + String(DEVICE_ID) + "\",";
-    json += "\"hostname\":\"" + String(DEVICE_HOSTNAME) + "\",";
+    json += "\"hostname\":\"" + uniqueHost + "\",";
     json += "\"fw\":\"" + String(FW_VERSION) + "\",";
     json += "\"ip\":\"" + WiFi.localIP().toString() + "\",";
     json += "\"heap\":" + String(ESP.getFreeHeap()) + ",";
     json += "\"authRequired\":" + String(strlen(otaToken) > 0 ? "true" : "false") + ",";
-    json += "\"chip\":\"" + String(chipHex) + "\",";
+    json += "\"chip\":\"" + chipHex + "\",";
     json += "\"serial\":\"" + serial + "\",";
     json += "\"powerMode\":" + String(getPowerOnMode());
     json += "}";
@@ -315,20 +316,21 @@ void startOrRefreshNetworkOta(IPAddress currentIp) {
     mdnsStarted = false;
   }
 
+  String uniqueHost = getUniqueHostname();
   if (!arduinoOtaStarted) {
     setupOTA();
     arduinoOtaStarted = true;
     mdnsStarted = true;
     MDNS.addService("http", "tcp", 80);
     Serial.printf("mDNS + ArduinoOTA aktif: %s.local (%s)\n",
-                  DEVICE_HOSTNAME, currentIp.toString().c_str());
+                  uniqueHost.c_str(), currentIp.toString().c_str());
   } else if (ipChanged) {
-    if (MDNS.begin(DEVICE_HOSTNAME)) {
+    if (MDNS.begin(uniqueHost.c_str())) {
       MDNS.enableArduino(3232, false);
       MDNS.addService("http", "tcp", 80);
       mdnsStarted = true;
       Serial.printf("mDNS diperbarui untuk IP baru: %s.local (%s)\n",
-                    DEVICE_HOSTNAME, currentIp.toString().c_str());
+                    uniqueHost.c_str(), currentIp.toString().c_str());
     }
   }
 

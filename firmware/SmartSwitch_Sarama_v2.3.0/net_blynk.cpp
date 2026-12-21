@@ -188,7 +188,8 @@ void startNormal() {
   startBT(storedBtPin.c_str());
 
   WiFi.mode(WIFI_STA);
-  WiFi.setHostname(DEVICE_HOSTNAME);
+  String uniqueHost = getUniqueHostname();
+  WiFi.setHostname(uniqueHost.c_str());
   // WiFi modem-sleep wajib aktif saat coexistence bersama Bluetooth Classic di ESP32
   WiFi.setSleep(true);
   WiFi.setAutoReconnect(true);
@@ -229,7 +230,8 @@ void handleWiFi() {
       WiFi.mode(WIFI_OFF);
       delay(100);
       WiFi.mode(WIFI_STA);
-      WiFi.setHostname(DEVICE_HOSTNAME);
+      String uniqueHost = getUniqueHostname();
+      WiFi.setHostname(uniqueHost.c_str());
       WiFi.setSleep(true);
       WiFi.setAutoReconnect(true);
       WiFi.persistent(false);

@@ -40,6 +40,20 @@ static void applyRelayPin(uint8_t i) {
 
 static const char* POWER_MODE_NVS_KEY = "pwr_mode";
 
+String getUniqueChipHex() {
+  char hex[5];
+  snprintf(hex, sizeof(hex), "%04X", (uint16_t)(ESP.getEfuseMac() & 0xFFFF));
+  return String(hex);
+}
+
+String getUniqueHostname() {
+  return String(DEVICE_HOSTNAME) + "-" + getUniqueChipHex();
+}
+
+String getUniqueApSsid() {
+  return String(AP_SSID_NAME) + "-" + getUniqueChipHex();
+}
+
 uint8_t getPowerOnMode() {
   uint8_t mode = pref.getUChar(POWER_MODE_NVS_KEY, POWER_ON_RESTORE);
   return (mode <= POWER_ON_ALL_ON) ? mode : POWER_ON_RESTORE;

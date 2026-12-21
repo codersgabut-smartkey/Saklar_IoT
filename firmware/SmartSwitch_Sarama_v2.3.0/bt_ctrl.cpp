@@ -16,7 +16,8 @@ void startBT(const char* pin) {
     Serial.println("[WARN] BT PIN masih default. Set NVS key \"bt_pin\" unik per unit untuk produksi.");
   }
 
-  btReady = static_cast<bool>(SerialBT.begin(DEVICE_HOSTNAME));
+  String uniqueName = getUniqueHostname();
+  btReady = static_cast<bool>(SerialBT.begin(uniqueName.c_str()));
   if (btReady) {
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 3
     SerialBT.setPin(pin, strlen(pin));
@@ -27,7 +28,7 @@ void startBT(const char* pin) {
     esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
 #endif
     Serial.printf("Bluetooth Classic AKTIF: %s | Free Heap: %u bytes\n",
-                  DEVICE_HOSTNAME, ESP.getFreeHeap());
+                  uniqueName.c_str(), ESP.getFreeHeap());
   } else {
     Serial.printf("ERROR: Bluetooth Classic GAGAL start! Free Heap: %u bytes\n",
                   ESP.getFreeHeap());

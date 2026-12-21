@@ -7,7 +7,7 @@
 #define BLYNK_TEMPLATE_NAME "ESP32BULD"
 #define DEVICE_ID "SMART_SWITCH_V1"
 #define DEVICE_HOSTNAME "Sarama_IoT"
-#define FW_VERSION "2.3.5"
+#define FW_VERSION "2.3.6"
 
 /* ===================== SECURITY CONFIG (OPTIONAL) ===================== */
 /* Biarkan kosong untuk kompatibilitas default, atau isi untuk proteksi tambahan */
@@ -81,3 +81,7 @@ extern const uint8_t relayPin[RELAY_COUNT];
 extern const uint8_t switchPin[RELAY_COUNT];
 extern const uint8_t vPin[RELAY_COUNT];
 extern bool relayState[RELAY_COUNT];
+
+String getUniqueChipHex();
+String getUniqueHostname();
+String getUniqueApSsid();

@@ -169,14 +169,15 @@ void startAP() {
     apPass = pref.getString("ap_pass", AP_SETUP_PASS);
   }
   apPass.trim();
-  uint16_t chipSuffix = (uint16_t)(ESP.getEfuseMac() & 0xFFFF);
+  String chipHex = getUniqueChipHex();
+  String apSsid = getUniqueApSsid();
 
   if (apPass.length() >= 8) {
-    WiFi.softAP(AP_SSID_NAME, apPass.c_str());
-    Serial.printf("AP Mode aktif (WPA2): SSID %s | Chip: %04X (192.168.4.1)\n", AP_SSID_NAME, chipSuffix);
+    WiFi.softAP(apSsid.c_str(), apPass.c_str());
+    Serial.printf("AP Mode aktif (WPA2): SSID %s | Chip: %s (192.168.4.1)\n", apSsid.c_str(), chipHex.c_str());
   } else {
-    WiFi.softAP(AP_SSID_NAME);
-    Serial.printf("AP Mode aktif (TERBUKA): SSID %s | Chip: %04X (192.168.4.1)\n", AP_SSID_NAME, chipSuffix);
+    WiFi.softAP(apSsid.c_str());
+    Serial.printf("AP Mode aktif (TERBUKA): SSID %s | Chip: %s (192.168.4.1)\n", apSsid.c_str(), chipHex.c_str());
     Serial.println("[WARN] Set AP_SETUP_PASS (config.h) atau NVS key \"ap_pass\" >= 8 karakter untuk unit produksi.");
   }
 
