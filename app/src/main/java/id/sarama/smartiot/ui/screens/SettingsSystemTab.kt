@@ -92,7 +92,10 @@ internal fun SystemAndThemeLayer(
     val palette = LocalOemPalette.current
     val isBlynk = state.controlMode == ControlMode.CLOUD
     val isBusy = state.isSystemActionRunning || state.isSequencing
-    val fwVersion = state.detectedFirmwareVersion ?: FirmwareSpec.DEFAULT_FW_VERSION
+    val fwBadgeText = state.detectedFirmwareVersion
+        ?.takeIf { it.isNotBlank() }
+        ?.let { "v$it" }
+        ?: "FW —"
 
     var showRebootConfirm by remember { mutableStateOf(false) }
     var showWifiSetupConfirm by remember { mutableStateOf(false) }
@@ -192,7 +195,7 @@ internal fun SystemAndThemeLayer(
                     }
 
                     OemMonoBadge(
-                        text = "v$fwVersion",
+                        text = fwBadgeText,
                         containerColor = cs.surfaceContainerHigh,
                         contentColor = cs.primary,
                         borderColor = cs.primary.copy(alpha = 0.3f)

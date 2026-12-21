@@ -144,9 +144,8 @@ fun DeviceDiagnosticsScreen(
 
             // Compact Device Telemetry Banner: FW Version, Local IP, Free Heap
             OemHardwareTelemetryCard(
-                firmwareVersion = otaInfo?.firmwareVersion
-                    ?: state.detectedFirmwareVersion
-                    ?: FirmwareSpec.DEFAULT_FW_VERSION,
+                firmwareVersion = otaInfo?.firmwareVersion?.takeIf { it.isNotBlank() }
+                    ?: state.detectedFirmwareVersion?.takeIf { it.isNotBlank() },
                 localIp = otaInfo?.ipAddress ?: state.otaHost,
                 freeHeapBytes = otaInfo?.freeHeap,
                 onQueryFirmware = onQueryFirmware,
@@ -225,7 +224,7 @@ fun DeviceDiagnosticsScreen(
 
 @Composable
 private fun OemHardwareTelemetryCard(
-    firmwareVersion: String,
+    firmwareVersion: String?,
     localIp: String,
     freeHeapBytes: Long?,
     onQueryFirmware: () -> Unit,
@@ -333,7 +332,7 @@ private fun OemHardwareTelemetryCard(
             ) {
                 TelemetryMetricCell(
                     label = "VERSI ALAT",
-                    value = "v$firmwareVersion",
+                    value = firmwareVersion?.let { "v$it" } ?: "—",
                     accentColor = cs.primary,
                     modifier = Modifier.weight(0.9f)
                 )
