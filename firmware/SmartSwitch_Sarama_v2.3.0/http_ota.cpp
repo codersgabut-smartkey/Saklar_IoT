@@ -7,7 +7,21 @@
 #include <WebServer.h>
 #include <Update.h>
 #include <ESPmDNS.h>
+#include <esp_system.h>
 #include <esp_task_wdt.h>
+
+static const char* resetReasonStr(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_POWERON:  return "POWERON";
+    case ESP_RST_SW:       return "SW";
+    case ESP_RST_PANIC:    return "PANIC";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT:      return "WDT";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    default:               return "OTHER";
+  }
+}
 
 static WebServer otaServer(80);
 static bool otaServerStarted = false;
@@ -117,6 +131,10 @@ static void startLocalOtaServer() {
     json += "\"fw\":\"" + String(FW_VERSION) + "\",";
     json += "\"ip\":\"" + WiFi.localIP().toString() + "\",";
     json += "\"heap\":" + String(ESP.getFreeHeap()) + ",";
+    json += "\"minHeap\":" + String(ESP.getMinFreeHeap()) + ",";
+    json += "\"rssi\":" + String(WiFi.RSSI()) + ",";
+    json += "\"uptimeSec\":" + String((uint32_t)(millis() / 1000UL)) + ",";
+    json += "\"resetReason\":\"" + String(resetReasonStr(esp_reset_reason())) + "\",";
     json += "\"authRequired\":" + String(strlen(otaToken) > 0 ? "true" : "false") + ",";
     json += "\"chip\":\"" + chipHex + "\",";
     json += "\"serial\":\"" + serial + "\",";
@@ -168,6 +186,8 @@ static void startLocalOtaServer() {
         lastOtaError = "";
         otaLastActivityMs = millis();
         ledState = LED_OTA;
+        flushRelayNvsNow();
+        disconnectBlynkForOta();
         Serial.printf("[HTTP-OTA] Start: %s (Free Heap: %u)\n", upload.filename.c_str(), ESP.getFreeHeap());
         if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
           Update.printError(Serial);

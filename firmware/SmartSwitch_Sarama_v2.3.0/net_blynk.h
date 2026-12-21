@@ -7,6 +7,7 @@ void startNormal();
 void handleWiFi();
 void handleBlynk();
 bool isBlynkConnected();
+void disconnectBlynkForOta();
 void ledTask();
 
 void requestWifiSetup(const char* source);

@@ -7,7 +7,7 @@
 #define BLYNK_TEMPLATE_NAME "ESP32BULD"
 #define DEVICE_ID "SMART_SWITCH_V1"
 #define DEVICE_HOSTNAME "Sarama_IoT"
-#define FW_VERSION "2.3.7"
+#define FW_VERSION "2.3.8"
 
 /* ===================== SECURITY CONFIG (OPTIONAL) ===================== */
 /* Biarkan kosong untuk kompatibilitas default, atau isi untuk proteksi tambahan */
@@ -27,6 +27,7 @@
 /* ===================== TIMING CONFIG ===================== */
 #define DEBOUNCE_MS 40
 #define SEQ_DELAY 200
+#define NVS_RELAY_SAVE_DELAY_MS 1500
 
 #define WIFI_RESET_MS 3000
 #define FACTORY_MS 8000
@@ -34,6 +35,7 @@
 
 #define WIFI_RETRY_INTERVAL_MS 15000
 #define BLYNK_RETRY_INTERVAL_MS 30000
+#define BLYNK_RETRY_MAX_MS 120000
 #define WIFI_FAIL_RESTART_MS 600000
 #define WDT_TIMEOUT_SEC 30
 #define OTA_INACTIVITY_TIMEOUT_MS 30000

@@ -73,6 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.sarama.smartiot.model.AppStylePreset
 import id.sarama.smartiot.model.AppUpdateState
 import id.sarama.smartiot.model.BluetoothDeviceInfo
 import id.sarama.smartiot.model.ConnectionState
@@ -107,6 +108,7 @@ fun SettingsHubScreen(
     selectedSection: SettingsSection,
     onSelectSection: (SettingsSection) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
+    onStylePresetChange: (AppStylePreset) -> Unit = {},
     onRebootRequest: () -> Unit,
     onWifiSetupRequest: () -> Unit,
     onRequestBtPermissions: () -> Unit,
@@ -294,6 +296,7 @@ fun SettingsHubScreen(
                         SettingsSection.SYSTEM -> SystemAndThemeLayer(
                             state = state,
                             onThemeChange = onThemeChange,
+                            onStylePresetChange = onStylePresetChange,
                             onRebootRequest = onRebootRequest,
                             onWifiSetupRequest = onWifiSetupRequest,
                             onPowerModeChange = onPowerModeChange

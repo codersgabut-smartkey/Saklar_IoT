@@ -252,6 +252,15 @@ enum class ThemeMode(val label: String) {
     LIGHT("Terang")
 }
 
+enum class AppStylePreset(val label: String, val subtitle: String) {
+    COCKPIT("Tesla Cockpit", "Obsidian & Cyan EV"),
+    APPLE_MINIMAL("Minimalist", "Hangat & bersih"),
+    CYBER_NEON("Cyber Neon", "Indigo & Violet"),
+    INDUSTRIAL("Tactical", "Charcoal & Oranye"),
+    CARBON_GOLD("Carbon Gold", "Emas & Zamrud"),
+    DYNAMIC_YOU("Material You", "Ikuti wallpaper HP")
+}
+
 sealed interface ConnectionState {
     data object Disconnected : ConnectionState
     data class Connecting(val detail: String) : ConnectionState

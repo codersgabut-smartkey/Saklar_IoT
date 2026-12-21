@@ -167,7 +167,10 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
         currentDestination = AppDestination.CONTROL
     }
 
-    SmartSwitchTheme(themeMode = state.themeMode) {
+    SmartSwitchTheme(
+        themeMode = state.themeMode,
+        stylePreset = state.stylePreset
+    ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavigationRail = maxWidth >= 600.dp
             val hasAppUpdate = state.appUpdateState is AppUpdateState.UpdateAvailable ||
@@ -343,6 +346,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 selectedSection = settingsSection,
                                 onSelectSection = { settingsSection = it },
                                 onThemeChange = viewModel::setThemeMode,
+                                onStylePresetChange = viewModel::setStylePreset,
                                 onRebootRequest = viewModel::requestEsp32Reboot,
                                 onWifiSetupRequest = {
                                     viewModel.requestEsp32WifiSetup()
