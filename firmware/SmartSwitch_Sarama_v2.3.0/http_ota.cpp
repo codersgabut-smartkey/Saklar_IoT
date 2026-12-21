@@ -18,6 +18,15 @@ static uint32_t otaLastActivityMs = 0;
 static char otaToken[65] = "";
 static bool otaUploadAuthorized = false;
 static bool otaFirstChunkChecked = false;
+static String lastOtaError = "";
+
+static void captureUpdateError(const char* stage, size_t bytesSoFar) {
+  String err = String(Update.errorString());
+  err.replace("\\", "");
+  err.replace("\"", "");
+  lastOtaError = String(stage) + " (" + String(bytesSoFar) + " B, heap=" + String(ESP.getFreeHeap()) + "): " + err;
+  Serial.printf("[HTTP-OTA] %s\n", lastOtaError.c_str());
+}
 
 void setOtaToken(const char* tokenStr) {
   strlcpy(otaToken, tokenStr ? tokenStr : "", sizeof(otaToken));
@@ -125,9 +134,12 @@ static void startLocalOtaServer() {
       }
       if (Update.hasError() || !Update.isFinished()) {
         otaActive = false;
-        String detail = String(Update.errorString());
-        detail.replace("\\", "");
-        detail.replace("\"", "");
+        String detail = lastOtaError;
+        if (detail.length() == 0) {
+          detail = String(Update.errorString());
+          detail.replace("\\", "");
+          detail.replace("\"", "");
+        }
         if (detail.length() == 0) detail = "Update firmware gagal ditulis atau MD5 tidak cocok";
         otaServer.send(500, "application/json", "{\"ok\":false,\"error\":\"OTA gagal: " + detail + "\"}");
       } else {
@@ -150,11 +162,13 @@ static void startLocalOtaServer() {
         }
         otaActive = true;
         otaFirstChunkChecked = false;
+        lastOtaError = "";
         otaLastActivityMs = millis();
         ledState = LED_OTA;
-        Serial.printf("[HTTP-OTA] Start: %s\n", upload.filename.c_str());
+        Serial.printf("[HTTP-OTA] Start: %s (Free Heap: %u)\n", upload.filename.c_str(), ESP.getFreeHeap());
         if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
           Update.printError(Serial);
+          captureUpdateError("begin", 0);
           otaActive = false;
           return;
         }
@@ -166,6 +180,7 @@ static void startLocalOtaServer() {
             Update.setMD5(expectedMd5.c_str());
             Serial.printf("[HTTP-OTA] MD5 verification aktif: %s\n", expectedMd5.c_str());
           } else {
+            lastOtaError = "Header X-OTA-MD5 tidak valid";
             Serial.println("[HTTP-OTA] Header X-OTA-MD5 tidak valid -> dibatalkan");
             Update.abort();
             otaActive = false;
@@ -178,6 +193,7 @@ static void startLocalOtaServer() {
           if (!otaFirstChunkChecked && upload.currentSize > 0) {
             otaFirstChunkChecked = true;
             if (upload.buf[0] != 0xE9) {
+              lastOtaError = "Magic byte tidak valid (0x" + String(upload.buf[0], HEX) + ")";
               Serial.printf("[HTTP-OTA] Ditolak: magic byte tidak valid (0x%02X != 0xE9)\n", upload.buf[0]);
               Update.abort();
               otaActive = false;
@@ -186,6 +202,7 @@ static void startLocalOtaServer() {
           }
           if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
             Update.printError(Serial);
+            captureUpdateError("write", upload.totalSize);
             Update.abort();
             otaActive = false;
           }
@@ -198,9 +215,13 @@ static void startLocalOtaServer() {
           Serial.printf("[HTTP-OTA] Success: %u bytes\n", upload.totalSize);
         } else {
           Update.printError(Serial);
+          captureUpdateError("end", upload.totalSize);
           otaActive = false;
         }
       } else if (upload.status == UPLOAD_FILE_ABORTED) {
+        if (lastOtaError.length() == 0) {
+          lastOtaError = "Koneksi upload terputus (UPLOAD_FILE_ABORTED, " + String(upload.totalSize) + " B)";
+        }
         if (Update.isRunning()) {
           Update.abort();
         }
