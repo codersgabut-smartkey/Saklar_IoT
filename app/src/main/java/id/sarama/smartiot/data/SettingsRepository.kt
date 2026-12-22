@@ -88,7 +88,11 @@ class SettingsRepository(private val context: Context) {
         } ?: ThemeMode.DARK
 
         val stylePreset = prefs[Keys.STYLE_PRESET]?.let { name ->
-            AppStylePreset.entries.firstOrNull { it.name == name }
+            when (name) {
+                "CYBER_NEON" -> AppStylePreset.CYBER_STRIP
+                "APPLE_MINIMAL" -> AppStylePreset.COCKPIT
+                else -> AppStylePreset.entries.firstOrNull { it.name == name }
+            }
         } ?: AppStylePreset.COCKPIT
 
         val configs = List(FirmwareSpec.RELAY_COUNT) { idx ->

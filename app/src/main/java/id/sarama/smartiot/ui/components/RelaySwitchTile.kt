@@ -62,6 +62,13 @@ import id.sarama.smartiot.model.RelayChannel
 import id.sarama.smartiot.ui.theme.JetBrainsMonoFontFamily
 import id.sarama.smartiot.ui.theme.LocalOemPalette
 
+enum class RelayTileLayout {
+    STANDARD,
+    COMMAND_STRIP,
+    NEON_HUD,
+    MATRIX_PAD
+}
+
 @Composable
 fun RelaySwitchTile(
     channel: RelayChannel,
@@ -70,6 +77,7 @@ fun RelaySwitchTile(
     enabled: Boolean,
     isPending: Boolean = false,
     isOffline: Boolean = false,
+    layout: RelayTileLayout = RelayTileLayout.STANDARD,
     onToggle: () -> Unit,
     onConfigure: () -> Unit,
     modifier: Modifier = Modifier
@@ -78,16 +86,35 @@ fun RelaySwitchTile(
     val isDark = LocalOemPalette.current.isDark
     val isOn = channel.isOn
     val isBlynk = controlMode == ControlMode.CLOUD
+    val isHudStyle = layout == RelayTileLayout.NEON_HUD || layout == RelayTileLayout.MATRIX_PAD
+    val channelCode = remember(channel.index) { String.format("CH%02d", channel.channelNumber) }
 
     // Distinct per-device / per-channel LED signature (never 8 monotonous boxes)
     val signature = remember(channel.iconType, channel.index, isDark) {
         relayAccentFor(channel.iconType, channel.index, isDark)
     }
-    val channelAccent = signature.accent
-    val onChannelAccent = signature.onAccent
-    val channelTint = signature.surfaceTint
+    val channelAccent = when {
+        layout == RelayTileLayout.COMMAND_STRIP || isHudStyle -> if (isOn) cs.secondary else cs.primary
+        else -> signature.accent
+    }
+    val onChannelAccent = when {
+        layout == RelayTileLayout.COMMAND_STRIP || isHudStyle -> if (isOn) cs.onSecondary else cs.onPrimary
+        else -> signature.onAccent
+    }
+    val channelTint = when {
+        layout == RelayTileLayout.MATRIX_PAD -> cs.primaryContainer
+        layout == RelayTileLayout.COMMAND_STRIP || layout == RelayTileLayout.NEON_HUD -> cs.primaryContainer
+        else -> signature.surfaceTint
+    }
 
-    val tileShape = RoundedCornerShape(22.dp)
+    val tileShape = RoundedCornerShape(
+        when (layout) {
+            RelayTileLayout.COMMAND_STRIP -> 14.dp
+            RelayTileLayout.NEON_HUD -> 16.dp
+            RelayTileLayout.MATRIX_PAD -> 16.dp
+            RelayTileLayout.STANDARD -> 22.dp
+        }
+    )
     val interactionSource = remember { MutableInteractionSource() }
 
     val pendingPulse = rememberInfiniteTransition(label = "tile_pending_${channel.index}")
@@ -241,17 +268,44 @@ fun RelaySwitchTile(
                     strokeWidth = 1.5.dp.toPx()
                 )
 
-                // Left vertical channel signature spine
-                val spineHeight = if (isOn || isPending) size.height * 0.56f else size.height * 0.28f
-                val spineTop = (size.height - spineHeight) / 2f
-                drawRoundRect(
-                    color = if (isPending) spineColor.copy(alpha = pendingAlpha) else spineColor,
-                    topLeft = Offset(0f, spineTop),
-                    size = Size(3.5.dp.toPx(), spineHeight),
-                    cornerRadius = CornerRadius(3.dp.toPx())
-                )
+                // Left vertical channel signature spine or HUD corner brackets
+                if (isHudStyle) {
+                    val tick = 10.dp.toPx()
+                    val inset = 5.dp.toPx()
+                    val tickColor = if (isOn) cs.secondary.copy(alpha = 0.85f) else cs.outline.copy(alpha = 0.45f)
+                    val tickW = 1.4.dp.toPx()
+                    // Top-left
+                    drawLine(tickColor, Offset(inset, inset), Offset(inset + tick, inset), tickW)
+                    drawLine(tickColor, Offset(inset, inset), Offset(inset, inset + tick), tickW)
+                    // Top-right
+                    drawLine(tickColor, Offset(size.width - inset, inset), Offset(size.width - inset - tick, inset), tickW)
+                    drawLine(tickColor, Offset(size.width - inset, inset), Offset(size.width - inset, inset + tick), tickW)
+                    // Bottom-left
+                    drawLine(tickColor, Offset(inset, size.height - inset), Offset(inset + tick, size.height - inset), tickW)
+                    drawLine(tickColor, Offset(inset, size.height - inset), Offset(inset, size.height - inset - tick), tickW)
+                    // Bottom-right
+                    drawLine(tickColor, Offset(size.width - inset, size.height - inset), Offset(size.width - inset - tick, size.height - inset), tickW)
+                    drawLine(tickColor, Offset(size.width - inset, size.height - inset), Offset(size.width - inset, size.height - inset - tick), tickW)
+                } else {
+                    val spineHeight = when {
+                        layout == RelayTileLayout.COMMAND_STRIP -> if (isOn || isPending) size.height * 0.78f else size.height * 0.42f
+                        isOn || isPending -> size.height * 0.56f
+                        else -> size.height * 0.28f
+                    }
+                    val spineTop = (size.height - spineHeight) / 2f
+                    drawRoundRect(
+                        color = if (isPending) spineColor.copy(alpha = pendingAlpha) else spineColor,
+                        topLeft = Offset(0f, spineTop),
+                        size = Size(if (layout == RelayTileLayout.COMMAND_STRIP) 4.dp.toPx() else 3.5.dp.toPx(), spineHeight),
+                        cornerRadius = CornerRadius(3.dp.toPx())
+                    )
+                }
             }
-            .border(borderWidth, borderColor, tileShape)
+            .border(
+                width = if (isHudStyle && isOn) 1.6.dp else borderWidth,
+                color = if (isHudStyle && isOn) cs.primary.copy(alpha = 0.88f) else borderColor,
+                shape = tileShape
+            )
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(color = channelAccent),
@@ -261,6 +315,209 @@ fun RelaySwitchTile(
             )
             .testTag("relay_card_${channel.index}")
     ) {
+        when (layout) {
+            RelayTileLayout.COMMAND_STRIP -> {
+                // Opsi 1: Cyber Deck 1-Column Command Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = channel.name,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            OemMonoBadge(
+                                text = channelCode,
+                                containerColor = cs.surfaceContainerHigh.copy(alpha = 0.85f),
+                                contentColor = if (isOn) cs.secondary else cs.onSurfaceVariant,
+                                borderColor = if (isOn) cs.secondary.copy(alpha = 0.45f) else cs.outlineVariant
+                            )
+                        }
+                        if (timer != null || isPending || isOffline) {
+                            Text(
+                                text = when {
+                                    isPending -> "Proses…"
+                                    timer != null -> "${if (timer.targetOn) "Nyala" else "Mati"} ${timer.formattedRemaining}"
+                                    else -> "Terputus"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isPending || timer != null) cs.tertiary else cs.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = if (isOn) "Nyala" else "Mati",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (isOn) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (isOn) cs.secondary else cs.onSurfaceVariant,
+                        maxLines = 1
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isOn) cs.primary.copy(alpha = 0.20f)
+                                else cs.surfaceContainerHigh.copy(alpha = 0.7f)
+                            )
+                            .border(
+                                width = if (isOn) 1.4.dp else 1.dp,
+                                color = if (isOn) cs.primary else cs.outlineVariant,
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = relayIconFor(channel.iconType, active = isOn),
+                            contentDescription = stringResource(R.string.cd_relay_icon),
+                            tint = if (isOn) cs.secondary else cs.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onConfigure,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .testTag("edit_relay_${channel.index}")
+                    ) {
+                        Icon(
+                            imageVector = if (timer != null) Icons.Rounded.Timer else Icons.Outlined.Tune,
+                            contentDescription = stringResource(R.string.cd_edit_channel),
+                            tint = if (timer != null) cs.tertiary else cs.onSurfaceVariant.copy(alpha = 0.8f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+
+                    HardwareRockerIndicator(
+                        isOn = isOn,
+                        isPending = isPending,
+                        pendingAlpha = pendingAlpha,
+                        accent = cs.secondary,
+                        onAccent = cs.onSecondary,
+                        isDark = isDark
+                    )
+                }
+            }
+
+            RelayTileLayout.MATRIX_PAD -> {
+                // Opsi 3: Cyber Matrix 4x2 Launchpad Square
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 6.dp, vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = channelCode,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (isOn) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                        IconButton(
+                            onClick = onConfigure,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .testTag("edit_relay_${channel.index}")
+                        ) {
+                            Icon(
+                                imageVector = if (timer != null) Icons.Rounded.Timer else Icons.Outlined.Tune,
+                                contentDescription = stringResource(R.string.cd_edit_channel),
+                                tint = if (timer != null) cs.tertiary else cs.onSurfaceVariant.copy(alpha = 0.78f),
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isOn) cs.secondary.copy(alpha = 0.18f)
+                                else Color.Transparent
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = relayIconFor(channel.iconType, active = isOn),
+                            contentDescription = stringResource(R.string.cd_relay_icon),
+                            tint = when {
+                                isPending -> cs.tertiary
+                                isOn -> cs.secondary
+                                else -> cs.onSurfaceVariant.copy(alpha = 0.72f)
+                            },
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        OemMonoBadge(
+                            text = when {
+                                isPending -> "..."
+                                timer != null -> timer.formattedRemaining
+                                isOn -> "AKTIF"
+                                else -> "MATI"
+                            },
+                            containerColor = when {
+                                isPending || timer != null -> cs.tertiaryContainer.copy(alpha = 0.85f)
+                                isOn -> cs.secondary.copy(alpha = 0.22f)
+                                else -> cs.surfaceContainerHigh.copy(alpha = 0.75f)
+                            },
+                            contentColor = when {
+                                isPending || timer != null -> cs.tertiary
+                                isOn -> cs.secondary
+                                else -> cs.onSurfaceVariant
+                            },
+                            borderColor = when {
+                                isOn -> cs.secondary.copy(alpha = 0.65f)
+                                else -> cs.outlineVariant.copy(alpha = 0.6f)
+                            }
+                        )
+                        Text(
+                            text = channel.name,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (isOn) cs.onSurface else cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            RelayTileLayout.NEON_HUD,
+            RelayTileLayout.STANDARD -> {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -306,14 +563,23 @@ fun RelaySwitchTile(
                         )
                     }
 
-                    Text(
-                        text = if (isBlynk) "Blynk" else "BT",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = FontWeight.SemiBold
-                        ),
-                        color = if (isOn) channelAccent else cs.onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 1
-                    )
+                    if (layout == RelayTileLayout.NEON_HUD) {
+                        OemMonoBadge(
+                            text = channelCode,
+                            containerColor = cs.surfaceContainerHigh.copy(alpha = 0.85f),
+                            contentColor = if (isOn) cs.secondary else cs.onSurfaceVariant,
+                            borderColor = if (isOn) cs.secondary.copy(alpha = 0.5f) else cs.outlineVariant
+                        )
+                    } else {
+                        Text(
+                            text = if (isBlynk) "Blynk" else "BT",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = if (isOn) channelAccent else cs.onSurfaceVariant.copy(alpha = 0.8f),
+                            maxLines = 1
+                        )
+                    }
                 }
 
                 IconButton(
@@ -417,6 +683,8 @@ fun RelaySwitchTile(
                     onAccent = onChannelAccent,
                     isDark = isDark
                 )
+            }
+        }
             }
         }
     }

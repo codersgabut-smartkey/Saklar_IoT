@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.sarama.smartiot.model.AppStylePreset
 import id.sarama.smartiot.model.BluetoothDeviceInfo
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.RelayChannel
@@ -64,6 +65,7 @@ import id.sarama.smartiot.ui.components.ControlHeaderBar
 import id.sarama.smartiot.ui.components.ControlMasterDock
 import id.sarama.smartiot.ui.components.DeviceSwitcherDialog
 import id.sarama.smartiot.ui.components.RelaySwitchTile
+import id.sarama.smartiot.ui.components.RelayTileLayout
 import id.sarama.smartiot.ui.components.tactilePressScale
 import id.sarama.smartiot.ui.theme.JetBrainsMonoFontFamily
 import id.sarama.smartiot.ui.theme.LocalOemPalette
@@ -138,14 +140,28 @@ fun ControlDashboardScreen(
     ) {
         val isWide = maxWidth >= 640.dp
         val isCompactHeight = maxHeight < 520.dp
-        val columns = if (isWide) 4 else 2
+        val tileLayout = when (state.stylePreset) {
+            AppStylePreset.CYBER_STRIP -> RelayTileLayout.COMMAND_STRIP
+            AppStylePreset.CYBER_HUD -> RelayTileLayout.NEON_HUD
+            AppStylePreset.CYBER_MATRIX -> RelayTileLayout.MATRIX_PAD
+            else -> RelayTileLayout.STANDARD
+        }
+        val columns = when (tileLayout) {
+            RelayTileLayout.COMMAND_STRIP -> if (isWide) 2 else 1
+            RelayTileLayout.MATRIX_PAD -> 4
+            RelayTileLayout.NEON_HUD,
+            RelayTileLayout.STANDARD -> if (isWide) 4 else 2
+        }
+        val needsVerticalScroll = isCompactHeight ||
+            tileLayout == RelayTileLayout.COMMAND_STRIP ||
+            tileLayout == RelayTileLayout.MATRIX_PAD
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 960.dp)
                 .then(
-                    if (isCompactHeight) Modifier.verticalScroll(rememberScrollState())
+                    if (needsVerticalScroll) Modifier.verticalScroll(rememberScrollState())
                     else Modifier
                 )
                 .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -208,15 +224,25 @@ fun ControlDashboardScreen(
                 onSync = onSync
             )
 
-            // Uniform 2x4 (phone) / 4x2 (tablet) 8-Channel Relay Grid
+            // 8-Channel Relay Grid adapted to selected visual style preset
             val isOffline = !state.isActiveTransportConnected
             val rows = state.channels.chunked(columns)
-            val fillRowsVertically = !isCompactHeight
+            val fillRowsVertically = !needsVerticalScroll
+            val gridGap = when (tileLayout) {
+                RelayTileLayout.COMMAND_STRIP -> 6.dp
+                RelayTileLayout.MATRIX_PAD -> 6.dp
+                else -> 8.dp
+            }
+            val fixedRowHeight = when (tileLayout) {
+                RelayTileLayout.COMMAND_STRIP -> 60.dp
+                RelayTileLayout.MATRIX_PAD -> 136.dp
+                else -> 114.dp
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (fillRowsVertically) Modifier.weight(1f) else Modifier),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(gridGap)
             ) {
                 rows.forEach { rowChannels ->
                     Row(
@@ -224,9 +250,9 @@ fun ControlDashboardScreen(
                             .fillMaxWidth()
                             .then(
                                 if (fillRowsVertically) Modifier.weight(1f)
-                                else Modifier.height(114.dp)
+                                else Modifier.height(fixedRowHeight)
                             ),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(gridGap)
                     ) {
                         rowChannels.forEach { channel ->
                             val isPending = state.isSequencing || (channel.index in pendingChannels)
@@ -237,6 +263,7 @@ fun ControlDashboardScreen(
                                 enabled = !state.isSequencing && !state.isSystemActionRunning,
                                 isPending = isPending,
                                 isOffline = isOffline,
+                                layout = tileLayout,
                                 onToggle = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (state.isActiveTransportConnected) {
@@ -257,6 +284,42 @@ fun ControlDashboardScreen(
                         repeat(columns - rowChannels.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
+                    }
+                }
+            }
+
+            if (tileLayout == RelayTileLayout.MATRIX_PAD) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.surfaceContainerLow,
+                    border = BorderStroke(1.dp, cs.secondary.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${state.activeRelayCount} dari ${state.channels.size} Saklar Aktif",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = cs.secondary
+                        )
+                        Text(
+                            text = if (isBlynkMode) "BLYNK CLOUD" else "BLUETOOTH",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = cs.primary
+                        )
                     }
                 }
             }

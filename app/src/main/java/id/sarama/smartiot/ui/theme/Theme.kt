@@ -139,74 +139,7 @@ private val LightOemColorScheme = lightColorScheme(
 )
 
 // =============================================================================
-// 2. APPLE HOME / MINIMALIST LUXURY (Warm Charcoal + Soft Amber Gold)
-// =============================================================================
-private val AppleMinimalDarkScheme = darkColorScheme(
-    primary = Color(0xFFF5A623),
-    onPrimary = Color(0xFF2B1700),
-    primaryContainer = Color(0xFF382508),
-    onPrimaryContainer = Color(0xFFFFE5B8),
-    secondary = Color(0xFF34D399),
-    onSecondary = Color(0xFF022618),
-    secondaryContainer = Color(0xFF0A2E20),
-    onSecondaryContainer = Color(0xFFB7F9DF),
-    tertiary = Color(0xFF60A5FA),
-    onTertiary = Color(0xFF061E3C),
-    tertiaryContainer = Color(0xFF102A4A),
-    onTertiaryContainer = Color(0xFFD6E9FF),
-    background = Color(0xFF111113),
-    onBackground = Color(0xFFF5F5F7),
-    surface = Color(0xFF18181B),
-    onSurface = Color(0xFFF5F5F7),
-    surfaceVariant = Color(0xFF202024),
-    onSurfaceVariant = Color(0xFFA1A1AA),
-    surfaceContainerLowest = Color(0xFF0D0D0F),
-    surfaceContainerLow = Color(0xFF151518),
-    surfaceContainer = Color(0xFF1E1E22),
-    surfaceContainerHigh = Color(0xFF27272C),
-    surfaceContainerHighest = Color(0xFF323238),
-    outline = Color(0xFF3F3F46),
-    outlineVariant = Color(0xFF27272B),
-    error = Color(0xFFF87171),
-    onError = Color(0xFF3B0909),
-    errorContainer = Color(0xFF451212),
-    onErrorContainer = Color(0xFFFED7D7)
-)
-
-private val AppleMinimalLightScheme = lightColorScheme(
-    primary = Color(0xFFD97706),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFEF3C7),
-    onPrimaryContainer = Color(0xFF451A03),
-    secondary = Color(0xFF059669),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD1FAE5),
-    onSecondaryContainer = Color(0xFF022C22),
-    tertiary = Color(0xFF2563EB),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFDBEAFE),
-    onTertiaryContainer = Color(0xFF1E3A8A),
-    background = Color(0xFFF5F5F7),
-    onBackground = Color(0xFF18181B),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF18181B),
-    surfaceVariant = Color(0xFFEEEEF1),
-    onSurfaceVariant = Color(0xFF63636B),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFAFC),
-    surfaceContainer = Color(0xFFF0F0F4),
-    surfaceContainerHigh = Color(0xFFE5E5EA),
-    surfaceContainerHighest = Color(0xFFDADAE0),
-    outline = Color(0xFFC7C7CC),
-    outlineVariant = Color(0xFFE2E2E7),
-    error = Color(0xFFDC2626),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFEE2E2),
-    onErrorContainer = Color(0xFF7F1D1D)
-)
-
-// =============================================================================
-// 3. CYBER NEON GLASSMORPHISM (Deep Indigo + Electric Violet + Neon Cyan)
+// 2–4. CYBER NEON SUITE (Cyber Deck / Neon HUD / Matrix Pad)
 // =============================================================================
 private val CyberNeonDarkScheme = darkColorScheme(
     primary = Color(0xFFC084FC),
@@ -440,15 +373,20 @@ fun stylePresetSwatches(preset: AppStylePreset, darkTheme: Boolean): Triple<Colo
         } else {
             Triple(ArchCanvasBg, ArchCobaltLight, ArchEmeraldLight)
         }
-        AppStylePreset.APPLE_MINIMAL -> if (darkTheme) {
-            Triple(Color(0xFF111113), Color(0xFFF5A623), Color(0xFF34D399))
-        } else {
-            Triple(Color(0xFFF5F5F7), Color(0xFFD97706), Color(0xFF059669))
-        }
-        AppStylePreset.CYBER_NEON -> if (darkTheme) {
+        AppStylePreset.CYBER_STRIP -> if (darkTheme) {
             Triple(Color(0xFF070614), Color(0xFFC084FC), Color(0xFF22D3EE))
         } else {
             Triple(Color(0xFFF5F3FF), Color(0xFF7C3AED), Color(0xFF0891B2))
+        }
+        AppStylePreset.CYBER_HUD -> if (darkTheme) {
+            Triple(Color(0xFF070614), Color(0xFF22D3EE), Color(0xFFC084FC))
+        } else {
+            Triple(Color(0xFFF0FDFA), Color(0xFF0891B2), Color(0xFF7C3AED))
+        }
+        AppStylePreset.CYBER_MATRIX -> if (darkTheme) {
+            Triple(Color(0xFF0B071E), Color(0xFFA855F7), Color(0xFF38BDF8))
+        } else {
+            Triple(Color(0xFFF5F3FF), Color(0xFF9333EA), Color(0xFF0284C7))
         }
         AppStylePreset.INDUSTRIAL -> if (darkTheme) {
             Triple(Color(0xFF0C0C0D), Color(0xFFFF6422), Color(0xFF22C55E))
@@ -502,8 +440,9 @@ fun SmartSwitchTheme(
     val context = LocalContext.current
     val colorScheme = when (stylePreset) {
         AppStylePreset.COCKPIT -> if (darkTheme) DarkOemColorScheme else LightOemColorScheme
-        AppStylePreset.APPLE_MINIMAL -> if (darkTheme) AppleMinimalDarkScheme else AppleMinimalLightScheme
-        AppStylePreset.CYBER_NEON -> if (darkTheme) CyberNeonDarkScheme else CyberNeonLightScheme
+        AppStylePreset.CYBER_STRIP,
+        AppStylePreset.CYBER_HUD,
+        AppStylePreset.CYBER_MATRIX -> if (darkTheme) CyberNeonDarkScheme else CyberNeonLightScheme
         AppStylePreset.INDUSTRIAL -> if (darkTheme) IndustrialDarkScheme else IndustrialLightScheme
         AppStylePreset.CARBON_GOLD -> if (darkTheme) CarbonGoldDarkScheme else CarbonGoldLightScheme
         AppStylePreset.DYNAMIC_YOU -> {
@@ -523,7 +462,6 @@ fun SmartSwitchTheme(
 
     val shapes = when (stylePreset) {
         AppStylePreset.INDUSTRIAL -> IndustrialShapes
-        AppStylePreset.APPLE_MINIMAL -> MinimalShapes
         else -> OemShapes
     }
 
