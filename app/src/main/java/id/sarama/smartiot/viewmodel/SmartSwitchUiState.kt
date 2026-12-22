@@ -56,6 +56,7 @@ data class SmartSwitchUiState(
     val lastBtAddress: String = "",
     val lastBtName: String = "",
     val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
+    val otaToken: String = "",
     val otaState: OtaUpdateState = OtaUpdateState.Idle,
     val powerMode: Int = 0,
     val firmwareCloudState: FirmwareCloudUpdateState = FirmwareCloudUpdateState.Idle,

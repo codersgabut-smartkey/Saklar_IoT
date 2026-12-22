@@ -137,18 +137,10 @@ object DailyScheduleAlarmScheduler {
         return "$year-$dayOfYear"
     }
 
-    fun buildMinuteKey(cal: Calendar = Calendar.getInstance()): String {
-        val year = cal.get(Calendar.YEAR)
-        val dayOfYear = cal.get(Calendar.DAY_OF_YEAR)
-        val hour = cal.get(Calendar.HOUR_OF_DAY)
-        val minute = cal.get(Calendar.MINUTE)
-        return "$year-$dayOfYear-$hour-$minute"
-    }
-
-    fun markTriggeredIfNew(context: Context, scheduleId: String, minuteKey: String): Boolean {
+    fun markTriggeredIfNew(context: Context, scheduleId: String, occurrenceKey: String): Boolean {
         val prefs = context.getSharedPreferences(TRIGGER_PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getString(scheduleId, null) == minuteKey) return false
-        prefs.edit().putString(scheduleId, minuteKey).apply()
+        if (prefs.getString(scheduleId, null) == occurrenceKey) return false
+        prefs.edit().putString(scheduleId, occurrenceKey).apply()
         return true
     }
 

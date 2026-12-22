@@ -237,8 +237,11 @@ data class DeviceProfile(
     val btAddress: String = "",
     val btName: String = "",
     val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
+    val otaToken: String = "",
     val firmwareVersion: String = "",
-    val channelConfigs: List<ChannelConfigProfile> = emptyList()
+    val channelConfigs: List<ChannelConfigProfile> = emptyList(),
+    val scenesJson: String = "",
+    val dailySchedulesJson: String = ""
 )
 
 enum class ControlMode {

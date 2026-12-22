@@ -82,9 +82,6 @@ fun ControlHeaderBar(
         isBlynk -> cs.secondary
         else -> cs.primary
     }
-    val fwBadgeText = state.detectedFirmwareVersion
-        ?.takeIf { it.isNotBlank() }
-        ?.let { "v$it" }
 
     val isConnecting = state.activeConnectionState is ConnectionState.Connecting ||
         state.isSyncing ||
@@ -201,17 +198,9 @@ fun ControlHeaderBar(
                             )
                         }
                     }
-                    if (fwBadgeText != null) {
-                        OemMonoBadge(
-                            text = fwBadgeText,
-                            containerColor = cs.surfaceContainerHigh,
-                            contentColor = cs.onSurfaceVariant,
-                            borderColor = cs.outlineVariant
-                        )
-                    }
                     if (state.isAutoSwitchActive) {
                         OemMonoBadge(
-                            text = "OTOMATIS",
+                            text = "AUTO",
                             containerColor = modeAccent.copy(alpha = 0.14f),
                             contentColor = modeAccent,
                             borderColor = modeAccent.copy(alpha = 0.4f)

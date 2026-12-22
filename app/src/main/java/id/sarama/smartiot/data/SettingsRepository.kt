@@ -42,6 +42,7 @@ data class AppPreferences(
     val lastBtAddress: String = "",
     val lastBtName: String = "",
     val lastOtaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
+    val otaToken: String = "",
     val lastFirmwareVersion: String = "",
     val channelConfigs: List<StoredChannelConfig> = List(FirmwareSpec.RELAY_COUNT) { idx ->
         StoredChannelConfig(
@@ -155,6 +156,22 @@ class SettingsRepository(private val context: Context) {
             }
         }
 
+        val resolvedScenes = if (activeDevice.scenesJson.isNotBlank()) {
+            decodeScenes(activeDevice.scenesJson) ?: FirmwareSpec.defaultScenes()
+        } else if (activeDevice.id == "dev_1") {
+            parsedScenes
+        } else {
+            FirmwareSpec.defaultScenes()
+        }
+
+        val resolvedSchedules = if (activeDevice.dailySchedulesJson.isNotBlank()) {
+            decodeDailySchedules(activeDevice.dailySchedulesJson) ?: emptyList()
+        } else if (activeDevice.id == "dev_1") {
+            parsedSchedules
+        } else {
+            emptyList()
+        }
+
         AppPreferences(
             controlMode = mode,
             themeMode = theme,
@@ -165,10 +182,11 @@ class SettingsRepository(private val context: Context) {
             lastBtAddress = activeDevice.btAddress,
             lastBtName = activeDevice.btName,
             lastOtaHost = activeDevice.otaHost.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST },
+            otaToken = activeDevice.otaToken,
             lastFirmwareVersion = activeDevice.firmwareVersion,
             channelConfigs = resolvedChannelConfigs,
-            scenes = parsedScenes,
-            dailySchedules = parsedSchedules,
+            scenes = resolvedScenes,
+            dailySchedules = resolvedSchedules,
             devices = parsedDevices,
             activeDeviceId = activeDevice.id
         )
@@ -222,6 +240,13 @@ class SettingsRepository(private val context: Context) {
         context.smartSwitchDataStore.edit { prefs ->
             prefs[Keys.LAST_OTA_HOST] = clean
             updateActiveDeviceInPrefs(prefs) { it.copy(otaHost = clean) }
+        }
+    }
+
+    suspend fun saveOtaToken(token: String) {
+        val clean = token.trim()
+        context.smartSwitchDataStore.edit { prefs ->
+            updateActiveDeviceInPrefs(prefs) { it.copy(otaToken = clean) }
         }
     }
 
@@ -287,8 +312,17 @@ class SettingsRepository(private val context: Context) {
                     put("btAddress", d.btAddress)
                     put("btName", d.btName)
                     put("otaHost", d.otaHost)
+                    if (d.otaToken.isNotBlank()) {
+                        put("otaToken", TokenCrypto.encrypt(d.otaToken))
+                    }
                     if (d.firmwareVersion.isNotBlank()) {
                         put("fwVersion", d.firmwareVersion)
+                    }
+                    if (d.scenesJson.isNotBlank()) {
+                        put("scenesJson", d.scenesJson)
+                    }
+                    if (d.dailySchedulesJson.isNotBlank()) {
+                        put("schedulesJson", d.dailySchedulesJson)
                     }
                     if (d.channelConfigs.isNotEmpty()) {
                         val chArr = JSONArray()
@@ -323,7 +357,10 @@ class SettingsRepository(private val context: Context) {
                         btAddress = obj.optString("btAddress", ""),
                         btName = obj.optString("btName", ""),
                         otaHost = obj.optString("otaHost", FirmwareSpec.DEFAULT_OTA_HOST).ifBlank { FirmwareSpec.DEFAULT_OTA_HOST },
+                        otaToken = TokenCrypto.decrypt(obj.optString("otaToken", "")),
                         firmwareVersion = obj.optString("fwVersion", "").trim(),
+                        scenesJson = obj.optString("scenesJson", ""),
+                        dailySchedulesJson = obj.optString("schedulesJson", ""),
                         channelConfigs = obj.optJSONArray("channels")?.let { chArr ->
                             buildList {
                                 for (c in 0 until chArr.length()) {
@@ -382,14 +419,18 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun saveScenes(scenes: List<SmartScene>) {
-        context.smartSwitchDataStore.edit {
-            it[Keys.SCENES_JSON] = encodeScenes(scenes)
+        val encoded = encodeScenes(scenes)
+        context.smartSwitchDataStore.edit { prefs ->
+            prefs[Keys.SCENES_JSON] = encoded
+            updateActiveDeviceInPrefs(prefs) { it.copy(scenesJson = encoded) }
         }
     }
 
     suspend fun saveDailySchedules(schedules: List<DailySchedule>) {
-        context.smartSwitchDataStore.edit {
-            it[Keys.DAILY_SCHEDULES_JSON] = encodeDailySchedules(schedules)
+        val encoded = encodeDailySchedules(schedules)
+        context.smartSwitchDataStore.edit { prefs ->
+            prefs[Keys.DAILY_SCHEDULES_JSON] = encoded
+            updateActiveDeviceInPrefs(prefs) { it.copy(dailySchedulesJson = encoded) }
         }
     }
 

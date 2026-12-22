@@ -229,6 +229,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 lastBtAddress = prefs.lastBtAddress,
                 lastBtName = prefs.lastBtName,
                 otaHost = prefs.lastOtaHost,
+                otaToken = prefs.otaToken,
                 otaState = if (deviceChanged) OtaUpdateState.Idle else state.otaState,
                 detectedFirmwareVersion = if (deviceChanged) {
                     prefs.lastFirmwareVersion.takeIf { it.isNotBlank() }
@@ -661,7 +662,8 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun setPowerOnMode(mode: Int, otaToken: String = "") {
         viewModelScope.launch {
             val host = _uiState.value.otaHost.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST }
-            val res = localOtaClient.setPowerOnMode(hostOrIp = host, mode = mode, otaToken = otaToken)
+            val resolvedToken = otaToken.ifBlank { _uiState.value.otaToken }
+            val res = localOtaClient.setPowerOnMode(hostOrIp = host, mode = mode, otaToken = resolvedToken)
             res.onSuccess { applied ->
                 _uiState.update { it.copy(powerMode = applied) }
                 val label = when (applied) {

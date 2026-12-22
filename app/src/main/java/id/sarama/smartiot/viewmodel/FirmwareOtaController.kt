@@ -142,9 +142,14 @@ internal class FirmwareOtaController(
             }
 
             settingsRepository.saveLastOtaHost(targetHost)
+            val resolvedToken = otaToken.trim().ifBlank { uiState.value.otaToken }
+            if (otaToken.isNotBlank()) {
+                settingsRepository.saveOtaToken(resolvedToken)
+            }
             uiState.update {
                 it.copy(
                     otaHost = targetHost,
+                    otaToken = resolvedToken,
                     otaState = OtaUpdateState.Uploading(progressPct = 0, fileName = fileName)
                 )
             }
@@ -154,7 +159,7 @@ internal class FirmwareOtaController(
                 hostOrIp = targetHost,
                 fileName = fileName,
                 bytes = bytes,
-                otaToken = otaToken,
+                otaToken = resolvedToken,
                 onProgress = { pct ->
                     uiState.update { state ->
                         if (state.otaState is OtaUpdateState.Uploading) {

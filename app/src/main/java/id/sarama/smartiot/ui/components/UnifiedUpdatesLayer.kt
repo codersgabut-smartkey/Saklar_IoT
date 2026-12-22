@@ -80,6 +80,7 @@ fun UnifiedUpdatesLayer(
     onDownloadAndInstallApp: (AppReleaseInfo) -> Unit,
     onInstallReadyApk: (String) -> Unit,
     otaHost: String,
+    savedOtaToken: String = "",
     otaState: OtaUpdateState,
     firmwareCloudState: FirmwareCloudUpdateState,
     onDiscoverDevice: () -> Unit,
@@ -92,12 +93,18 @@ fun UnifiedUpdatesLayer(
     val cs = MaterialTheme.colorScheme
 
     var hostInput by rememberSaveable { mutableStateOf(otaHost) }
-    var otaTokenInput by rememberSaveable { mutableStateOf("") }
+    var otaTokenInput by rememberSaveable { mutableStateOf(savedOtaToken) }
     var showOtaToken by rememberSaveable { mutableStateOf(false) }
     var showAdvancedOta by rememberSaveable { mutableStateOf(false) }
     var pendingRelease by remember { mutableStateOf<FirmwareReleaseInfo?>(null) }
 
     val authRequired = (otaState as? OtaUpdateState.Ready)?.info?.authRequired == true
+
+    LaunchedEffect(savedOtaToken) {
+        if (otaTokenInput != savedOtaToken) {
+            otaTokenInput = savedOtaToken
+        }
+    }
 
     LaunchedEffect(authRequired) {
         if (authRequired) {

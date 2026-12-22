@@ -210,12 +210,13 @@ internal class AutomationController(
     fun syncSchedulesToDevice(otaToken: String = "") {
         scope.launch {
             val host = uiState.value.otaHost.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST }
+            val resolvedToken = otaToken.ifBlank { uiState.value.otaToken }
             val schedules = uiState.value.dailySchedules
             appendLog(LogDirection.TX, "SCHED", "POST http://$host/schedules (${schedules.size} jadwal)")
             val res = scheduleSyncClient.pushSchedules(
                 hostOrIp = host,
                 schedules = schedules,
-                otaToken = otaToken
+                otaToken = resolvedToken
             )
             res.onSuccess { count ->
                 val msg = "$count jadwal disinkronkan ke memori alat (WIB, tetap aktif tanpa internet)"

@@ -61,6 +61,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.sarama.smartiot.R
+import kotlin.math.PI
+import kotlin.math.sin
 import id.sarama.smartiot.model.ChannelTimer
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.RelayChannel
@@ -96,26 +98,71 @@ fun RelaySwitchTile(
     val isLiveOn = isOn && !isPending && !isOffline
     val staggeredOrbitDeg = (activeOrbitDeg + channel.index * 45f) % 360f
     val breatheFactor = if (isLiveOn) 0.72f + (activeBreathePhase * 0.28f) else 1f
-    val isFanIcon = channel.iconType == RelayIconType.FAN
-    val isLightIcon = channel.iconType == RelayIconType.BULB ||
-        channel.iconType == RelayIconType.CEILING_LIGHT ||
-        channel.iconType == RelayIconType.OUTDOOR
-    val isWaveIcon = channel.iconType == RelayIconType.AC ||
-        channel.iconType == RelayIconType.PUMP ||
-        channel.iconType == RelayIconType.ROUTER
     val iconKineticModifier = Modifier.graphicsLayer {
         if (isLiveOn) {
-            when {
-                isFanIcon -> rotationZ = (activeOrbitDeg * 2f) % 360f
-                isLightIcon -> {
-                    val s = 0.96f + (activeBreathePhase * 0.11f)
+            val orbitRad = staggeredOrbitDeg * PI / 180.0
+            val wave = sin(orbitRad).toFloat()
+            val doubleWave = sin(orbitRad * 2.0).toFloat()
+            when (channel.iconType) {
+                RelayIconType.FAN -> {
+                    rotationZ = (activeOrbitDeg * 2f) % 360f
+                }
+                RelayIconType.BULB,
+                RelayIconType.CEILING_LIGHT,
+                RelayIconType.OUTDOOR -> {
+                    val s = 0.94f + (activeBreathePhase * 0.16f)
                     scaleX = s
                     scaleY = s
+                    rotationZ = wave * 4f
+                    alpha = 0.88f + (activeBreathePhase * 0.12f)
                 }
-                isWaveIcon -> {
+                RelayIconType.AC -> {
                     val s = 0.97f + (activeBreathePhase * 0.06f)
                     scaleX = s
                     scaleY = s
+                    translationX = wave * 1.5.dp.toPx()
+                }
+                RelayIconType.PUMP -> {
+                    val s = 0.96f + (activeBreathePhase * 0.09f)
+                    scaleX = s
+                    scaleY = s
+                    translationY = doubleWave * 1.2.dp.toPx()
+                }
+                RelayIconType.ROUTER -> {
+                    val s = 0.95f + (activeBreathePhase * 0.11f)
+                    scaleX = s
+                    scaleY = s
+                    alpha = 0.82f + (activeBreathePhase * 0.18f)
+                }
+                RelayIconType.GARAGE -> {
+                    translationY = wave * 1.8.dp.toPx()
+                    val s = 0.97f + (activeBreathePhase * 0.05f)
+                    scaleX = s
+                    scaleY = s
+                }
+                RelayIconType.TV -> {
+                    val s = 0.97f + (activeBreathePhase * 0.07f)
+                    scaleX = s
+                    scaleY = s
+                    alpha = 0.90f + (activeBreathePhase * 0.10f)
+                }
+                RelayIconType.OUTLET -> {
+                    val s = 0.95f + (activeBreathePhase * 0.10f)
+                    scaleX = s
+                    scaleY = s
+                    alpha = 0.86f + (activeBreathePhase * 0.14f)
+                }
+                RelayIconType.APPLIANCE -> {
+                    val s = 0.97f + (activeBreathePhase * 0.06f)
+                    scaleX = s
+                    scaleY = s
+                    rotationZ = doubleWave * 2.5f
+                }
+                RelayIconType.POWER -> {
+                    val s = 0.94f + (activeBreathePhase * 0.12f)
+                    scaleX = s
+                    scaleY = s
+                    alpha = 0.86f + (activeBreathePhase * 0.14f)
                 }
             }
         }

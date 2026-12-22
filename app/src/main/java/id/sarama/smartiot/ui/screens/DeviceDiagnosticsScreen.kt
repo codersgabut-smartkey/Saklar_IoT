@@ -199,6 +199,7 @@ fun DeviceDiagnosticsScreen(
                             onDownloadAndInstallApp = onDownloadAndInstallApp,
                             onInstallReadyApk = onInstallReadyApk,
                             otaHost = state.otaHost,
+                            savedOtaToken = state.otaToken,
                             otaState = state.otaState,
                             firmwareCloudState = state.firmwareCloudState,
                             onDiscoverDevice = onDiscoverOtaDevice,

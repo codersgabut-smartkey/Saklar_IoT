@@ -22,9 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -130,41 +128,6 @@ fun ControlMasterDock(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            // Compact Transport Distinction Strip (BT/BLE Lokal vs Blynk Cloud Internet)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(modeAccent.copy(alpha = if (isDark) 0.13f else 0.10f))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = if (isBlynk) Icons.Rounded.Cloud else Icons.Rounded.Bluetooth,
-                        contentDescription = null,
-                        tint = modeAccent,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = if (isBlynk) {
-                            "Jalur Blynk (Internet) • Kendali jarak jauh"
-                        } else {
-                            "Jalur BT (Lokal) • Jarak dekat tanpa internet"
-                        },
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = modeAccent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
             // Telemetry Strip: X/8 nyala + 8-LED spectrum + Kunci Pengaman + Sinkron
             Row(
                 modifier = Modifier.fillMaxWidth(),
