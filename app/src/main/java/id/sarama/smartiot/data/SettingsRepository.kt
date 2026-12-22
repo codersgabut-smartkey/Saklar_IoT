@@ -503,35 +503,43 @@ class SettingsRepository(private val context: Context) {
         return array.toString()
     }
 
-    private fun decodeDailySchedules(raw: String): List<DailySchedule>? = try {
-        val array = JSONArray(raw)
-        buildList {
-            for (i in 0 until array.length()) {
-                val obj = array.getJSONObject(i)
-                val daysArr = obj.optJSONArray("days")
-                val days = mutableSetOf<Int>()
-                if (daysArr != null) {
-                    for (d in 0 until daysArr.length()) {
-                        val dayVal = daysArr.optInt(d, -1)
-                        if (dayVal in 1..7) days.add(dayVal)
+    private fun decodeDailySchedules(raw: String): List<DailySchedule>? =
+        Companion.decodeDailySchedules(raw)
+
+    companion object {
+        internal fun decodeDailySchedules(raw: String): List<DailySchedule>? {
+            if (raw.isBlank()) return null
+            return try {
+                val array = JSONArray(raw)
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val obj = array.getJSONObject(i)
+                        val daysArr = obj.optJSONArray("days")
+                        val days = mutableSetOf<Int>()
+                        if (daysArr != null) {
+                            for (d in 0 until daysArr.length()) {
+                                val dayVal = daysArr.optInt(d, -1)
+                                if (dayVal in 1..7) days.add(dayVal)
+                            }
+                        }
+                        val chIdx = obj.optInt("channelIndex", 0).coerceIn(0, FirmwareSpec.RELAY_COUNT - 1)
+                        add(
+                            DailySchedule(
+                                id = obj.optString("id", "sched_$i"),
+                                label = obj.optString("label", ""),
+                                channelIndex = chIdx,
+                                targetOn = obj.optBoolean("targetOn", true),
+                                hour = obj.optInt("hour", 18).coerceIn(0, 23),
+                                minute = obj.optInt("minute", 0).coerceIn(0, 59),
+                                daysOfWeek = if (days.isEmpty()) DailySchedule.ALL_DAYS.toSet() else days,
+                                enabled = obj.optBoolean("enabled", true)
+                            )
+                        )
                     }
                 }
-                val chIdx = obj.optInt("channelIndex", 0).coerceIn(0, FirmwareSpec.RELAY_COUNT - 1)
-                add(
-                    DailySchedule(
-                        id = obj.optString("id", "sched_$i"),
-                        label = obj.optString("label", ""),
-                        channelIndex = chIdx,
-                        targetOn = obj.optBoolean("targetOn", true),
-                        hour = obj.optInt("hour", 18).coerceIn(0, 23),
-                        minute = obj.optInt("minute", 0).coerceIn(0, 59),
-                        daysOfWeek = if (days.isEmpty()) DailySchedule.ALL_DAYS.toSet() else days,
-                        enabled = obj.optBoolean("enabled", true)
-                    )
-                )
+            } catch (_: Exception) {
+                null
             }
         }
-    } catch (_: Exception) {
-        null
     }
 }

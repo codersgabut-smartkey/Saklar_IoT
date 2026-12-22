@@ -125,4 +125,20 @@ class DailyScheduleAlarmSchedulerTest {
         )
         assertEquals(expectedFridayKey, due[0].second)
     }
+
+    @Test
+    fun buildTriggerKey_scopesScheduleIdByDeviceId() {
+        assertEquals(
+            "dev_1:sched_a",
+            DailyScheduleAlarmScheduler.buildTriggerKey("dev_1", "sched_a")
+        )
+        assertEquals(
+            "dev_2:sched_a",
+            DailyScheduleAlarmScheduler.buildTriggerKey("dev_2", "sched_a")
+        )
+        assertEquals(
+            "sched_a",
+            DailyScheduleAlarmScheduler.buildTriggerKey("", "sched_a")
+        )
+    }
 }

@@ -247,7 +247,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
 
-        DailyScheduleAlarmScheduler.syncAlarms(getApplication(), prefs.dailySchedules)
+        DailyScheduleAlarmScheduler.syncAllDevices(getApplication(), prefs.devices)
 
         if (prefs.controlMode == ControlMode.CLOUD) {
             if (previousMode != ControlMode.CLOUD ||

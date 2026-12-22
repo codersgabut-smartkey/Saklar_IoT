@@ -176,9 +176,9 @@ internal class AutomationController(
                 current.add(schedule)
             }
             val sorted = current.sortedWith(compareBy({ it.hour }, { it.minute }, { it.channelIndex }))
+            val triggerKey = DailyScheduleAlarmScheduler.buildTriggerKey(uiState.value.activeDeviceId, schedule.id)
             settingsRepository.saveDailySchedules(sorted)
-            DailyScheduleAlarmScheduler.syncAlarms(app, sorted)
-            lastScheduleTriggerDay.remove(schedule.id)
+            lastScheduleTriggerDay.remove(triggerKey)
             val actionWord = if (schedule.targetOn) "Nyala" else "Mati"
             val chName = uiState.value.channels.getOrNull(schedule.channelIndex)?.name
                 ?: "Saklar ${schedule.channelIndex + 1}"
@@ -191,18 +191,18 @@ internal class AutomationController(
             val updated = uiState.value.dailySchedules.map { item ->
                 if (item.id == scheduleId) item.copy(enabled = enabled) else item
             }
+            val triggerKey = DailyScheduleAlarmScheduler.buildTriggerKey(uiState.value.activeDeviceId, scheduleId)
             settingsRepository.saveDailySchedules(updated)
-            DailyScheduleAlarmScheduler.syncAlarms(app, updated)
-            if (enabled) lastScheduleTriggerDay.remove(scheduleId)
+            if (enabled) lastScheduleTriggerDay.remove(triggerKey)
         }
     }
 
     fun deleteDailySchedule(scheduleId: String) {
         scope.launch {
             val updated = uiState.value.dailySchedules.filterNot { it.id == scheduleId }
+            val triggerKey = DailyScheduleAlarmScheduler.buildTriggerKey(uiState.value.activeDeviceId, scheduleId)
             settingsRepository.saveDailySchedules(updated)
-            DailyScheduleAlarmScheduler.syncAlarms(app, updated)
-            lastScheduleTriggerDay.remove(scheduleId)
+            lastScheduleTriggerDay.remove(triggerKey)
             emitSnackbar("Jadwal harian dihapus")
         }
     }
@@ -241,17 +241,20 @@ internal class AutomationController(
                 // Use the same per-day key format as DailyScheduleReceiver to prevent double firing
                 val dayKey = DailyScheduleAlarmScheduler.buildDayKey(cal)
 
+                val activeDevId = uiState.value.activeDeviceId
                 val due = uiState.value.dailySchedules.filter { s ->
+                    val triggerKey = DailyScheduleAlarmScheduler.buildTriggerKey(activeDevId, s.id)
                     s.enabled &&
                         isoDay in s.daysOfWeek &&
                         s.hour == hour &&
                         s.minute == minute &&
-                        lastScheduleTriggerDay[s.id] != dayKey
+                        lastScheduleTriggerDay[triggerKey] != dayKey
                 }
 
                 due.forEach { schedule ->
-                    lastScheduleTriggerDay[schedule.id] = dayKey
-                    if (!DailyScheduleAlarmScheduler.markTriggeredIfNew(app, schedule.id, dayKey)) {
+                    val triggerKey = DailyScheduleAlarmScheduler.buildTriggerKey(activeDevId, schedule.id)
+                    lastScheduleTriggerDay[triggerKey] = dayKey
+                    if (!DailyScheduleAlarmScheduler.markTriggeredIfNew(app, triggerKey, dayKey)) {
                         return@forEach
                     }
                     val chName = uiState.value.channels.getOrNull(schedule.channelIndex)?.name

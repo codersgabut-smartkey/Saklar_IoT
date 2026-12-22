@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import id.sarama.smartiot.model.DailySchedule
+import id.sarama.smartiot.model.DeviceProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -137,6 +138,16 @@ object DailyScheduleAlarmScheduler {
         return "$year-$dayOfYear"
     }
 
+    fun syncAllDevices(context: Context, devices: List<DeviceProfile>) {
+        val allSchedules = devices.flatMap { device ->
+            SettingsRepository.decodeDailySchedules(device.dailySchedulesJson).orEmpty()
+        }
+        syncAlarms(context, allSchedules)
+    }
+
+    fun buildTriggerKey(deviceId: String, scheduleId: String): String =
+        if (deviceId.isBlank()) scheduleId else "$deviceId:$scheduleId"
+
     fun markTriggeredIfNew(context: Context, scheduleId: String, occurrenceKey: String): Boolean {
         val prefs = context.getSharedPreferences(TRIGGER_PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.getString(scheduleId, null) == occurrenceKey) return false
@@ -166,17 +177,24 @@ class DailyScheduleReceiver : BroadcastReceiver() {
             try {
                 val repo = SettingsRepository(appContext)
                 val prefs = repo.preferencesFlow.first()
-                val token = prefs.blynkToken.trim()
-                if (token.isNotEmpty()) {
-                    val blynk = BlynkCloudClient()
+                val blynk = BlynkCloudClient()
+                val nowMillis = System.currentTimeMillis()
+
+                for (device in prefs.devices) {
+                    val token = device.blynkToken.trim()
+                    if (token.isEmpty()) continue
+                    val deviceSchedules = SettingsRepository
+                        .decodeDailySchedules(device.dailySchedulesJson)
+                        .orEmpty()
                     val due = DailyScheduleAlarmScheduler.findDueSchedules(
-                        schedules = prefs.dailySchedules,
-                        nowMillis = System.currentTimeMillis()
+                        schedules = deviceSchedules,
+                        nowMillis = nowMillis
                     )
                     for ((schedule, occurrenceDayKey) in due) {
-                        if (DailyScheduleAlarmScheduler.markTriggeredIfNew(appContext, schedule.id, occurrenceDayKey)) {
+                        val triggerKey = DailyScheduleAlarmScheduler.buildTriggerKey(device.id, schedule.id)
+                        if (DailyScheduleAlarmScheduler.markTriggeredIfNew(appContext, triggerKey, occurrenceDayKey)) {
                             blynk.setRelay(
-                                host = prefs.blynkHost,
+                                host = device.blynkHost,
                                 token = token,
                                 channelIndex = schedule.channelIndex,
                                 isOn = schedule.targetOn
@@ -185,8 +203,10 @@ class DailyScheduleReceiver : BroadcastReceiver() {
                     }
                 }
 
-                // Always re-arm the next upcoming daily schedule
-                DailyScheduleAlarmScheduler.syncAlarms(appContext, prefs.dailySchedules)
+                // Always re-arm the next upcoming daily schedule across all configured modules
+                DailyScheduleAlarmScheduler.syncAllDevices(appContext, prefs.devices)
+            } catch (_: Exception) {
+                // Prevent background receiver crashes on transient I/O or network errors
             } finally {
                 pendingResult.finish()
             }
@@ -210,7 +230,9 @@ class DailyScheduleBootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val prefs = SettingsRepository(appContext).preferencesFlow.first()
-                DailyScheduleAlarmScheduler.syncAlarms(appContext, prefs.dailySchedules)
+                DailyScheduleAlarmScheduler.syncAllDevices(appContext, prefs.devices)
+            } catch (_: Exception) {
+                // Prevent background receiver crashes on transient DataStore errors
             } finally {
                 pendingResult.finish()
             }
