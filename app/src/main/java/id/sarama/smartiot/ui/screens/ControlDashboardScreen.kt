@@ -1,6 +1,13 @@
 package id.sarama.smartiot.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -226,6 +233,36 @@ fun ControlDashboardScreen(
 
             // 8-Channel Relay Grid adapted to selected visual style preset
             val isOffline = !state.isActiveTransportConnected
+            val hasActiveRelays = state.activeRelayCount > 0 && !isOffline
+            val activeBreathePhase: Float
+            val activeOrbitDeg: Float
+            if (hasActiveRelays) {
+                val kineticTransition = rememberInfiniteTransition(label = "cockpit_kinetic_loop")
+                val breathe by kineticTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 2800, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse
+                    ),
+                    label = "kinetic_breathe"
+                )
+                val orbit by kineticTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 4600, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "kinetic_orbit"
+                )
+                activeBreathePhase = breathe
+                activeOrbitDeg = orbit
+            } else {
+                activeBreathePhase = 0f
+                activeOrbitDeg = 0f
+            }
+
             val rows = state.channels.chunked(columns)
             val fillRowsVertically = !needsVerticalScroll
             val gridGap = when (tileLayout) {
@@ -264,6 +301,8 @@ fun ControlDashboardScreen(
                                 isPending = isPending,
                                 isOffline = isOffline,
                                 layout = tileLayout,
+                                activeBreathePhase = activeBreathePhase,
+                                activeOrbitDeg = activeOrbitDeg,
                                 onToggle = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     if (state.isActiveTransportConnected) {

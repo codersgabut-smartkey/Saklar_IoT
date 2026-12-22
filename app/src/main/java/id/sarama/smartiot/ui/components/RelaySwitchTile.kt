@@ -44,11 +44,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,6 +64,7 @@ import id.sarama.smartiot.R
 import id.sarama.smartiot.model.ChannelTimer
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.RelayChannel
+import id.sarama.smartiot.model.RelayIconType
 import id.sarama.smartiot.ui.theme.JetBrainsMonoFontFamily
 import id.sarama.smartiot.ui.theme.LocalOemPalette
 
@@ -78,6 +84,8 @@ fun RelaySwitchTile(
     isPending: Boolean = false,
     isOffline: Boolean = false,
     layout: RelayTileLayout = RelayTileLayout.STANDARD,
+    activeBreathePhase: Float = 0f,
+    activeOrbitDeg: Float = 0f,
     onToggle: () -> Unit,
     onConfigure: () -> Unit,
     modifier: Modifier = Modifier
@@ -85,6 +93,33 @@ fun RelaySwitchTile(
     val cs = MaterialTheme.colorScheme
     val isDark = LocalOemPalette.current.isDark
     val isOn = channel.isOn
+    val isLiveOn = isOn && !isPending && !isOffline
+    val staggeredOrbitDeg = (activeOrbitDeg + channel.index * 45f) % 360f
+    val breatheFactor = if (isLiveOn) 0.72f + (activeBreathePhase * 0.28f) else 1f
+    val isFanIcon = channel.iconType == RelayIconType.FAN
+    val isLightIcon = channel.iconType == RelayIconType.BULB ||
+        channel.iconType == RelayIconType.CEILING_LIGHT ||
+        channel.iconType == RelayIconType.OUTDOOR
+    val isWaveIcon = channel.iconType == RelayIconType.AC ||
+        channel.iconType == RelayIconType.PUMP ||
+        channel.iconType == RelayIconType.ROUTER
+    val iconKineticModifier = Modifier.graphicsLayer {
+        if (isLiveOn) {
+            when {
+                isFanIcon -> rotationZ = (activeOrbitDeg * 2f) % 360f
+                isLightIcon -> {
+                    val s = 0.96f + (activeBreathePhase * 0.11f)
+                    scaleX = s
+                    scaleY = s
+                }
+                isWaveIcon -> {
+                    val s = 0.97f + (activeBreathePhase * 0.06f)
+                    scaleX = s
+                    scaleY = s
+                }
+            }
+        }
+    }
     val isBlynk = controlMode == ControlMode.CLOUD
     val isHudStyle = layout == RelayTileLayout.NEON_HUD || layout == RelayTileLayout.MATRIX_PAD
     val channelCode = remember(channel.index) { String.format("CH%02d", channel.channelNumber) }
@@ -227,28 +262,29 @@ fun RelaySwitchTile(
                 }
                 drawRect(brush = plateBrush)
 
-                // Ambient backlit LED halo radiating from the circular power medallion
+                // Ambient backlit LED halo radiating from the circular power medallion (breathes gently when ON)
                 val haloCenter = Offset(34.dp.toPx(), 34.dp.toPx())
+                val haloRadius = size.maxDimension * (if (isLiveOn) 0.78f + (activeBreathePhase * 0.14f) else 0.82f)
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(haloColor, Color.Transparent),
+                        colors = listOf(haloColor.copy(alpha = haloColor.alpha * breatheFactor), Color.Transparent),
                         center = haloCenter,
-                        radius = size.maxDimension * 0.82f
+                        radius = haloRadius
                     ),
                     center = haloCenter,
-                    radius = size.maxDimension * 0.82f
+                    radius = haloRadius
                 )
                 if (isOn && isDark) {
                     // Subtle secondary EV cockpit floor-glow on the opposite corner
                     val ambientCenter = Offset(size.width * 0.85f, size.height * 0.85f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(channelAccent.copy(alpha = 0.10f), Color.Transparent),
+                            colors = listOf(channelAccent.copy(alpha = 0.08f + (activeBreathePhase * 0.07f)), Color.Transparent),
                             center = ambientCenter,
-                            radius = size.maxDimension * 0.65f
+                            radius = size.maxDimension * 0.68f
                         ),
                         center = ambientCenter,
-                        radius = size.maxDimension * 0.65f
+                        radius = size.maxDimension * 0.68f
                     )
                 }
 
@@ -272,7 +308,11 @@ fun RelaySwitchTile(
                 if (isHudStyle) {
                     val tick = 10.dp.toPx()
                     val inset = 5.dp.toPx()
-                    val tickColor = if (isOn) cs.secondary.copy(alpha = 0.85f) else cs.outline.copy(alpha = 0.45f)
+                    val tickColor = if (isOn) {
+                        cs.secondary.copy(alpha = 0.65f + (activeBreathePhase * 0.30f))
+                    } else {
+                        cs.outline.copy(alpha = 0.45f)
+                    }
                     val tickW = 1.4.dp.toPx()
                     // Top-left
                     drawLine(tickColor, Offset(inset, inset), Offset(inset + tick, inset), tickW)
@@ -294,7 +334,7 @@ fun RelaySwitchTile(
                     }
                     val spineTop = (size.height - spineHeight) / 2f
                     drawRoundRect(
-                        color = if (isPending) spineColor.copy(alpha = pendingAlpha) else spineColor,
+                        color = if (isPending) spineColor.copy(alpha = pendingAlpha) else spineColor.copy(alpha = if (isLiveOn) breatheFactor else 1f),
                         topLeft = Offset(0f, spineTop),
                         size = Size(if (layout == RelayTileLayout.COMMAND_STRIP) 4.dp.toPx() else 3.5.dp.toPx(), spineHeight),
                         cornerRadius = CornerRadius(3.dp.toPx())
@@ -302,10 +342,47 @@ fun RelaySwitchTile(
                 }
             }
             .border(
-                width = if (isHudStyle && isOn) 1.6.dp else borderWidth,
-                color = if (isHudStyle && isOn) cs.primary.copy(alpha = 0.88f) else borderColor,
+                width = if (isHudStyle && isOn) 1.5.dp else borderWidth,
+                color = if (isHudStyle && isOn) cs.primary.copy(alpha = 0.55f) else borderColor.copy(alpha = if (isLiveOn) 0.55f else 1f),
                 shape = tileShape
             )
+            .drawWithContent {
+                drawContent()
+                if (isLiveOn) {
+                    // Liquid rotating conic energy beam gliding along the stationary active switch border
+                    val cornerPx = when (layout) {
+                        RelayTileLayout.COMMAND_STRIP -> 14.dp.toPx()
+                        RelayTileLayout.NEON_HUD,
+                        RelayTileLayout.MATRIX_PAD -> 16.dp.toPx()
+                        RelayTileLayout.STANDARD -> 22.dp.toPx()
+                    }
+                    val strokePx = if (isHudStyle) 2.dp.toPx() else 1.7.dp.toPx()
+                    val halfStroke = strokePx / 2f
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val sweepColors = intArrayOf(
+                        Color.Transparent.toArgb(),
+                        Color.Transparent.toArgb(),
+                        channelAccent.copy(alpha = 0.45f).toArgb(),
+                        channelAccent.copy(alpha = 0.95f).toArgb(),
+                        Color.White.copy(alpha = if (isDark) 0.85f else 0.65f).toArgb(),
+                        Color.Transparent.toArgb()
+                    )
+                    val sweepStops = floatArrayOf(0.0f, 0.56f, 0.76f, 0.90f, 0.96f, 1.0f)
+                    val shader = android.graphics.SweepGradient(cx, cy, sweepColors, sweepStops).apply {
+                        val matrix = android.graphics.Matrix()
+                        matrix.setRotate(staggeredOrbitDeg, cx, cy)
+                        setLocalMatrix(matrix)
+                    }
+                    drawRoundRect(
+                        brush = ShaderBrush(shader),
+                        topLeft = Offset(halfStroke, halfStroke),
+                        size = Size(size.width - strokePx, size.height - strokePx),
+                        cornerRadius = CornerRadius(cornerPx, cornerPx),
+                        style = Stroke(width = strokePx)
+                    )
+                }
+            }
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(color = channelAccent),
@@ -390,7 +467,9 @@ fun RelaySwitchTile(
                             imageVector = relayIconFor(channel.iconType, active = isOn),
                             contentDescription = stringResource(R.string.cd_relay_icon),
                             tint = if (isOn) cs.secondary else cs.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier
+                                .size(18.dp)
+                                .then(iconKineticModifier)
                         )
                     }
 
@@ -462,7 +541,7 @@ fun RelaySwitchTile(
                             .size(42.dp)
                             .clip(CircleShape)
                             .background(
-                                if (isOn) cs.secondary.copy(alpha = 0.18f)
+                                if (isOn) cs.secondary.copy(alpha = 0.14f + (activeBreathePhase * 0.12f))
                                 else Color.Transparent
                             ),
                         contentAlignment = Alignment.Center
@@ -475,7 +554,9 @@ fun RelaySwitchTile(
                                 isOn -> cs.secondary
                                 else -> cs.onSurfaceVariant.copy(alpha = 0.72f)
                             },
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier
+                                .size(26.dp)
+                                .then(iconKineticModifier)
                         )
                     }
 
@@ -559,7 +640,9 @@ fun RelaySwitchTile(
                             imageVector = relayIconFor(channel.iconType, active = isOn),
                             contentDescription = stringResource(R.string.cd_relay_icon),
                             tint = medallionFg,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier
+                                .size(20.dp)
+                                .then(iconKineticModifier)
                         )
                     }
 
