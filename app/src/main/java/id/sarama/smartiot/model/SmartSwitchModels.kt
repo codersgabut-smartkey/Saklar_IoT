@@ -263,12 +263,14 @@ enum class ThemeMode(val label: String) {
 
 enum class AppStylePreset(val label: String, val subtitle: String) {
     COCKPIT("Tesla Cockpit", "Obsidian & Cyan EV"),
-    CYBER_STRIP("Cyber Deck", "List neon 1 kolom"),
     CYBER_HUD("Neon HUD", "Grid kaca futuristik"),
     CYBER_MATRIX("Matrix Pad", "Pad matriks 4×2"),
-    INDUSTRIAL("Tactical", "Charcoal & Oranye"),
-    CARBON_GOLD("Carbon Gold", "Emas & Zamrud"),
-    DYNAMIC_YOU("Material You", "Ikuti wallpaper HP")
+    INDUSTRIAL("Tactical", "Charcoal & Oranye");
+
+    fun next(): AppStylePreset {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
+    }
 }
 
 sealed interface ConnectionState {

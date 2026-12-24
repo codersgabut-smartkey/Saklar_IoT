@@ -279,7 +279,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                             AppDestination.CONTROL -> ControlDashboardScreen(
                                 state = state,
                                 onModeChange = viewModel::setControlMode,
-                                onCycleTheme = { viewModel.setThemeMode(state.themeMode.next()) },
+                                onCycleStylePreset = { viewModel.setStylePreset(state.stylePreset.next()) },
                                 onToggleRelay = viewModel::toggleRelay,
                                 onAllOn = { viewModel.setAllRelays(true) },
                                 onAllOff = { viewModel.setAllRelays(false) },

@@ -27,12 +27,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SettingsInputAntenna
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +59,6 @@ import id.sarama.smartiot.model.ApProvisioningState
 import id.sarama.smartiot.model.ConnectionState
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.FirmwareSpec
-import id.sarama.smartiot.model.ThemeMode
 import id.sarama.smartiot.ui.theme.JetBrainsMonoFontFamily
 import id.sarama.smartiot.ui.theme.LocalOemPalette
 import id.sarama.smartiot.viewmodel.SmartSwitchUiState
@@ -73,7 +70,7 @@ fun ControlHeaderBar(
     onOpenConnect: () -> Unit,
     onOpenBtScanner: () -> Unit,
     onOpenDeviceSwitcher: () -> Unit = {},
-    onCycleTheme: () -> Unit = {},
+    onCycleStylePreset: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -245,12 +242,12 @@ fun ControlHeaderBar(
 
             Spacer(modifier = Modifier.width(4.dp))
 
-            // Pintasan ganti tema: Gelap -> Terang -> Sistem
-            val themeInteraction = remember { MutableInteractionSource() }
+            // Pintasan ganti gaya visual: Tesla Cockpit -> Neon HUD -> Matrix Pad -> Tactical
+            val styleInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .tactilePressScale(themeInteraction, pressedScale = 0.92f)
+                    .tactilePressScale(styleInteraction, pressedScale = 0.92f)
                     .clip(CircleShape)
                     .background(
                         Brush.verticalGradient(
@@ -259,22 +256,18 @@ fun ControlHeaderBar(
                     )
                     .border(1.dp, cs.outlineVariant, CircleShape)
                     .clickable(
-                        interactionSource = themeInteraction,
+                        interactionSource = styleInteraction,
                         indication = ripple(color = cs.primary),
                         role = Role.Button,
-                        onClick = onCycleTheme
+                        onClick = onCycleStylePreset
                     )
-                    .testTag("dashboard_theme_toggle_button"),
+                    .testTag("dashboard_style_toggle_button"),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = when (state.themeMode) {
-                        ThemeMode.DARK -> Icons.Rounded.DarkMode
-                        ThemeMode.LIGHT -> Icons.Rounded.LightMode
-                        ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
-                    },
-                    contentDescription = "Tema: ${state.themeMode.label}. Ketuk untuk mengganti tema",
-                    tint = cs.onSurfaceVariant,
+                    imageVector = Icons.Rounded.Palette,
+                    contentDescription = "Gaya visual: ${state.stylePreset.label}. Ketuk untuk mengganti gaya visual",
+                    tint = cs.primary,
                     modifier = Modifier.size(19.dp)
                 )
             }

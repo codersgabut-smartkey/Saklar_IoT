@@ -103,7 +103,7 @@ fun ControlDashboardScreen(
     onAddDevice: (String) -> Unit = {},
     onRenameDevice: (String, String) -> Unit = { _, _ -> },
     onDeleteDevice: (String) -> Unit = {},
-    onCycleTheme: () -> Unit = {},
+    onCycleStylePreset: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -149,19 +149,16 @@ fun ControlDashboardScreen(
         val isWide = maxWidth >= 640.dp
         val isCompactHeight = maxHeight < 520.dp
         val tileLayout = when (state.stylePreset) {
-            AppStylePreset.CYBER_STRIP -> RelayTileLayout.COMMAND_STRIP
             AppStylePreset.CYBER_HUD -> RelayTileLayout.NEON_HUD
             AppStylePreset.CYBER_MATRIX -> RelayTileLayout.MATRIX_PAD
             else -> RelayTileLayout.STANDARD
         }
         val columns = when (tileLayout) {
-            RelayTileLayout.COMMAND_STRIP -> if (isWide) 2 else 1
             RelayTileLayout.MATRIX_PAD -> 4
             RelayTileLayout.NEON_HUD,
             RelayTileLayout.STANDARD -> if (isWide) 4 else 2
         }
         val needsVerticalScroll = isCompactHeight ||
-            tileLayout == RelayTileLayout.COMMAND_STRIP ||
             tileLayout == RelayTileLayout.MATRIX_PAD
 
         Column(
@@ -186,9 +183,9 @@ fun ControlDashboardScreen(
                     }
                 },
                 onOpenDeviceSwitcher = { showDeviceSwitcher = true },
-                onCycleTheme = {
+                onCycleStylePreset = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onCycleTheme()
+                    onCycleStylePreset()
                 }
             )
 
@@ -271,12 +268,10 @@ fun ControlDashboardScreen(
             val rows = state.channels.chunked(columns)
             val fillRowsVertically = !needsVerticalScroll
             val gridGap = when (tileLayout) {
-                RelayTileLayout.COMMAND_STRIP -> 6.dp
                 RelayTileLayout.MATRIX_PAD -> 6.dp
                 else -> 8.dp
             }
             val fixedRowHeight = when (tileLayout) {
-                RelayTileLayout.COMMAND_STRIP -> 60.dp
                 RelayTileLayout.MATRIX_PAD -> 136.dp
                 else -> 114.dp
             }

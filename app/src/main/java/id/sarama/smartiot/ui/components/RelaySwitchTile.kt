@@ -72,7 +72,6 @@ import id.sarama.smartiot.ui.theme.LocalOemPalette
 
 enum class RelayTileLayout {
     STANDARD,
-    COMMAND_STRIP,
     NEON_HUD,
     MATRIX_PAD
 }
@@ -176,22 +175,21 @@ fun RelaySwitchTile(
         relayAccentFor(channel.iconType, channel.index, isDark)
     }
     val channelAccent = when {
-        layout == RelayTileLayout.COMMAND_STRIP || isHudStyle -> if (isOn) cs.secondary else cs.primary
+        isHudStyle -> if (isOn) cs.secondary else cs.primary
         else -> signature.accent
     }
     val onChannelAccent = when {
-        layout == RelayTileLayout.COMMAND_STRIP || isHudStyle -> if (isOn) cs.onSecondary else cs.onPrimary
+        isHudStyle -> if (isOn) cs.onSecondary else cs.onPrimary
         else -> signature.onAccent
     }
     val channelTint = when {
         layout == RelayTileLayout.MATRIX_PAD -> cs.primaryContainer
-        layout == RelayTileLayout.COMMAND_STRIP || layout == RelayTileLayout.NEON_HUD -> cs.primaryContainer
+        layout == RelayTileLayout.NEON_HUD -> cs.primaryContainer
         else -> signature.surfaceTint
     }
 
     val tileShape = RoundedCornerShape(
         when (layout) {
-            RelayTileLayout.COMMAND_STRIP -> 14.dp
             RelayTileLayout.NEON_HUD -> 16.dp
             RelayTileLayout.MATRIX_PAD -> 16.dp
             RelayTileLayout.STANDARD -> 22.dp
@@ -375,7 +373,6 @@ fun RelaySwitchTile(
                     drawLine(tickColor, Offset(size.width - inset, size.height - inset), Offset(size.width - inset, size.height - inset - tick), tickW)
                 } else {
                     val spineHeight = when {
-                        layout == RelayTileLayout.COMMAND_STRIP -> if (isOn || isPending) size.height * 0.78f else size.height * 0.42f
                         isOn || isPending -> size.height * 0.56f
                         else -> size.height * 0.28f
                     }
@@ -383,7 +380,7 @@ fun RelaySwitchTile(
                     drawRoundRect(
                         color = if (isPending) spineColor.copy(alpha = pendingAlpha) else spineColor.copy(alpha = if (isLiveOn) breatheFactor else 1f),
                         topLeft = Offset(0f, spineTop),
-                        size = Size(if (layout == RelayTileLayout.COMMAND_STRIP) 4.dp.toPx() else 3.5.dp.toPx(), spineHeight),
+                        size = Size(3.5.dp.toPx(), spineHeight),
                         cornerRadius = CornerRadius(3.dp.toPx())
                     )
                 }
@@ -398,7 +395,6 @@ fun RelaySwitchTile(
                 if (isLiveOn) {
                     // Liquid rotating conic energy beam gliding along the stationary active switch border
                     val cornerPx = when (layout) {
-                        RelayTileLayout.COMMAND_STRIP -> 14.dp.toPx()
                         RelayTileLayout.NEON_HUD,
                         RelayTileLayout.MATRIX_PAD -> 16.dp.toPx()
                         RelayTileLayout.STANDARD -> 22.dp.toPx()
@@ -440,111 +436,6 @@ fun RelaySwitchTile(
             .testTag("relay_card_${channel.index}")
     ) {
         when (layout) {
-            RelayTileLayout.COMMAND_STRIP -> {
-                // Opsi 1: Cyber Deck 1-Column Command Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = channel.name,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = cs.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
-                            )
-                            OemMonoBadge(
-                                text = channelCode,
-                                containerColor = cs.surfaceContainerHigh.copy(alpha = 0.85f),
-                                contentColor = if (isOn) cs.secondary else cs.onSurfaceVariant,
-                                borderColor = if (isOn) cs.secondary.copy(alpha = 0.45f) else cs.outlineVariant
-                            )
-                        }
-                        if (timer != null || isPending || isOffline) {
-                            Text(
-                                text = when {
-                                    isPending -> "Proses…"
-                                    timer != null -> "${if (timer.targetOn) "Nyala" else "Mati"} ${timer.formattedRemaining}"
-                                    else -> "Terputus"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isPending || timer != null) cs.tertiary else cs.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = if (isOn) "Nyala" else "Mati",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = if (isOn) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = if (isOn) cs.secondary else cs.onSurfaceVariant,
-                        maxLines = 1
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isOn) cs.primary.copy(alpha = 0.20f)
-                                else cs.surfaceContainerHigh.copy(alpha = 0.7f)
-                            )
-                            .border(
-                                width = if (isOn) 1.4.dp else 1.dp,
-                                color = if (isOn) cs.primary else cs.outlineVariant,
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = relayIconFor(channel.iconType, active = isOn),
-                            contentDescription = stringResource(R.string.cd_relay_icon),
-                            tint = if (isOn) cs.secondary else cs.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .then(iconKineticModifier)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onConfigure,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("edit_relay_${channel.index}")
-                    ) {
-                        Icon(
-                            imageVector = if (timer != null) Icons.Rounded.Timer else Icons.Outlined.Tune,
-                            contentDescription = stringResource(R.string.cd_edit_channel),
-                            tint = if (timer != null) cs.tertiary else cs.onSurfaceVariant.copy(alpha = 0.8f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    HardwareRockerIndicator(
-                        isOn = isOn,
-                        isPending = isPending,
-                        pendingAlpha = pendingAlpha,
-                        accent = cs.secondary,
-                        onAccent = cs.onSecondary,
-                        isDark = isDark
-                    )
-                }
-            }
-
             RelayTileLayout.MATRIX_PAD -> {
                 // Opsi 3: Cyber Matrix 4x2 Launchpad Square
                 Column(

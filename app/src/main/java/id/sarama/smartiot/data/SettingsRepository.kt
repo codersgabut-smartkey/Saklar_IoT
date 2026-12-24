@@ -90,8 +90,8 @@ class SettingsRepository(private val context: Context) {
 
         val stylePreset = prefs[Keys.STYLE_PRESET]?.let { name ->
             when (name) {
-                "CYBER_NEON" -> AppStylePreset.CYBER_STRIP
-                "APPLE_MINIMAL" -> AppStylePreset.COCKPIT
+                "CYBER_NEON", "CYBER_STRIP" -> AppStylePreset.CYBER_HUD
+                "APPLE_MINIMAL", "CARBON_GOLD", "DYNAMIC_YOU" -> AppStylePreset.COCKPIT
                 else -> AppStylePreset.entries.firstOrNull { it.name == name }
             }
         } ?: AppStylePreset.COCKPIT

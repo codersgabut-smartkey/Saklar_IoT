@@ -1,21 +1,17 @@
 package id.sarama.smartiot.ui.theme
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import id.sarama.smartiot.model.AppStylePreset
 import id.sarama.smartiot.model.ThemeMode
@@ -272,73 +268,6 @@ private val IndustrialLightScheme = lightColorScheme(
     onErrorContainer = Color(0xFF7F1D1D)
 )
 
-// =============================================================================
-// 5. CARBON GOLD LUXURY (Carbon Black + Champagne Gold + Deep Emerald)
-// =============================================================================
-private val CarbonGoldDarkScheme = darkColorScheme(
-    primary = Color(0xFFE5C158),
-    onPrimary = Color(0xFF261D03),
-    primaryContainer = Color(0xFF33280A),
-    onPrimaryContainer = Color(0xFFFFF0BF),
-    secondary = Color(0xFF10B981),
-    onSecondary = Color(0xFF022317),
-    secondaryContainer = Color(0xFF072E20),
-    onSecondaryContainer = Color(0xFFA7F3D0),
-    tertiary = Color(0xFFD4A373),
-    onTertiary = Color(0xFF28190A),
-    tertiaryContainer = Color(0xFF382410),
-    onTertiaryContainer = Color(0xFFFCE6CF),
-    background = Color(0xFF070A08),
-    onBackground = Color(0xFFF4F6F4),
-    surface = Color(0xFF0E1310),
-    onSurface = Color(0xFFF4F6F4),
-    surfaceVariant = Color(0xFF151C18),
-    onSurfaceVariant = Color(0xFF93A399),
-    surfaceContainerLowest = Color(0xFF050706),
-    surfaceContainerLow = Color(0xFF0B100D),
-    surfaceContainer = Color(0xFF131A16),
-    surfaceContainerHigh = Color(0xFF1C2620),
-    surfaceContainerHighest = Color(0xFF26332B),
-    outline = Color(0xFF384A40),
-    outlineVariant = Color(0xFF202D25),
-    error = Color(0xFFF87171),
-    onError = Color(0xFF3A0808),
-    errorContainer = Color(0xFF471212),
-    onErrorContainer = Color(0xFFFED7D7)
-)
-
-private val CarbonGoldLightScheme = lightColorScheme(
-    primary = Color(0xFF9A7210),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFAF0CE),
-    onPrimaryContainer = Color(0xFF382702),
-    secondary = Color(0xFF047857),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD1FAE5),
-    onSecondaryContainer = Color(0xFF022C22),
-    tertiary = Color(0xFF8C5A2B),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFF7E6D5),
-    onTertiaryContainer = Color(0xFF331D08),
-    background = Color(0xFFF6F7F5),
-    onBackground = Color(0xFF121814),
-    surface = Color(0xFFFFFFFF),
-    onSurface = Color(0xFF121814),
-    surfaceVariant = Color(0xFFEAECE8),
-    onSurfaceVariant = Color(0xFF4E5E54),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFAFBF9),
-    surfaceContainer = Color(0xFFEDF0EC),
-    surfaceContainerHigh = Color(0xFFE1E6E0),
-    surfaceContainerHighest = Color(0xFFD4DBD3),
-    outline = Color(0xFFA8B5AC),
-    outlineVariant = Color(0xFFD4DDD6),
-    error = Color(0xFFDC2626),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFEE2E2),
-    onErrorContainer = Color(0xFF7F1D1D)
-)
-
 val OemShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -355,14 +284,6 @@ private val IndustrialShapes = Shapes(
     extraLarge = RoundedCornerShape(18.dp)
 )
 
-private val MinimalShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp)
-)
-
 /**
  * Preview swatch colors (background, primary accent, secondary accent) for Settings UI cards.
  */
@@ -372,11 +293,6 @@ fun stylePresetSwatches(preset: AppStylePreset, darkTheme: Boolean): Triple<Colo
             Triple(CockpitObsidianBg, CockpitCyanDark, CockpitMintDark)
         } else {
             Triple(ArchCanvasBg, ArchCobaltLight, ArchEmeraldLight)
-        }
-        AppStylePreset.CYBER_STRIP -> if (darkTheme) {
-            Triple(Color(0xFF070614), Color(0xFFC084FC), Color(0xFF22D3EE))
-        } else {
-            Triple(Color(0xFFF5F3FF), Color(0xFF7C3AED), Color(0xFF0891B2))
         }
         AppStylePreset.CYBER_HUD -> if (darkTheme) {
             Triple(Color(0xFF070614), Color(0xFF22D3EE), Color(0xFFC084FC))
@@ -392,16 +308,6 @@ fun stylePresetSwatches(preset: AppStylePreset, darkTheme: Boolean): Triple<Colo
             Triple(Color(0xFF0C0C0D), Color(0xFFFF6422), Color(0xFF22C55E))
         } else {
             Triple(Color(0xFFEFEFED), Color(0xFFE64A00), Color(0xFF15803D))
-        }
-        AppStylePreset.CARBON_GOLD -> if (darkTheme) {
-            Triple(Color(0xFF070A08), Color(0xFFE5C158), Color(0xFF10B981))
-        } else {
-            Triple(Color(0xFFF6F7F5), Color(0xFF9A7210), Color(0xFF047857))
-        }
-        AppStylePreset.DYNAMIC_YOU -> if (darkTheme) {
-            Triple(Color(0xFF141218), Color(0xFFD0BCFF), Color(0xFF80CBC4))
-        } else {
-            Triple(Color(0xFFFEF7FF), Color(0xFF6750A4), Color(0xFF006A6A))
         }
     }
 
@@ -437,21 +343,11 @@ fun SmartSwitchTheme(
         ThemeMode.LIGHT -> false
     }
 
-    val context = LocalContext.current
     val colorScheme = when (stylePreset) {
         AppStylePreset.COCKPIT -> if (darkTheme) DarkOemColorScheme else LightOemColorScheme
-        AppStylePreset.CYBER_STRIP,
         AppStylePreset.CYBER_HUD,
         AppStylePreset.CYBER_MATRIX -> if (darkTheme) CyberNeonDarkScheme else CyberNeonLightScheme
         AppStylePreset.INDUSTRIAL -> if (darkTheme) IndustrialDarkScheme else IndustrialLightScheme
-        AppStylePreset.CARBON_GOLD -> if (darkTheme) CarbonGoldDarkScheme else CarbonGoldLightScheme
-        AppStylePreset.DYNAMIC_YOU -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            } else {
-                if (darkTheme) DarkOemColorScheme else LightOemColorScheme
-            }
-        }
     }
 
     val oemPalette = if (stylePreset == AppStylePreset.COCKPIT) {
