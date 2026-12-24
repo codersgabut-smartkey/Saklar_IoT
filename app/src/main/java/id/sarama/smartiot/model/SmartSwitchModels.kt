@@ -252,7 +252,13 @@ enum class ControlMode {
 enum class ThemeMode(val label: String) {
     SYSTEM("Sistem"),
     DARK("Gelap"),
-    LIGHT("Terang")
+    LIGHT("Terang");
+
+    fun next(): ThemeMode = when (this) {
+        DARK -> LIGHT
+        LIGHT -> SYSTEM
+        SYSTEM -> DARK
+    }
 }
 
 enum class AppStylePreset(val label: String, val subtitle: String) {

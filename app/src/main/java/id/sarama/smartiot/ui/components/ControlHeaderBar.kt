@@ -27,6 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -58,6 +61,7 @@ import id.sarama.smartiot.model.ApProvisioningState
 import id.sarama.smartiot.model.ConnectionState
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.FirmwareSpec
+import id.sarama.smartiot.model.ThemeMode
 import id.sarama.smartiot.ui.theme.JetBrainsMonoFontFamily
 import id.sarama.smartiot.ui.theme.LocalOemPalette
 import id.sarama.smartiot.viewmodel.SmartSwitchUiState
@@ -69,6 +73,7 @@ fun ControlHeaderBar(
     onOpenConnect: () -> Unit,
     onOpenBtScanner: () -> Unit,
     onOpenDeviceSwitcher: () -> Unit = {},
+    onCycleTheme: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -236,6 +241,42 @@ fun ControlHeaderBar(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            // Pintasan ganti tema: Gelap -> Terang -> Sistem
+            val themeInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .tactilePressScale(themeInteraction, pressedScale = 0.92f)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(cs.surfaceContainerHigh, cs.surfaceContainer)
+                        )
+                    )
+                    .border(1.dp, cs.outlineVariant, CircleShape)
+                    .clickable(
+                        interactionSource = themeInteraction,
+                        indication = ripple(color = cs.primary),
+                        role = Role.Button,
+                        onClick = onCycleTheme
+                    )
+                    .testTag("dashboard_theme_toggle_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = when (state.themeMode) {
+                        ThemeMode.DARK -> Icons.Rounded.DarkMode
+                        ThemeMode.LIGHT -> Icons.Rounded.LightMode
+                        ThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                    },
+                    contentDescription = "Tema: ${state.themeMode.label}. Ketuk untuk mengganti tema",
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp)
+                )
             }
 
             Spacer(modifier = Modifier.width(4.dp))

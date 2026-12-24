@@ -103,6 +103,7 @@ fun ControlDashboardScreen(
     onAddDevice: (String) -> Unit = {},
     onRenameDevice: (String, String) -> Unit = { _, _ -> },
     onDeleteDevice: (String) -> Unit = {},
+    onCycleTheme: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -184,7 +185,11 @@ fun ControlDashboardScreen(
                         onStartBtScan()
                     }
                 },
-                onOpenDeviceSwitcher = { showDeviceSwitcher = true }
+                onOpenDeviceSwitcher = { showDeviceSwitcher = true },
+                onCycleTheme = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCycleTheme()
+                }
             )
 
             ConnectionAlertBanner(
