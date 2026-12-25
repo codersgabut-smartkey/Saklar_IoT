@@ -334,7 +334,6 @@ fun BluetoothConnectLayer(
                             } catch (_: SecurityException) {
                                 onRequestBtPermissions()
                             } catch (_: Exception) {
-                                Unit
                             }
                         }
                     )

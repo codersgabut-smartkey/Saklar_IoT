@@ -271,7 +271,6 @@ fun BluetoothScannerSheetContent(
                         } catch (_: SecurityException) {
                             onRequestBtPermissions()
                         } catch (_: Exception) {
-                            Unit
                         }
                     }
                 )

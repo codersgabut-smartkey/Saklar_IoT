@@ -19,10 +19,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install arduino-cli
-        uses: arduino/setup-arduino-cli@v2
+        uses: arduino/setup-arduino-cli@v2.1.0
 
       - name: Install ESP32 core and Blynk library
         run: |
@@ -76,7 +76,7 @@ jobs:
           ls -lh "$OUT_BIN" dist/firmware-manifest.json
 
       - name: Upload Firmware Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: SmartSwitch-Sarama-firmware-bin
           path: ${{ steps.compile.outputs.bin_path }}
