@@ -13,6 +13,7 @@ import id.sarama.smartiot.model.FirmwareSpec
 import id.sarama.smartiot.model.LogDirection
 import id.sarama.smartiot.model.OtaUpdateState
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -33,16 +34,63 @@ internal class FirmwareOtaController(
     private val emitSnackbar: (String) -> Unit
 ) {
 
+    internal enum class PostOtaVerificationOutcome {
+        VERIFIED,
+        UNCHANGED,
+        UNREACHABLE
+    }
+
+    companion object {
+        private const val POST_OTA_INITIAL_WAIT_MS = 7_000L
+        private const val POST_OTA_POLL_INTERVAL_MS = 3_000L
+        private const val POST_OTA_POLL_ATTEMPTS = 5
+        private const val POST_REBOOT_REFRESH_DELAY_MS = 8_000L
+
+        internal fun evaluatePostOtaVersion(
+            previousVersion: String?,
+            targetVersion: String?,
+            actualVersion: String?,
+            isNewerVersion: (latest: String, current: String) -> Boolean
+        ): PostOtaVerificationOutcome {
+            if (actualVersion.isNullOrBlank()) return PostOtaVerificationOutcome.UNREACHABLE
+            if (!targetVersion.isNullOrBlank()) {
+                return if (actualVersion.equals(targetVersion, ignoreCase = true) ||
+                    isNewerVersion(actualVersion, targetVersion)
+                ) {
+                    PostOtaVerificationOutcome.VERIFIED
+                } else {
+                    PostOtaVerificationOutcome.UNCHANGED
+                }
+            }
+            return if (!previousVersion.isNullOrBlank() &&
+                actualVersion.equals(previousVersion, ignoreCase = true)
+            ) {
+                PostOtaVerificationOutcome.UNCHANGED
+            } else {
+                PostOtaVerificationOutcome.VERIFIED
+            }
+        }
+    }
+
+    @Volatile
+    private var lastKnownDeviceHostname: String = ""
+
     fun discoverDevice() {
-        if (uiState.value.otaState is OtaUpdateState.Uploading) return
+        if (uiState.value.otaState is OtaUpdateState.Uploading ||
+            uiState.value.otaState is OtaUpdateState.Verifying
+        ) return
         scope.launch {
             val hostBeforeDiscovery = uiState.value.otaHost
             uiState.update { it.copy(otaState = OtaUpdateState.Discovering) }
             if (uiState.value.btConnectionState is ConnectionState.Connected) {
                 btManager.sendTypedCommand(BtCommand.QueryLocalIp)
             }
-            appendLog(LogDirection.SYS, "OTA", "Mencari perangkat (${FirmwareSpec.DEFAULT_OTA_HOST}) di Wi-Fi rumah…")
-            val discovered = localOtaClient.discoverEsp32OnWifi(app)
+            appendLog(LogDirection.SYS, "OTA", "Mencari perangkat di Wi-Fi rumah…")
+            val discovered = localOtaClient.discoverEsp32OnWifi(
+                context = app,
+                lastKnownHost = hostBeforeDiscovery,
+                lastKnownHostname = lastKnownDeviceHostname
+            )
             discovered.onSuccess { ipOrHost ->
                 settingsRepository.saveLastOtaHost(ipOrHost)
                 uiState.update { it.copy(otaHost = ipOrHost) }
@@ -67,7 +115,9 @@ internal class FirmwareOtaController(
         hostOverride: String? = null,
         allowAutoRediscover: Boolean = true
     ) {
-        if (uiState.value.otaState is OtaUpdateState.Uploading) return
+        if (uiState.value.otaState is OtaUpdateState.Uploading ||
+            uiState.value.otaState is OtaUpdateState.Verifying
+        ) return
         val targetHost = (hostOverride ?: uiState.value.otaHost).trim()
         scope.launch {
             uiState.update { it.copy(otaState = OtaUpdateState.Checking) }
@@ -85,7 +135,11 @@ internal class FirmwareOtaController(
                 if (uiState.value.btConnectionState is ConnectionState.Connected) {
                     btManager.sendTypedCommand(BtCommand.QueryLocalIp)
                 }
-                val rediscovered = localOtaClient.discoverEsp32OnWifi(app).getOrNull()
+                val rediscovered = localOtaClient.discoverEsp32OnWifi(
+                    context = app,
+                    lastKnownHost = hostBeforeBt,
+                    lastKnownHostname = lastKnownDeviceHostname
+                ).getOrNull()
                 val btFreshIp = uiState.value.otaHost.takeIf {
                     it.isNotBlank() && it != hostBeforeBt && it != targetHost
                 }
@@ -100,6 +154,9 @@ internal class FirmwareOtaController(
             res.onSuccess { info ->
                 val resolvedHost = info.ipAddress.ifBlank { activeHost }
                 val detectedFw = info.firmwareVersion.takeIf { it.isNotBlank() }
+                if (info.hostname.isNotBlank()) {
+                    lastKnownDeviceHostname = info.hostname
+                }
                 settingsRepository.saveLastOtaHost(resolvedHost)
                 if (detectedFw != null) {
                     settingsRepository.saveLastFirmwareVersion(detectedFw)
@@ -128,9 +185,12 @@ internal class FirmwareOtaController(
         fileName: String,
         bytes: ByteArray,
         otaToken: String = "",
-        targetVersion: String? = null
+        targetVersion: String? = null,
+        cloudRelease: FirmwareReleaseInfo? = null
     ) {
-        if (uiState.value.otaState is OtaUpdateState.Uploading) return
+        if (uiState.value.otaState is OtaUpdateState.Uploading ||
+            uiState.value.otaState is OtaUpdateState.Verifying
+        ) return
         val targetHost = hostOrIp.trim()
         scope.launch {
             val validation = localOtaClient.validateFirmwareBinary(fileName, bytes)
@@ -140,6 +200,10 @@ internal class FirmwareOtaController(
                 emitSnackbar(msg)
                 return@launch
             }
+
+            val previousFw = (uiState.value.otaState as? OtaUpdateState.Ready)?.info?.firmwareVersion
+                ?.takeIf { it.isNotBlank() }
+                ?: uiState.value.detectedFirmwareVersion
 
             settingsRepository.saveLastOtaHost(targetHost)
             val resolvedToken = otaToken.trim().ifBlank { uiState.value.otaToken }
@@ -153,6 +217,20 @@ internal class FirmwareOtaController(
                     otaState = OtaUpdateState.Uploading(progressPct = 0, fileName = fileName)
                 )
             }
+
+            // Pause active Bluetooth link during Wi-Fi OTA to free ESP32 RAM & 2.4 GHz radio airtime
+            if (btManager.connectionState.value is ConnectionState.Connected ||
+                btManager.connectionState.value is ConnectionState.Connecting
+            ) {
+                appendLog(
+                    LogDirection.SYS,
+                    "OTA",
+                    "Memutus Bluetooth sementara agar RAM & radio Wi-Fi alat optimal selama OTA…"
+                )
+                btManager.disconnect()
+                delay(400L)
+            }
+
             appendLog(LogDirection.TX, "OTA", "POST http://$targetHost/ota/update ($fileName, ${bytes.size / 1024} KB)")
 
             val res = localOtaClient.uploadFirmware(
@@ -172,24 +250,92 @@ internal class FirmwareOtaController(
             )
 
             res.onSuccess { msg ->
-                val resolvedNewFw = targetVersion?.takeIf { it.isNotBlank() } ?: uiState.value.detectedFirmwareVersion
-                if (!resolvedNewFw.isNullOrBlank()) {
-                    settingsRepository.saveLastFirmwareVersion(resolvedNewFw)
-                }
-                uiState.update { st ->
-                    val newFw = resolvedNewFw ?: st.detectedFirmwareVersion
-                    st.copy(
-                        otaState = OtaUpdateState.Success(msg),
-                        detectedFirmwareVersion = newFw,
-                        firmwareCloudState = if (!newFw.isNullOrBlank()) {
-                            FirmwareCloudUpdateState.UpToDate(newFw)
-                        } else {
-                            FirmwareCloudUpdateState.Idle
-                        }
-                    )
-                }
                 appendLog(LogDirection.SYS, "OTA", msg)
-                emitSnackbar(msg)
+                val verifyingMsg = "Menunggu perangkat selesai restart & memverifikasi versi…"
+                uiState.update {
+                    it.copy(otaState = OtaUpdateState.Verifying(verifyingMsg))
+                }
+
+                delay(POST_OTA_INITIAL_WAIT_MS)
+                var verifiedInfo: id.sarama.smartiot.model.OtaDeviceInfo? = null
+                for (attempt in 0 until POST_OTA_POLL_ATTEMPTS) {
+                    val infoRes = localOtaClient.checkDeviceInfo(targetHost)
+                    if (infoRes.isSuccess) {
+                        verifiedInfo = infoRes.getOrThrow()
+                        break
+                    }
+                    if (attempt < POST_OTA_POLL_ATTEMPTS - 1) {
+                        delay(POST_OTA_POLL_INTERVAL_MS)
+                    }
+                }
+
+                val outcome = evaluatePostOtaVersion(
+                    previousVersion = previousFw,
+                    targetVersion = targetVersion,
+                    actualVersion = verifiedInfo?.firmwareVersion,
+                    isNewerVersion = { latest, current ->
+                        firmwareUpdateClient.isNewerVersion(latest, current)
+                    }
+                )
+
+                when (outcome) {
+                    PostOtaVerificationOutcome.VERIFIED -> {
+                        val info = verifiedInfo!!
+                        val newFw = info.firmwareVersion
+                        val resolvedIp = info.ipAddress.ifBlank { targetHost }
+                        if (info.hostname.isNotBlank()) {
+                            lastKnownDeviceHostname = info.hostname
+                        }
+                        settingsRepository.saveLastOtaHost(resolvedIp)
+                        settingsRepository.saveLastFirmwareVersion(newFw)
+                        val successMsg = "Firmware berhasil diperbarui & terverifikasi ke v$newFw!"
+                        uiState.update { st ->
+                            st.copy(
+                                otaHost = resolvedIp,
+                                detectedFirmwareVersion = newFw,
+                                powerMode = info.powerMode,
+                                otaState = OtaUpdateState.Success(successMsg),
+                                firmwareCloudState = FirmwareCloudUpdateState.UpToDate(newFw)
+                            )
+                        }
+                        appendLog(LogDirection.RX, "OTA", "Terverifikasi: perangkat sekarang di v$newFw")
+                        emitSnackbar("Terverifikasi: perangkat sekarang di v$newFw")
+                    }
+
+                    PostOtaVerificationOutcome.UNCHANGED -> {
+                        val info = verifiedInfo!!
+                        val actualFw = info.firmwareVersion
+                        if (info.hostname.isNotBlank()) {
+                            lastKnownDeviceHostname = info.hostname
+                        }
+                        settingsRepository.saveLastFirmwareVersion(actualFw)
+                        val targetPart = targetVersion?.takeIf { it.isNotBlank() }?.let { " (belum naik ke v$it)" }.orEmpty()
+                        val errMsg = "Perangkat restart tetapi versinya masih v$actualFw$targetPart. Sisa memori ${info.freeHeap / 1024} KB — tekan \"Restart Alat\" agar memori segar lalu coba perbarui lagi."
+                        uiState.update { st ->
+                            st.copy(
+                                detectedFirmwareVersion = actualFw,
+                                powerMode = info.powerMode,
+                                otaState = OtaUpdateState.Error(errMsg),
+                                firmwareCloudState = if (cloudRelease != null) {
+                                    FirmwareCloudUpdateState.Available(cloudRelease)
+                                } else {
+                                    st.firmwareCloudState
+                                }
+                            )
+                        }
+                        appendLog(LogDirection.ERR, "OTA", errMsg)
+                        emitSnackbar(errMsg)
+                    }
+
+                    PostOtaVerificationOutcome.UNREACHABLE -> {
+                        val fallbackMsg = "Berkas pembaruan terkirim & perangkat sedang restart. Ketuk \"Cek Firmware Terbaru\" saat alat online untuk memastikan versi baru."
+                        uiState.update { st ->
+                            st.copy(otaState = OtaUpdateState.Success(fallbackMsg))
+                        }
+                        appendLog(LogDirection.SYS, "OTA", fallbackMsg)
+                        emitSnackbar(fallbackMsg)
+                    }
+                }
             }.onFailure { err ->
                 val msg = err.message ?: "Pembaruan sistem alat gagal"
                 uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
@@ -199,8 +345,29 @@ internal class FirmwareOtaController(
         }
     }
 
+    suspend fun tryRebootViaLocalWifi(otaToken: String = ""): Result<String> {
+        val host = uiState.value.otaHost.trim()
+        if (host.isBlank()) {
+            return Result.failure(IllegalStateException("Alamat IP perangkat belum diatur"))
+        }
+        val resolvedToken = otaToken.trim().ifBlank { uiState.value.otaToken }
+        appendLog(LogDirection.TX, "OTA", "POST http://$host/reboot")
+        val res = localOtaClient.rebootDevice(host, resolvedToken)
+        res.onSuccess { msg ->
+            appendLog(LogDirection.SYS, "OTA", msg)
+            emitSnackbar(msg)
+            scope.launch {
+                delay(POST_REBOOT_REFRESH_DELAY_MS)
+                checkDevice(host, allowAutoRediscover = false)
+            }
+        }
+        return res
+    }
+
     fun resetState() {
-        if (uiState.value.otaState is OtaUpdateState.Uploading) return
+        if (uiState.value.otaState is OtaUpdateState.Uploading ||
+            uiState.value.otaState is OtaUpdateState.Verifying
+        ) return
         uiState.update { it.copy(otaState = OtaUpdateState.Idle) }
     }
 
@@ -220,6 +387,9 @@ internal class FirmwareOtaController(
             if (host.isNotBlank()) {
                 localOtaClient.checkDeviceInfo(host).onSuccess { info ->
                     val detectedFw = info.firmwareVersion.takeIf { it.isNotBlank() }
+                    if (info.hostname.isNotBlank()) {
+                        lastKnownDeviceHostname = info.hostname
+                    }
                     if (detectedFw != null) {
                         currentFw = detectedFw
                         settingsRepository.saveLastFirmwareVersion(detectedFw)
@@ -267,6 +437,7 @@ internal class FirmwareOtaController(
         otaToken: String = ""
     ) {
         if (uiState.value.otaState is OtaUpdateState.Uploading ||
+            uiState.value.otaState is OtaUpdateState.Verifying ||
             uiState.value.firmwareCloudState is FirmwareCloudUpdateState.Downloading
         ) return
 
@@ -290,7 +461,8 @@ internal class FirmwareOtaController(
                     fileName = release.fileName,
                     bytes = bytes,
                     otaToken = otaToken,
-                    targetVersion = release.version
+                    targetVersion = release.version,
+                    cloudRelease = release
                 )
             }.onFailure { err ->
                 val msg = err.message ?: "Gagal mengunduh firmware"

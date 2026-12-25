@@ -102,6 +102,7 @@ fun DeviceDiagnosticsScreen(
     onCheckAppUpdate: () -> Unit = {},
     onDownloadAndInstallApp: (AppReleaseInfo) -> Unit = {},
     onInstallReadyApk: (String) -> Unit = {},
+    onRebootDevice: () -> Unit = {},
     onOpenConnect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -207,7 +208,9 @@ fun DeviceDiagnosticsScreen(
                             onCheckDevice = onCheckOtaDevice,
                             onResetOtaState = onResetOtaState,
                             onCheckCloudFirmware = onCheckCloudFirmware,
-                            onDownloadAndFlashCloudFirmware = onDownloadAndFlashCloudFirmware
+                            onDownloadAndFlashCloudFirmware = onDownloadAndFlashCloudFirmware,
+                            onRebootDevice = onRebootDevice,
+                            isSystemActionRunning = state.isSystemActionRunning
                         )
 
                         DiagnosticsSubTab.CONSOLE -> ProtocolConsoleLayer(
@@ -365,7 +368,11 @@ private fun OemHardwareTelemetryCard(
                     } else {
                         "—"
                     },
-                    accentColor = cs.secondary,
+                    accentColor = if (freeHeapBytes != null && freeHeapBytes in 1L until (36L * 1024L)) {
+                        cs.tertiary
+                    } else {
+                        cs.secondary
+                    },
                     modifier = Modifier.weight(0.9f)
                 )
             }

@@ -339,6 +339,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 onCheckAppUpdate = { viewModel.checkForAppUpdate(manual = true) },
                                 onDownloadAndInstallApp = viewModel::downloadAndInstallAppUpdate,
                                 onInstallReadyApk = viewModel::installDownloadedApk,
+                                onRebootDevice = viewModel::rebootDeviceFromDiagnostics,
                                 onOpenConnect = {
                                     settingsSection = SettingsSection.CONNECTIVITY
                                     currentDestination = AppDestination.SETTINGS

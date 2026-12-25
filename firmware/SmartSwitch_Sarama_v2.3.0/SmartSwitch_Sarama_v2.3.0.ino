@@ -1,7 +1,7 @@
 /******************************************************************************
  * PROJECT     : SMART SWITCH – ESP32 8-CHANNEL RELAY CONTROLLER (MODULAR)
  * AUTHOR      : Ahmad Nurdin
- * VERSION     : 2.3.10
+ * VERSION     : 2.3.11
  * YEAR        : 2026
  * COMPANY     : SARAMA TECHNO
  ******************************************************************************/

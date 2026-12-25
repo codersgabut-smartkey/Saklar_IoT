@@ -329,7 +329,8 @@ data class OtaDeviceInfo(
     val freeHeap: Long,
     val authRequired: Boolean = false,
     val serial: String = "",
-    val powerMode: Int = 0
+    val powerMode: Int = 0,
+    val maxAllocHeap: Long = 0L
 )
 
 sealed interface OtaUpdateState {
@@ -338,6 +339,7 @@ sealed interface OtaUpdateState {
     data object Checking : OtaUpdateState
     data class Ready(val info: OtaDeviceInfo) : OtaUpdateState
     data class Uploading(val progressPct: Int, val fileName: String) : OtaUpdateState
+    data class Verifying(val message: String) : OtaUpdateState
     data class Success(val message: String) : OtaUpdateState
     data class Error(val message: String) : OtaUpdateState
 }

@@ -610,6 +610,8 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     break
                 }
                 if (!cur.isBtScanning &&
+                    cur.otaState !is OtaUpdateState.Uploading &&
+                    cur.otaState !is OtaUpdateState.Verifying &&
                     cur.btConnectionState !is ConnectionState.Connected &&
                     cur.btConnectionState !is ConnectionState.Connecting
                 ) {
@@ -1273,6 +1275,92 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun rebootDeviceFromDiagnostics() {
+        val state = _uiState.value
+        if (state.isSystemActionRunning ||
+            state.isSequencing ||
+            state.otaState is OtaUpdateState.Uploading ||
+            state.otaState is OtaUpdateState.Verifying
+        ) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSystemActionRunning = true) }
+            try {
+                // 1. Prefer direct local Wi-Fi POST /reboot on FW v2.3.11+
+                val detectedFw = state.detectedFirmwareVersion
+                val supportsLocalReboot = detectedFw.isNullOrBlank() ||
+                    !firmwareUpdateClient.isNewerVersion("2.3.11", detectedFw)
+                if (state.otaHost.isNotBlank() && supportsLocalReboot) {
+                    val wifiRes = firmwareOtaController.tryRebootViaLocalWifi()
+                    if (wifiRes.isSuccess) return@launch
+                }
+
+                // 2. Fallback to Bluetooth Classic 'X' (works on FW v2.3.8+)
+                if (state.btConnectionState is ConnectionState.Connected) {
+                    val firstOk = sendBtCommand(BtCommand.Reboot)
+                    if (firstOk) {
+                        delay(450L)
+                        if (_uiState.value.btConnectionState is ConnectionState.Connected) {
+                            btManager.sendTypedCommand(BtCommand.Reboot)
+                        }
+                        appendLog(LogDirection.SYS, "BT", "Perintah mulai ulang perangkat dikirim")
+                        _snackbarMessages.tryEmit("Perangkat sedang memulai ulang lewat Bluetooth…")
+                        scheduleOtaRefreshAfterReboot()
+                        return@launch
+                    }
+                }
+
+                // 3. Fallback to Blynk Cloud V11 (works on FW v2.3.8+)
+                if (state.blynkToken.isNotBlank()) {
+                    appendLog(LogDirection.TX, "BLYNK", "Mengirim perintah mulai ulang perangkat")
+                    val firstRes = blynkClient.pulseVirtualPin(
+                        state.blynkHost,
+                        state.blynkToken,
+                        FirmwareSpec.VPIN_REBOOT
+                    )
+                    if (firstRes.isSuccess) {
+                        delay(350L)
+                        val secondRes = blynkClient.pulseVirtualPin(
+                            state.blynkHost,
+                            state.blynkToken,
+                            FirmwareSpec.VPIN_REBOOT,
+                            skipPreLow = true
+                        )
+                        if (secondRes.isSuccess) {
+                            appendLog(LogDirection.SYS, "BLYNK", "Perintah mulai ulang perangkat dikonfirmasi")
+                            _snackbarMessages.tryEmit("Perangkat sedang memulai ulang lewat Blynk…")
+                            scheduleOtaRefreshAfterReboot()
+                            return@launch
+                        } else {
+                            val errMsg = secondRes.exceptionOrNull()?.message ?: "Mulai ulang lewat Blynk gagal"
+                            appendLog(LogDirection.ERR, "BLYNK", errMsg)
+                            _snackbarMessages.tryEmit(errMsg)
+                            return@launch
+                        }
+                    } else {
+                        val errMsg = firstRes.exceptionOrNull()?.message ?: "Mulai ulang lewat Blynk gagal"
+                        appendLog(LogDirection.ERR, "BLYNK", errMsg)
+                        _snackbarMessages.tryEmit(errMsg)
+                        return@launch
+                    }
+                }
+
+                _snackbarMessages.tryEmit("Hubungkan Wi-Fi lokal, Bluetooth, atau Blynk terlebih dahulu untuk memulai ulang alat")
+            } finally {
+                _uiState.update { it.copy(isSystemActionRunning = false) }
+            }
+        }
+    }
+
+    private fun scheduleOtaRefreshAfterReboot() {
+        val host = _uiState.value.otaHost.trim()
+        if (host.isBlank()) return
+        viewModelScope.launch {
+            delay(9_000L)
+            firmwareOtaController.checkDevice(hostOverride = host, allowAutoRediscover = false)
+        }
+    }
+
     fun requestEsp32Reboot() {
         val state = _uiState.value
         if (state.isSystemActionRunning || state.isSequencing) return
@@ -1280,7 +1368,11 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         when (state.controlMode) {
             ControlMode.BLUETOOTH -> {
                 if (state.btConnectionState !is ConnectionState.Connected) {
-                    _snackbarMessages.tryEmit("Hubungkan BT terlebih dahulu untuk memulai ulang perangkat")
+                    if (state.otaHost.isNotBlank()) {
+                        rebootDeviceFromDiagnostics()
+                    } else {
+                        _snackbarMessages.tryEmit("Hubungkan BT terlebih dahulu untuk memulai ulang perangkat")
+                    }
                     return
                 }
                 viewModelScope.launch {
@@ -1300,7 +1392,11 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             }
             ControlMode.CLOUD -> {
                 if (state.blynkToken.isBlank()) {
-                    _snackbarMessages.tryEmit("Atur Kunci Akses Blynk terlebih dahulu")
+                    if (state.otaHost.isNotBlank()) {
+                        rebootDeviceFromDiagnostics()
+                    } else {
+                        _snackbarMessages.tryEmit("Atur Kunci Akses Blynk terlebih dahulu")
+                    }
                     return
                 }
                 viewModelScope.launch {

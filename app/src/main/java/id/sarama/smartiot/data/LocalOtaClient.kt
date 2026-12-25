@@ -108,28 +108,55 @@ class LocalOtaClient {
         return Result.success(Unit)
     }
 
+    fun buildDiscoveryFallbackHosts(
+        lastKnownHost: String,
+        lastKnownHostname: String
+    ): List<String> {
+        val unique = LinkedHashMap<String, String>()
+        fun addCandidate(raw: String) {
+            val valid = sanitizeAndValidateLocalHost(raw).getOrNull() ?: return
+            unique.putIfAbsent(valid.lowercase(), valid)
+        }
+        if (lastKnownHost.isNotBlank()) {
+            addCandidate(lastKnownHost)
+        }
+        val cleanHostname = lastKnownHostname.trim()
+        if (cleanHostname.isNotBlank()) {
+            val mdnsHost = if (cleanHostname.endsWith(".local", ignoreCase = true)) {
+                cleanHostname
+            } else {
+                "$cleanHostname.local"
+            }
+            addCandidate(mdnsHost)
+        }
+        addCandidate(FirmwareSpec.DEFAULT_OTA_HOST)
+        return unique.values.toList()
+    }
+
     suspend fun discoverEsp32OnWifi(
         context: Context,
-        timeoutMs: Long = 3_800L
+        timeoutMs: Long = 3_800L,
+        lastKnownHost: String = "",
+        lastKnownHostname: String = ""
     ): Result<String> = withContext(Dispatchers.IO) {
         val nsdIp = discoverViaNsd(context.applicationContext, timeoutMs)
         if (!nsdIp.isNullOrBlank()) {
             return@withContext Result.success(nsdIp)
         }
 
-        // Fallback: probe Sarama_IoT.local directly
-        val mdnsProbe = checkDeviceInfo(FirmwareSpec.DEFAULT_OTA_HOST)
-        mdnsProbe.fold(
-            onSuccess = { info ->
-                Result.success(info.ipAddress.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST })
-            },
-            onFailure = {
-                Result.failure(
-                    IOException(
-                        "Perangkat belum ditemukan otomatis di Wi-Fi ini. Pastikan ponsel dan perangkat di Wi-Fi yang sama, atau ketik alamat IP secara manual."
-                    )
-                )
+        // Fallback: probe last known IP, unique hostname .local, and default hostname
+        val candidates = buildDiscoveryFallbackHosts(lastKnownHost, lastKnownHostname)
+        for (candidate in candidates) {
+            val probe = checkDeviceInfo(candidate)
+            if (probe.isSuccess) {
+                val info = probe.getOrThrow()
+                return@withContext Result.success(info.ipAddress.ifBlank { candidate })
             }
+        }
+        Result.failure(
+            IOException(
+                "Perangkat belum ditemukan otomatis di Wi-Fi ini. Pastikan ponsel dan perangkat di Wi-Fi yang sama, atau ketik alamat IP secara manual."
+            )
         )
     }
 
@@ -158,7 +185,8 @@ class LocalOtaClient {
                         freeHeap = json.optLong("heap", 0L),
                         authRequired = json.optBoolean("authRequired", false),
                         serial = json.optString("serial", ""),
-                        powerMode = json.optInt("powerMode", 0)
+                        powerMode = json.optInt("powerMode", 0),
+                        maxAllocHeap = json.optLong("maxAllocHeap", 0L)
                     )
                 )
             }
@@ -168,6 +196,53 @@ class LocalOtaClient {
                     "Tidak dapat menjangkau $safeHost. Pastikan ponsel dan perangkat terhubung ke Wi-Fi rumah yang sama.",
                     e
                 )
+            )
+        }
+    }
+
+    suspend fun rebootDevice(
+        hostOrIp: String,
+        otaToken: String = ""
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val safeHost = sanitizeAndValidateLocalHost(hostOrIp).getOrElse { return@withContext Result.failure(it) }
+        val body = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
+        val reqBuilder = Request.Builder()
+            .url("http://$safeHost/reboot")
+            .post(body)
+        val cleanToken = otaToken.trim()
+        if (cleanToken.isNotEmpty()) {
+            reqBuilder.header("X-OTA-Token", cleanToken)
+        }
+        return@withContext try {
+            infoClient.newCall(reqBuilder.build()).execute().use { response ->
+                val respBody = response.body?.string().orEmpty()
+                when {
+                    response.isSuccessful -> {
+                        val msg = runCatching { JSONObject(respBody).optString("message") }.getOrNull()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "Perangkat sedang memulai ulang lewat Wi-Fi…"
+                        Result.success(msg)
+                    }
+                    response.code == 404 -> {
+                        Result.failure(
+                            UnsupportedOperationException("Endpoint /reboot belum tersedia di firmware alat")
+                        )
+                    }
+                    else -> {
+                        val err = runCatching { JSONObject(respBody).optString("error") }.getOrNull()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "Gagal memulai ulang perangkat (HTTP ${response.code})"
+                        Result.failure(IOException(err))
+                    }
+                }
+            }
+        } catch (_: EOFException) {
+            Result.success("Perangkat sedang memulai ulang lewat Wi-Fi…")
+        } catch (_: SocketException) {
+            Result.success("Perangkat sedang memulai ulang lewat Wi-Fi…")
+        } catch (e: Exception) {
+            Result.failure(
+                IOException("Tidak dapat menjangkau $safeHost untuk mulai ulang.", e)
             )
         }
     }
@@ -344,9 +419,7 @@ class LocalOtaClient {
                 }
 
                 cont.invokeOnCancellation {
-                    discoveryListener?.let { listener ->
-                        runCatching { nsdManager.stopServiceDiscovery(listener) }
-                    }
+                    runCatching { nsdManager.stopServiceDiscovery(discoveryListener) }
                 }
             }
         }

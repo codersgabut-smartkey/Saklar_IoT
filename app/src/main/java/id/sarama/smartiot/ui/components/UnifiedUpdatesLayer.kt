@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Router
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Visibility
@@ -88,6 +89,8 @@ fun UnifiedUpdatesLayer(
     onResetOtaState: () -> Unit,
     onCheckCloudFirmware: () -> Unit,
     onDownloadAndFlashCloudFirmware: (host: String, release: FirmwareReleaseInfo, otaToken: String) -> Unit,
+    onRebootDevice: () -> Unit = {},
+    isSystemActionRunning: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -96,6 +99,7 @@ fun UnifiedUpdatesLayer(
     var otaTokenInput by rememberSaveable { mutableStateOf(savedOtaToken) }
     var showOtaToken by rememberSaveable { mutableStateOf(false) }
     var showAdvancedOta by rememberSaveable { mutableStateOf(false) }
+    var showRebootConfirm by remember { mutableStateOf(false) }
     var pendingRelease by remember { mutableStateOf<FirmwareReleaseInfo?>(null) }
 
     val authRequired = (otaState as? OtaUpdateState.Ready)?.info?.authRequired == true
@@ -119,10 +123,11 @@ fun UnifiedUpdatesLayer(
     }
 
     val appBusy = appUpdateState is AppUpdateState.Checking || appUpdateState is AppUpdateState.Downloading
-    val isUploading = otaState is OtaUpdateState.Uploading
+    val isUploading = otaState is OtaUpdateState.Uploading || otaState is OtaUpdateState.Verifying
     val fwCloudBusy = firmwareCloudState is FirmwareCloudUpdateState.Checking ||
         firmwareCloudState is FirmwareCloudUpdateState.Downloading
-    val fwBusy = isUploading || fwCloudBusy || otaState is OtaUpdateState.Discovering || otaState is OtaUpdateState.Checking
+    val fwBusy = isUploading || fwCloudBusy || isSystemActionRunning ||
+        otaState is OtaUpdateState.Discovering || otaState is OtaUpdateState.Checking
 
     val appStatusPill = when (appUpdateState) {
         is AppUpdateState.Idle -> Triple("Siap", cs.surfaceContainerHigh, cs.onSurfaceVariant)
@@ -397,15 +402,37 @@ fun UnifiedUpdatesLayer(
                                 .fillMaxWidth()
                                 .testTag("ota_token_input")
                         )
+
+                        OutlinedButton(
+                            onClick = { showRebootConfirm = true },
+                            enabled = !fwBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(44.dp)
+                                .testTag("ota_advanced_reboot_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Restart Alat")
+                        }
                     }
                 }
 
                 when (otaState) {
                     is OtaUpdateState.Ready -> {
+                        val isLowHeap = otaState.info.freeHeap in 1L until (36L * 1024L)
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = cs.secondaryContainer.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, cs.secondary.copy(alpha = 0.45f)),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isLowHeap) cs.tertiary.copy(alpha = 0.55f) else cs.secondary.copy(alpha = 0.45f)
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -437,6 +464,31 @@ fun UnifiedUpdatesLayer(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                }
+                                if (isLowHeap) {
+                                    Text(
+                                        text = "Memori tipis (${otaState.info.freeHeap / 1024} KB) — disarankan restart alat sebelum OTA.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.tertiary
+                                    )
+                                    OutlinedButton(
+                                        onClick = { showRebootConfirm = true },
+                                        enabled = !fwBusy,
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(40.dp)
+                                            .testTag("ota_low_heap_reboot_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.RestartAlt,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Restart Alat")
+                                    }
                                 }
                             }
                         }
@@ -481,6 +533,23 @@ fun UnifiedUpdatesLayer(
                         }
                     }
 
+                    is OtaUpdateState.Verifying -> {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = otaState.message,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.primary
+                            )
+                            LinearProgressIndicator(
+                                color = cs.primary,
+                                trackColor = cs.surfaceContainerHighest,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(4.dp))
+                            )
+                        }
+                    }
+
                     is OtaUpdateState.Success -> OemStatusBanner(
                         state = OemVisualState.ACTIVE,
                         title = "Pembaruan Firmware Berhasil",
@@ -488,12 +557,31 @@ fun UnifiedUpdatesLayer(
                         icon = Icons.Rounded.CheckCircle
                     )
 
-                    is OtaUpdateState.Error -> OemStatusBanner(
-                        state = OemVisualState.ERROR,
-                        title = "Pembaruan Firmware Gagal",
-                        subtitle = otaState.message,
-                        icon = Icons.Rounded.ErrorOutline
-                    )
+                    is OtaUpdateState.Error -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OemStatusBanner(
+                            state = OemVisualState.ERROR,
+                            title = "Pembaruan Firmware Gagal",
+                            subtitle = otaState.message,
+                            icon = Icons.Rounded.ErrorOutline
+                        )
+                        OutlinedButton(
+                            onClick = { showRebootConfirm = true },
+                            enabled = !fwBusy,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .testTag("ota_error_reboot_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Restart Alat")
+                        }
+                    }
 
                     else -> Unit
                 }
@@ -613,6 +701,25 @@ fun UnifiedUpdatesLayer(
                 }
             }
         }
+    }
+
+    if (showRebootConfirm) {
+        ConfirmActionDialog(
+            title = "Mulai Ulang Perangkat?",
+            message = "Perangkat akan dimulai ulang untuk menyegarkan memori RAM sebelum pembaruan OTA. Tunggu sekitar 10 detik hingga kembali online.",
+            icon = Icons.Rounded.RestartAlt,
+            accentColor = cs.tertiary,
+            onConfirmText = "Ya, Restart Alat",
+            confirmColor = cs.tertiary,
+            confirmContentColor = cs.onTertiary,
+            confirmTestTag = "confirm_ota_reboot_yes",
+            dismissTestTag = "confirm_ota_reboot_no",
+            onConfirm = {
+                showRebootConfirm = false
+                onRebootDevice()
+            },
+            onDismiss = { showRebootConfirm = false }
+        )
     }
 
     pendingRelease?.let { release ->

@@ -1,6 +1,8 @@
 package id.sarama.smartiot
 
 import id.sarama.smartiot.data.LocalOtaClient
+import id.sarama.smartiot.viewmodel.FirmwareOtaController
+import id.sarama.smartiot.viewmodel.FirmwareOtaController.PostOtaVerificationOutcome
 import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -46,5 +48,74 @@ class LocalOtaClientTest {
         assertArrayEquals(payload, raw.copyOfRange(payloadStart, payloadEnd))
         assertArrayEquals(expectedSuffix, raw.copyOfRange(payloadEnd, raw.size))
         assertTrue(raw[payloadStart] == 0xE9.toByte())
+    }
+
+    @Test
+    fun buildDiscoveryFallbackHosts_prioritizesLastIpUniqueHostnameAndDefault() {
+        val client = LocalOtaClient()
+        val hosts = client.buildDiscoveryFallbackHosts(
+            lastKnownHost = "192.168.1.18",
+            lastKnownHostname = "Sarama_IoT-2178"
+        )
+        assertEquals(
+            listOf("192.168.1.18", "Sarama_IoT-2178.local", "Sarama_IoT.local"),
+            hosts
+        )
+    }
+
+    @Test
+    fun buildDiscoveryFallbackHosts_deduplicatesAndFiltersInvalidHosts() {
+        val client = LocalOtaClient()
+        val hosts = client.buildDiscoveryFallbackHosts(
+            lastKnownHost = "sarama_iot.local",
+            lastKnownHostname = "Sarama_IoT.local"
+        )
+        assertEquals(listOf("sarama_iot.local"), hosts)
+
+        val filtered = client.buildDiscoveryFallbackHosts(
+            lastKnownHost = "8.8.8.8",
+            lastKnownHostname = "   "
+        )
+        assertEquals(listOf("Sarama_IoT.local"), filtered)
+    }
+
+    @Test
+    fun evaluatePostOtaVersion_detectsVerifiedUnchangedAndUnreachable() {
+        val isNewer: (String, String) -> Boolean = { latest, current ->
+            val l = latest.split(".").map { it.toIntOrNull() ?: 0 }
+            val c = current.split(".").map { it.toIntOrNull() ?: 0 }
+            val maxLen = maxOf(l.size, c.size)
+            var res = false
+            for (i in 0 until maxLen) {
+                val lv = l.getOrElse(i) { 0 }
+                val cv = c.getOrElse(i) { 0 }
+                if (lv != cv) {
+                    res = lv > cv
+                    break
+                }
+            }
+            res
+        }
+
+        assertEquals(
+            PostOtaVerificationOutcome.VERIFIED,
+            FirmwareOtaController.evaluatePostOtaVersion("2.3.8", "2.3.11", "2.3.11", isNewer)
+        )
+        assertEquals(
+            PostOtaVerificationOutcome.UNCHANGED,
+            FirmwareOtaController.evaluatePostOtaVersion("2.3.8", "2.3.11", "2.3.8", isNewer)
+        )
+        assertEquals(
+            PostOtaVerificationOutcome.UNREACHABLE,
+            FirmwareOtaController.evaluatePostOtaVersion("2.3.8", "2.3.11", null, isNewer)
+        )
+        assertEquals(
+            PostOtaVerificationOutcome.UNCHANGED,
+            FirmwareOtaController.evaluatePostOtaVersion("2.3.8", null, "2.3.8", isNewer)
+        )
+        assertEquals(
+            PostOtaVerificationOutcome.VERIFIED,
+            FirmwareOtaController.evaluatePostOtaVersion("2.3.8", null, "2.3.11", isNewer)
+        )
     }
 }
