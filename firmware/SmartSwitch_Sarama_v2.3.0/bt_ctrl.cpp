@@ -5,11 +5,27 @@
 #include <WiFi.h>
 #include <BluetoothSerial.h>
 #if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
+#include <esp_bt.h>
 #include <esp_gap_bt_api.h>
+#include <esp_spp_api.h>
 #endif
 
 static BluetoothSerial SerialBT;
 static bool btReady = false;
+
+#if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
+static void onSppEvent(esp_spp_cb_event_t event, esp_spp_cb_param_t *param) {
+  (void)param;
+  if (event == ESP_SPP_CLOSE_EVT && !SerialBT.hasClient()) {
+    // Segera aktifkan kembali mode discoverable & connectable setelah sesi putus
+    esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
+  }
+}
+#endif
+
+bool isBtClientConnected() {
+  return btReady && SerialBT.hasClient();
+}
 
 void startBT(const char* pin) {
   if (strcmp(pin, DEFAULT_BT_PIN) == 0) {
@@ -17,6 +33,9 @@ void startBT(const char* pin) {
   }
 
   String uniqueName = getUniqueHostname();
+#if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
+  SerialBT.register_callback(onSppEvent);
+#endif
   btReady = static_cast<bool>(SerialBT.begin(uniqueName.c_str()));
   if (btReady) {
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 3
@@ -25,6 +44,7 @@ void startBT(const char* pin) {
     SerialBT.setPin(pin);
 #endif
 #if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
+    esp_bredr_tx_power_set(ESP_PWR_LVL_P3, ESP_PWR_LVL_P9);
     esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
 #endif
     Serial.printf("Bluetooth Classic AKTIF: %s | Free Heap: %u bytes\n",

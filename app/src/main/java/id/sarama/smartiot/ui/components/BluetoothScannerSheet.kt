@@ -72,7 +72,7 @@ fun BluetoothScannerSheetContent(
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val isConnected = state.btConnectionState is ConnectionState.Connected
-    val isConnecting = state.btConnectionState is ConnectionState.Connecting
+    val connectingDetail = (state.btConnectionState as? ConnectionState.Connecting)?.detail
     val connectedDetail = (state.btConnectionState as? ConnectionState.Connected)?.detail
 
     val nearbyOnly = state.discoveredDevices.filterNot { found ->
@@ -297,9 +297,13 @@ fun BluetoothScannerSheetContent(
                                 (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
                                     (state.lastBtAddress.isBlank() && connectedDetail == device.name)
                                 )
+                            val isConnectingThisDevice = connectingDetail != null && (
+                                connectingDetail == device.name ||
+                                    connectingDetail.equals(device.address, ignoreCase = true)
+                                )
                             BluetoothDeviceCardRow(
                                 device = device,
-                                isConnecting = isConnecting,
+                                isConnectingThisDevice = isConnectingThisDevice,
                                 isConnectedHere = isActiveDevice,
                                 onConnect = { onConnectBt(device) },
                                 tagPrefix = "sheet_nearby"
@@ -324,13 +328,17 @@ fun BluetoothScannerSheetContent(
                                 (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
                                     (state.lastBtAddress.isBlank() && connectedDetail == device.name)
                                 )
+                            val isConnectingThisDevice = connectingDetail != null && (
+                                connectingDetail == device.name ||
+                                    connectingDetail.equals(device.address, ignoreCase = true)
+                                )
                             BluetoothDeviceCardRow(
                                 device = if (liveMatch != null) {
                                     device.copy(rssi = liveMatch.rssi, transportType = liveMatch.transportType)
                                 } else {
                                     device
                                 },
-                                isConnecting = isConnecting,
+                                isConnectingThisDevice = isConnectingThisDevice,
                                 isConnectedHere = isActiveDevice,
                                 onConnect = { onConnectBt(device) },
                                 tagPrefix = "sheet_paired"
@@ -368,7 +376,7 @@ fun BluetoothScannerSheetContent(
 @Composable
 internal fun BluetoothDeviceCardRow(
     device: BluetoothDeviceInfo,
-    isConnecting: Boolean,
+    isConnectingThisDevice: Boolean,
     isConnectedHere: Boolean,
     onConnect: () -> Unit,
     tagPrefix: String
@@ -482,7 +490,7 @@ internal fun BluetoothDeviceCardRow(
 
             Button(
                 onClick = onConnect,
-                enabled = !isConnecting && !isConnectedHere,
+                enabled = !isConnectingThisDevice && !isConnectedHere,
                 contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
@@ -493,7 +501,7 @@ internal fun BluetoothDeviceCardRow(
                     .height(48.dp)
                     .testTag("${tagPrefix}_${device.address}")
             ) {
-                if (isConnecting && device.isSavedDevice) {
+                if (isConnectingThisDevice) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(16.dp),
                         strokeWidth = 2.dp,

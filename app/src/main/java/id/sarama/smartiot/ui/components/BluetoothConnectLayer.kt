@@ -72,6 +72,7 @@ fun BluetoothConnectLayer(
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val connectedDetail = (state.btConnectionState as? ConnectionState.Connected)?.detail
+    val connectingDetail = (state.btConnectionState as? ConnectionState.Connecting)?.detail
 
     val nearbyOnly = state.discoveredDevices.filterNot { found ->
         state.pairedDevices.any { paired -> paired.address.equals(found.address, ignoreCase = true) }
@@ -373,9 +374,13 @@ fun BluetoothConnectLayer(
                                     (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
                                         (state.lastBtAddress.isBlank() && connectedDetail == device.name)
                                     )
+                                val isConnectingThisDevice = connectingDetail != null && (
+                                    connectingDetail == device.name ||
+                                        connectingDetail.equals(device.address, ignoreCase = true)
+                                    )
                                 BluetoothDeviceCardRow(
                                     device = device,
-                                    isConnecting = state.btConnectionState is ConnectionState.Connecting,
+                                    isConnectingThisDevice = isConnectingThisDevice,
                                     isConnectedHere = isActiveDevice,
                                     onConnect = { onConnectBt(device) },
                                     tagPrefix = "connect_discovered_bt"
@@ -400,13 +405,17 @@ fun BluetoothConnectLayer(
                                     (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
                                         (state.lastBtAddress.isBlank() && connectedDetail == device.name)
                                     )
+                                val isConnectingThisDevice = connectingDetail != null && (
+                                    connectingDetail == device.name ||
+                                        connectingDetail.equals(device.address, ignoreCase = true)
+                                    )
                                 BluetoothDeviceCardRow(
                                     device = if (liveMatch != null) {
                                         device.copy(rssi = liveMatch.rssi, transportType = liveMatch.transportType)
                                     } else {
                                         device
                                     },
-                                    isConnecting = state.btConnectionState is ConnectionState.Connecting,
+                                    isConnectingThisDevice = isConnectingThisDevice,
                                     isConnectedHere = isActiveDevice,
                                     onConnect = { onConnectBt(device) },
                                     tagPrefix = "connect_bt"

@@ -25,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
@@ -40,10 +41,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.coroutineContext
 
 /**
  * Dual-mode Bluetooth Classic SPP (RFCOMM) + Bluetooth LE Serial (GATT) manager
@@ -51,14 +54,61 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class BluetoothRelayManager(context: Context) {
 
+    internal enum class RfcommStrategy {
+        INSECURE_SDP,
+        SECURE_SDP,
+        REFLECTION_CH1
+    }
+
     companion object {
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
-        private const val CONNECT_TIMEOUT_MS = 4_500L
-        private const val PAIR_CONNECT_TIMEOUT_MS = 20_000L
+        internal const val CONNECT_TIMEOUT_MS = 10_000L
+        internal const val PAIR_CONNECT_TIMEOUT_MS = 25_000L
+        internal const val PROBE_CONNECT_TIMEOUT_MS = 5_000L
+        internal const val POST_SCAN_SETTLE_MS = 300L
+        internal const val RETRY_SOCKET_GAP_MS = 450L
         private const val SCAN_DURATION_MS = 12_000L
         private const val TX_PACING_MS = 18L
         private const val READ_BUFFER_BYTES = 512
         private val RECONNECT_DELAYS_MS = longArrayOf(350L, 800L, 1_500L, 2_500L, 4_000L, 6_000L)
+
+        internal fun isLikelySaramaDevice(name: String): Boolean =
+            name.contains("sarama", ignoreCase = true) ||
+                name.contains("smartswitch", ignoreCase = true) ||
+                name.contains("saklar", ignoreCase = true) ||
+                name.contains("esp32", ignoreCase = true)
+
+        internal fun buildRfcommAttemptOrder(
+            isBonded: Boolean,
+            preferred: RfcommStrategy,
+            isBackgroundProbe: Boolean
+        ): List<RfcommStrategy> {
+            if (isBackgroundProbe) return listOf(preferred)
+            return if (isBonded) {
+                linkedSetOf(
+                    preferred,
+                    RfcommStrategy.INSECURE_SDP,
+                    RfcommStrategy.SECURE_SDP,
+                    RfcommStrategy.REFLECTION_CH1
+                ).toList()
+            } else {
+                listOf(
+                    RfcommStrategy.SECURE_SDP,
+                    RfcommStrategy.INSECURE_SDP,
+                    RfcommStrategy.REFLECTION_CH1
+                )
+            }
+        }
+
+        internal fun shouldUseBleOnly(
+            preferredTransport: BluetoothTransportType?,
+            deviceType: Int,
+            displayName: String
+        ): Boolean {
+            if (preferredTransport == BluetoothTransportType.BLE_SERIAL) return true
+            if (isLikelySaramaDevice(displayName)) return false
+            return deviceType == BluetoothDevice.DEVICE_TYPE_LE
+        }
     }
 
     private data class QueuedCommand(
@@ -70,6 +120,7 @@ class BluetoothRelayManager(context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val socketMutex = Mutex()
     private val connectMutex = Mutex()
+    private val inFlightSocket = AtomicReference<BluetoothSocket?>(null)
 
     private var activeSocket: BluetoothSocket? = null
     private var readerJob: Job? = null
@@ -95,7 +146,7 @@ class BluetoothRelayManager(context: Context) {
     private var manualDisconnect = false
 
     @Volatile
-    private var preferInsecureRfcomm = false
+    private var preferredRfcommStrategy: RfcommStrategy = RfcommStrategy.INSECURE_SDP
 
     @Volatile
     private var lastTargetAddress: String? = null
@@ -342,7 +393,7 @@ class BluetoothRelayManager(context: Context) {
             val scanner = adapter.bluetoothLeScanner
             if (scanner != null) {
                 val settings = ScanSettings.Builder()
-                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                    .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
                     .build()
                 scanner.startScan(null, settings, bleScanCallback)
                 bleScanActive = true
@@ -358,22 +409,28 @@ class BluetoothRelayManager(context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun stopScan() {
+    fun stopScan(): Boolean {
         scanTimeoutJob?.cancel()
         scanTimeoutJob = null
+        var stoppedActive = false
         val adapter = bluetoothAdapter
         if (adapter != null && hasScanPermissions()) {
             runCatching {
-                if (adapter.isDiscovering) adapter.cancelDiscovery()
+                if (adapter.isDiscovering) {
+                    adapter.cancelDiscovery()
+                    stoppedActive = true
+                }
             }
             if (bleScanActive) {
                 runCatching {
                     adapter.bluetoothLeScanner?.stopScan(bleScanCallback)
+                    stoppedActive = true
                 }
             }
         }
         bleScanActive = false
         _isScanning.value = false
+        return stoppedActive
     }
 
     @SuppressLint("MissingPermission")
@@ -426,12 +483,30 @@ class BluetoothRelayManager(context: Context) {
         displayName: String,
         autoSyncOnConnect: Boolean = true,
         retryOnFailure: Boolean = false,
-        preferredTransport: BluetoothTransportType? = null
+        preferredTransport: BluetoothTransportType? = null,
+        isBackgroundProbe: Boolean = false
     ): Result<Unit> {
-        stopScan()
-        cancelReconnect()
-        manualDisconnect = false
-        val result = connectInternal(address, displayName, autoSyncOnConnect, preferredTransport)
+        if (isBackgroundProbe) {
+            if (_connectionState.value is ConnectionState.Connected) {
+                return Result.success(Unit)
+            }
+            if (_isScanning.value || manualDisconnect) {
+                return Result.failure(IOException("Probe Bluetooth ditunda"))
+            }
+        }
+        val stoppedScan = if (isBackgroundProbe) false else stopScan()
+        if (!isBackgroundProbe) {
+            cancelReconnect()
+            manualDisconnect = false
+        }
+        val result = connectInternal(
+            address = address,
+            displayName = displayName,
+            autoSyncOnConnect = autoSyncOnConnect,
+            preferredTransport = preferredTransport,
+            hadActiveScan = stoppedScan,
+            isBackgroundProbe = isBackgroundProbe
+        )
         if (result.isFailure && retryOnFailure && !manualDisconnect && isBluetoothEnabled() && hasRequiredPermissions()) {
             scheduleAutoReconnect(address, displayName, preferredTransport, immediateFirstAttempt = false)
         }
@@ -443,53 +518,80 @@ class BluetoothRelayManager(context: Context) {
         address: String,
         displayName: String,
         autoSyncOnConnect: Boolean,
-        preferredTransport: BluetoothTransportType?
+        preferredTransport: BluetoothTransportType?,
+        hadActiveScan: Boolean = false,
+        isBackgroundProbe: Boolean = false
     ): Result<Unit> = withContext(Dispatchers.IO) {
         connectMutex.withLock {
+            if (isBackgroundProbe) {
+                if (_connectionState.value is ConnectionState.Connected) {
+                    return@withLock Result.success(Unit)
+                }
+                if (_isScanning.value || manualDisconnect) {
+                    return@withLock Result.failure(IOException("Probe Bluetooth ditunda"))
+                }
+            }
             if (!hasRequiredPermissions()) {
                 val err = "Izin Bluetooth belum diberikan"
-                _connectionState.value = ConnectionState.Error(err)
+                if (!isBackgroundProbe) {
+                    _connectionState.value = ConnectionState.Error(err)
+                }
                 return@withLock Result.failure(SecurityException(err))
             }
 
             val adapter = bluetoothAdapter
             if (adapter == null) {
                 val err = "Ponsel ini tidak mendukung Bluetooth"
-                _connectionState.value = ConnectionState.Error(err)
+                if (!isBackgroundProbe) {
+                    _connectionState.value = ConnectionState.Error(err)
+                }
                 return@withLock Result.failure(IllegalStateException(err))
             }
 
             if (!adapter.isEnabled) {
                 val err = "Bluetooth ponsel sedang nonaktif"
-                _connectionState.value = ConnectionState.Error(err)
+                if (!isBackgroundProbe) {
+                    _connectionState.value = ConnectionState.Error(err)
+                }
                 return@withLock Result.failure(IllegalStateException(err))
             }
 
+            if (!address.equals(lastTargetAddress, ignoreCase = true)) {
+                preferredRfcommStrategy = RfcommStrategy.INSECURE_SDP
+            }
             lastTargetAddress = address
             lastTargetName = displayName
             lastTargetTransport = preferredTransport
             teardownSession()
-            _connectionState.value = ConnectionState.Connecting(displayName)
+            if (!isBackgroundProbe) {
+                _connectionState.value = ConnectionState.Connecting(displayName)
+            }
 
             return@withLock try {
                 val device = adapter.getRemoteDevice(address)
-                safeCancelDiscovery(adapter)
+                val canceledDiscovery = safeCancelDiscovery(adapter)
+                if (hadActiveScan || canceledDiscovery) {
+                    delay(POST_SCAN_SETTLE_MS)
+                }
 
-                val useBleOnly = preferredTransport == BluetoothTransportType.BLE_SERIAL ||
-                    device.type == BluetoothDevice.DEVICE_TYPE_LE
+                val useBleOnly = shouldUseBleOnly(preferredTransport, device.type, displayName)
 
                 if (useBleOnly) {
                     val bleRes = bleClient.connect(device)
                     if (bleRes.isFailure) throw bleRes.exceptionOrNull() ?: IOException("Gagal terhubung lewat BLE")
                     startBleWriterLoop()
                 } else {
-                    val rfcommAttempt = runCatching { openRfcommSocketFast(device) }
+                    val rfcommAttempt = runCatching {
+                        openRfcommSocketFast(device, isBackgroundProbe = isBackgroundProbe)
+                    }
                     if (rfcommAttempt.isSuccess) {
                         val socket = rfcommAttempt.getOrThrow()
                         socketMutex.withLock { activeSocket = socket }
                         startRfcommSessionLoops(socket)
+                    } else if (rfcommAttempt.exceptionOrNull() is CancellationException) {
+                        throw rfcommAttempt.exceptionOrNull() as CancellationException
                     } else if (preferredTransport == BluetoothTransportType.DUAL ||
-                        device.type == BluetoothDevice.DEVICE_TYPE_DUAL
+                        (!isLikelySaramaDevice(displayName) && device.type == BluetoothDevice.DEVICE_TYPE_DUAL)
                     ) {
                         val bleFallback = bleClient.connect(device)
                         if (bleFallback.isFailure) {
@@ -514,58 +616,112 @@ class BluetoothRelayManager(context: Context) {
 
                 Result.success(Unit)
             } catch (e: CancellationException) {
-                teardownSession()
+                withContext(NonCancellable) {
+                    teardownSession()
+                    if (_connectionState.value is ConnectionState.Connecting) {
+                        _connectionState.value = ConnectionState.Disconnected
+                    }
+                }
                 throw e
             } catch (e: SecurityException) {
                 teardownSession()
                 val msg = "Izin Bluetooth ditolak"
-                _connectionState.value = ConnectionState.Error(msg)
+                _connectionState.value = if (isBackgroundProbe) {
+                    ConnectionState.Disconnected
+                } else {
+                    ConnectionState.Error(msg)
+                }
                 Result.failure(e)
             } catch (e: IllegalArgumentException) {
                 teardownSession()
                 val msg = "Alamat Bluetooth tidak valid"
-                _connectionState.value = ConnectionState.Error(msg)
+                _connectionState.value = if (isBackgroundProbe) {
+                    ConnectionState.Disconnected
+                } else {
+                    ConnectionState.Error(msg)
+                }
                 Result.failure(e)
             } catch (e: Exception) {
                 teardownSession()
                 val msg = e.message?.takeIf { it.isNotBlank() && it.contains("BLE", ignoreCase = true) }
-                    ?: "Tidak dapat terhubung ke $displayName. Pastikan perangkat menyala, dekat, dan terpasang (PIN: ${FirmwareSpec.BT_DEFAULT_PIN})."
-                _connectionState.value = ConnectionState.Error(msg)
+                    ?: "Tidak dapat terhubung ke $displayName. Pastikan alat menyala & tidak terhubung ke HP lain. Jika gagal terus, Lupakan (Unpair) di Pengaturan Bluetooth lalu hubungkan ulang (PIN: ${FirmwareSpec.BT_DEFAULT_PIN})."
+                _connectionState.value = if (isBackgroundProbe) {
+                    ConnectionState.Disconnected
+                } else {
+                    ConnectionState.Error(msg)
+                }
                 Result.failure(IOException(msg, e))
             }
         }
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun openRfcommSocketFast(device: BluetoothDevice): BluetoothSocket {
+    private suspend fun openRfcommSocketFast(
+        device: BluetoothDevice,
+        isBackgroundProbe: Boolean
+    ): BluetoothSocket {
         val isBonded = runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
-        val timeoutMs = if (isBonded) CONNECT_TIMEOUT_MS else PAIR_CONNECT_TIMEOUT_MS
-
-        if (isBonded && preferInsecureRfcomm) {
-            val insecureFirst = runCatching {
-                val socket = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
-                connectSocketWithTimeout(socket, timeoutMs)
-                socket
-            }
-            if (insecureFirst.isSuccess) return insecureFirst.getOrThrow()
-
-            val secureFallback = device.createRfcommSocketToServiceRecord(SPP_UUID)
-            connectSocketWithTimeout(secureFallback, timeoutMs)
-            preferInsecureRfcomm = false
-            return secureFallback
-        } else {
-            val secureFirst = runCatching {
-                val socket = device.createRfcommSocketToServiceRecord(SPP_UUID)
-                connectSocketWithTimeout(socket, timeoutMs)
-                socket
-            }
-            if (secureFirst.isSuccess) return secureFirst.getOrThrow()
-
-            val insecureFallback = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
-            connectSocketWithTimeout(insecureFallback, timeoutMs)
-            preferInsecureRfcomm = true
-            return insecureFallback
+        val timeoutMs = when {
+            isBackgroundProbe -> PROBE_CONNECT_TIMEOUT_MS
+            isBonded -> CONNECT_TIMEOUT_MS
+            else -> PAIR_CONNECT_TIMEOUT_MS
         }
+
+        val strategies = buildRfcommAttemptOrder(
+            isBonded = isBonded,
+            preferred = preferredRfcommStrategy,
+            isBackgroundProbe = isBackgroundProbe
+        )
+        var lastError: Exception? = null
+
+        for ((index, strategy) in strategies.withIndex()) {
+            if (index > 0) {
+                if (manualDisconnect) {
+                    throw CancellationException("Koneksi Bluetooth dibatalkan")
+                }
+                delay(RETRY_SOCKET_GAP_MS)
+            }
+
+            try {
+                val socket = createRfcommSocketForStrategy(device, strategy)
+                connectSocketWithTimeout(socket, timeoutMs)
+                preferredRfcommStrategy = strategy
+                return socket
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+
+        throw lastError ?: IOException("Koneksi Bluetooth Serial gagal")
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun createRfcommSocketForStrategy(
+        device: BluetoothDevice,
+        strategy: RfcommStrategy
+    ): BluetoothSocket {
+        return when (strategy) {
+            RfcommStrategy.INSECURE_SDP -> device.createInsecureRfcommSocketToServiceRecord(SPP_UUID)
+            RfcommStrategy.SECURE_SDP -> device.createRfcommSocketToServiceRecord(SPP_UUID)
+            RfcommStrategy.REFLECTION_CH1 -> createReflectionRfcommSocket(device, channel = 1)
+        }
+    }
+
+    @SuppressLint("MissingPermission", "DiscouragedPrivateApi")
+    private fun createReflectionRfcommSocket(
+        device: BluetoothDevice,
+        channel: Int
+    ): BluetoothSocket {
+        val insecureResult = runCatching {
+            val method = device.javaClass.getMethod("createInsecureRfcommSocket", Int::class.javaPrimitiveType)
+            method.invoke(device, channel) as BluetoothSocket
+        }
+        if (insecureResult.isSuccess) return insecureResult.getOrThrow()
+
+        val secureMethod = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+        return secureMethod.invoke(device, channel) as BluetoothSocket
     }
 
     @SuppressLint("MissingPermission")
@@ -573,24 +729,67 @@ class BluetoothRelayManager(context: Context) {
         socket: BluetoothSocket,
         timeoutMs: Long = CONNECT_TIMEOUT_MS
     ) {
-        try {
-            withTimeout(timeoutMs) {
-                socket.connect()
+        val finished = AtomicBoolean(false)
+        val timedOut = AtomicBoolean(false)
+        val callerJob = coroutineContext[Job]
+
+        val cancelHandle = callerJob?.invokeOnCompletion { cause ->
+            if (cause != null && finished.compareAndSet(false, true)) {
+                runCatching { socket.close() }
             }
-        } catch (e: Exception) {
+        }
+
+        val watchdog = scope.launch {
+            delay(timeoutMs)
+            if (finished.compareAndSet(false, true)) {
+                timedOut.set(true)
+                runCatching { socket.close() }
+            }
+        }
+
+        inFlightSocket.set(socket)
+        try {
+            socket.connect()
+            if (!finished.compareAndSet(false, true)) {
+                runCatching { socket.close() }
+                if (timedOut.get()) {
+                    throw IOException("Waktu koneksi Bluetooth habis (${timeoutMs / 1000L} detik)")
+                }
+                throw CancellationException("Koneksi Bluetooth dibatalkan")
+            }
+        } catch (e: CancellationException) {
+            finished.set(true)
             runCatching { socket.close() }
             throw e
+        } catch (e: Exception) {
+            val wasTimeout = timedOut.get()
+            finished.set(true)
+            runCatching { socket.close() }
+            if (wasTimeout) {
+                throw IOException("Waktu koneksi Bluetooth habis (${timeoutMs / 1000L} detik)", e)
+            }
+            if (callerJob?.isActive == false) {
+                throw CancellationException("Koneksi Bluetooth dibatalkan").also { it.initCause(e) }
+            }
+            throw e
+        } finally {
+            inFlightSocket.compareAndSet(socket, null)
+            watchdog.cancel()
+            cancelHandle?.dispose()
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun safeCancelDiscovery(adapter: BluetoothAdapter) {
-        try {
+    private fun safeCancelDiscovery(adapter: BluetoothAdapter): Boolean {
+        return try {
             if (hasScanPermissions() && adapter.isDiscovering) {
                 adapter.cancelDiscovery()
+                true
+            } else {
+                false
             }
         } catch (_: SecurityException) {
-            // Non-fatal
+            false
         }
     }
 
@@ -786,6 +985,10 @@ class BluetoothRelayManager(context: Context) {
         }
     }
 
+    fun stopAutoReconnect() {
+        cancelReconnect()
+    }
+
     private fun cancelReconnect() {
         reconnectJob?.cancel()
         reconnectJob = null
@@ -795,6 +998,9 @@ class BluetoothRelayManager(context: Context) {
         manualDisconnect = true
         stopScan()
         cancelReconnect()
+        inFlightSocket.getAndSet(null)?.let { socket ->
+            runCatching { socket.close() }
+        }
         teardownSession()
         _connectionState.value = ConnectionState.Disconnected
     }
@@ -825,6 +1031,9 @@ class BluetoothRelayManager(context: Context) {
         manualDisconnect = true
         stopScan()
         cancelReconnect()
+        inFlightSocket.getAndSet(null)?.let { socket ->
+            runCatching { socket.close() }
+        }
         if (adapterReceiverRegistered) {
             runCatching { appContext.unregisterReceiver(adapterStateReceiver) }
             adapterReceiverRegistered = false
@@ -842,12 +1051,6 @@ class BluetoothRelayManager(context: Context) {
         BluetoothDevice.DEVICE_TYPE_DUAL -> BluetoothTransportType.DUAL
         else -> BluetoothTransportType.CLASSIC_SPP
     }
-
-    private fun isLikelySaramaDevice(name: String): Boolean =
-        name.contains("sarama", ignoreCase = true) ||
-            name.contains("smartswitch", ignoreCase = true) ||
-            name.contains("saklar", ignoreCase = true) ||
-            name.contains("esp32", ignoreCase = true)
 
     private fun extractBluetoothDevice(intent: Intent): BluetoothDevice? {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

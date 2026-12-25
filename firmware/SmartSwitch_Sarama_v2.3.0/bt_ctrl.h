@@ -4,6 +4,7 @@
 
 void startBT(const char* pin);
 void readBT();
+bool isBtClientConnected();
 void sendBtStatus(uint8_t i);
 void sendBtLine(const char* line);
 void sendBtLineFlush(const char* line);

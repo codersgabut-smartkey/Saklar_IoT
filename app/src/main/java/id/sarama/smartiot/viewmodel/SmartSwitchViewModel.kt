@@ -131,6 +131,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     private var cloudPollJob: Job? = null
     private var sequencingIndicatorJob: Job? = null
     private var autoConnectJob: Job? = null
+    private var manualConnectJob: Job? = null
     private var autoFallbackJob: Job? = null
     private var btReturnProbeJob: Job? = null
     private var appUpdatePollJob: Job? = null
@@ -608,14 +609,16 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 ) {
                     break
                 }
-                if (cur.btConnectionState !is ConnectionState.Connected &&
+                if (!cur.isBtScanning &&
+                    cur.btConnectionState !is ConnectionState.Connected &&
                     cur.btConnectionState !is ConnectionState.Connecting
                 ) {
                     val res = btManager.connect(
                         address = cur.lastBtAddress,
                         displayName = cur.lastBtName.ifBlank { cur.lastBtAddress },
                         autoSyncOnConnect = true,
-                        retryOnFailure = false
+                        retryOnFailure = false,
+                        isBackgroundProbe = true
                     )
                     if (res.isSuccess) break
                 }
@@ -630,6 +633,9 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     private fun switchModeAutomatically(target: ControlMode, reason: String) {
+        if (target == ControlMode.CLOUD) {
+            btManager.stopAutoReconnect()
+        }
         viewModelScope.launch {
             settingsRepository.setControlMode(target)
             appendLog(LogDirection.SYS, "AUTO", reason)
@@ -677,6 +683,8 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         val target = _uiState.value.devices.firstOrNull { it.id == deviceId } ?: return
         if (target.id == _uiState.value.activeDeviceId) return
         userManuallyDisconnectedBt = false
+        manualConnectJob?.cancel()
+        autoConnectJob?.cancel()
         autoFallbackJob?.cancel()
         stopBtReturnProbe()
         _uiState.update { it.copy(manualModeOverride = false) }
@@ -692,6 +700,9 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         val cleanName = name.trim().ifBlank { "Modul ${_uiState.value.devices.size + 1}" }
         val newId = "dev_${System.currentTimeMillis()}"
         val newDevice = DeviceProfile(id = newId, name = cleanName)
+        manualConnectJob?.cancel()
+        autoConnectJob?.cancel()
+        stopBtReturnProbe()
         viewModelScope.launch {
             btManager.disconnect()
             val updated = _uiState.value.devices + newDevice
@@ -719,9 +730,15 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             _snackbarMessages.tryEmit("Minimal 1 modul harus tersimpan")
             return
         }
+        val deletingActive = _uiState.value.activeDeviceId == deviceId
+        if (deletingActive) {
+            manualConnectJob?.cancel()
+            autoConnectJob?.cancel()
+            stopBtReturnProbe()
+        }
         viewModelScope.launch {
             val updated = current.filterNot { it.id == deviceId }
-            val nextActive = if (_uiState.value.activeDeviceId == deviceId) {
+            val nextActive = if (deletingActive) {
                 btManager.disconnect()
                 updated.first().id
             } else {
@@ -782,9 +799,12 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     fun connectBluetoothDevice(device: BluetoothDeviceInfo) {
         userManuallyDisconnectedBt = false
+        manualConnectJob?.cancel()
         autoConnectJob?.cancel()
+        autoFallbackJob?.cancel()
+        stopBtReturnProbe()
         btManager.stopScan()
-        viewModelScope.launch {
+        manualConnectJob = viewModelScope.launch {
             settingsRepository.saveLastBtDevice(device.address, device.name)
             val result = btManager.connect(
                 address = device.address,
@@ -817,7 +837,9 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     fun disconnectBluetooth() {
         userManuallyDisconnectedBt = true
+        manualConnectJob?.cancel()
         autoConnectJob?.cancel()
+        stopBtReturnProbe()
         viewModelScope.launch {
             btManager.disconnect()
             appendLog(LogDirection.SYS, "BT", "Koneksi Bluetooth diputus")
@@ -827,7 +849,9 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
 
     fun forgetSavedBluetoothDevice() {
         userManuallyDisconnectedBt = true
+        manualConnectJob?.cancel()
         autoConnectJob?.cancel()
+        stopBtReturnProbe()
         viewModelScope.launch {
             btManager.disconnect()
             settingsRepository.clearLastBtDevice()

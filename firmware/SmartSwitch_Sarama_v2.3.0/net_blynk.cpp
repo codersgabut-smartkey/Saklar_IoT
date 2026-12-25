@@ -215,6 +215,7 @@ void handleWiFi() {
 
   static uint32_t lastWifiRetry = 0;
   static uint32_t lastBlynkRetry = 0;
+  static uint32_t wifiBackoffMs = WIFI_RETRY_INTERVAL_MS;
   static uint32_t blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
   static bool wifiFailActive = false;
   static uint32_t failStart = 0;
@@ -222,15 +223,20 @@ void handleWiFi() {
 
   if (WiFi.status() != WL_CONNECTED) {
     wifiConnectedFlag = false;
+    const bool btBusy = isBtClientConnected();
 
     if (!wifiFailActive) {
       wifiFailActive = true;
       failStart = now;
     }
 
-    if ((now - failStart) >= WIFI_FAIL_RESTART_MS) {
+    if (btBusy) {
+      // Tunda reset driver Wi-Fi saat sesi Bluetooth aktif agar koneksi lokal tidak terputus
+      failStart = now;
+    } else if ((now - failStart) >= WIFI_FAIL_RESTART_MS) {
       failStart = now;
       lastWifiRetry = now;
+      wifiBackoffMs = WIFI_RETRY_INTERVAL_MS;
       resetNetworkOtaIp();
       Serial.println("[WiFi] 10 menit terputus -> reset driver WiFi (Bluetooth & saklar tetap aktif)...");
       esp_task_wdt_reset();
@@ -249,17 +255,27 @@ void handleWiFi() {
       return;
     }
 
-    if ((now - lastWifiRetry) >= WIFI_RETRY_INTERVAL_MS) {
+    uint32_t effectiveWifiRetryMs = btBusy
+      ? max(wifiBackoffMs, (uint32_t)WIFI_RETRY_BT_ACTIVE_MS)
+      : wifiBackoffMs;
+    if ((now - lastWifiRetry) >= effectiveWifiRetryMs) {
       lastWifiRetry = now;
-      Serial.println("Retry WiFi...");
+      Serial.printf("Retry WiFi (interval=%lus%s)...\n",
+                    (unsigned long)(effectiveWifiRetryMs / 1000UL),
+                    btBusy ? ", BT aktif" : "");
       WiFi.disconnect(false);
       WiFi.begin(ssid, pass);
+      if (wifiBackoffMs < WIFI_RETRY_MAX_MS) {
+        wifiBackoffMs = min((uint32_t)(wifiBackoffMs * 2U), (uint32_t)WIFI_RETRY_MAX_MS);
+      }
     }
     return;
   }
 
   wifiFailActive = false;
   failStart = 0;
+  wifiBackoffMs = WIFI_RETRY_INTERVAL_MS;
+  lastWifiRetry = now;
   wifiConnectedFlag = true;
 
   startOrRefreshNetworkOta(WiFi.localIP());
