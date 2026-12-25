@@ -3,6 +3,7 @@ package id.sarama.smartiot.viewmodel
 import android.app.Application
 import id.sarama.smartiot.data.DailyScheduleAlarmScheduler
 import id.sarama.smartiot.data.DeviceScheduleSyncClient
+import id.sarama.smartiot.data.PersistedChannelTimer
 import id.sarama.smartiot.data.SettingsRepository
 import id.sarama.smartiot.model.ChannelTimer
 import id.sarama.smartiot.model.ConnectionState
@@ -32,12 +33,16 @@ internal class AutomationController(
     private val settingsRepository: SettingsRepository,
     private val scheduleSyncClient: DeviceScheduleSyncClient,
     private val sendSingleRelayCommand: suspend (Int, Boolean) -> Boolean,
+    private val sendRelayForDevice: suspend (String, Int, Boolean) -> Boolean,
     private val setAllRelays: (Boolean) -> Unit,
     private val appendLog: (LogDirection, String, String) -> Unit,
     private val emitSnackbar: (String) -> Unit
 ) {
-    private val timerJobs = ConcurrentHashMap<Int, Job>()
+    private val timerJobs = ConcurrentHashMap<String, Job>()
+    private val activeDeviceTimers = ConcurrentHashMap<String, PersistedChannelTimer>()
     private val lastScheduleTriggerDay = ConcurrentHashMap<String, String>()
+
+    private fun timerKey(deviceId: String, channelIndex: Int): String = "$deviceId:$channelIndex"
 
     fun executeScene(scene: SmartScene) {
         val state = uiState.value
@@ -52,6 +57,10 @@ internal class AutomationController(
         }
         if (state.controlMode == ControlMode.CLOUD && state.blynkToken.isBlank()) {
             emitSnackbar("Masukkan Kunci Akses Blynk di menu Koneksi terlebih dahulu")
+            return
+        }
+        if (state.controlMode == ControlMode.CLOUD && state.cloudHardwareOnline == false) {
+            emitSnackbar("Perangkat di rumah sedang offline. Periksa listrik atau Wi-Fi alat.")
             return
         }
 
@@ -116,36 +125,66 @@ internal class AutomationController(
 
     fun setChannelTimer(channelIndex: Int, durationMinutes: Int, targetOn: Boolean) {
         if (channelIndex !in 0 until FirmwareSpec.RELAY_COUNT || durationMinutes <= 0) return
-        val totalSeconds = durationMinutes * 60
-        cancelChannelTimer(channelIndex, silent = true)
+        val targetDeviceId = uiState.value.activeDeviceId
+        val triggerAtMillis = System.currentTimeMillis() + durationMinutes * 60_000L
+        val persisted = PersistedChannelTimer(
+            deviceId = targetDeviceId,
+            channelIndex = channelIndex,
+            targetOn = targetOn,
+            triggerAtMillis = triggerAtMillis
+        )
+        cancelChannelTimer(channelIndex, silent = true, deviceId = targetDeviceId)
 
         val channelName = uiState.value.channels.getOrNull(channelIndex)?.name ?: "Saklar ${channelIndex + 1}"
         val actionWord = if (targetOn) "Nyala" else "Mati"
+        DailyScheduleAlarmScheduler.saveChannelTimer(app, persisted)
         appendLog(LogDirection.SYS, "PEWAKTU", "$channelName -> Otomatis $actionWord dalam ${durationMinutes}m")
         emitSnackbar("Pewaktu $channelName: Otomatis $actionWord dalam $durationMinutes menit")
+        launchTimerJob(persisted, channelName)
+    }
 
-        timerJobs[channelIndex] = scope.launch {
-            for (secLeft in totalSeconds downTo 1) {
-                uiState.update { state ->
-                    state.copy(
-                        activeTimers = state.activeTimers + (
-                            channelIndex to ChannelTimer(
-                                channelIndex = channelIndex,
-                                targetOn = targetOn,
-                                remainingSeconds = secLeft
+    private fun launchTimerJob(timer: PersistedChannelTimer, channelName: String) {
+        val key = timerKey(timer.deviceId, timer.channelIndex)
+        activeDeviceTimers[key] = timer
+        timerJobs.remove(key)?.cancel()
+        val actionWord = if (timer.targetOn) "Nyala" else "Mati"
+
+        timerJobs[key] = scope.launch {
+            while (isActive) {
+                val remainingSec = ((timer.triggerAtMillis - System.currentTimeMillis() + 999L) / 1000L).toInt()
+                if (remainingSec <= 0) break
+                if (uiState.value.activeDeviceId == timer.deviceId) {
+                    uiState.update { state ->
+                        state.copy(
+                            activeTimers = state.activeTimers + (
+                                timer.channelIndex to ChannelTimer(
+                                    channelIndex = timer.channelIndex,
+                                    targetOn = timer.targetOn,
+                                    remainingSeconds = remainingSec
+                                )
                             )
                         )
-                    )
+                    }
                 }
                 delay(1000L)
             }
 
-            uiState.update { state ->
-                state.copy(activeTimers = state.activeTimers - channelIndex)
+            activeDeviceTimers.remove(key)
+            timerJobs.remove(key)
+            if (uiState.value.activeDeviceId == timer.deviceId) {
+                uiState.update { state ->
+                    state.copy(activeTimers = state.activeTimers - timer.channelIndex)
+                }
             }
-            timerJobs.remove(channelIndex)
 
-            val ok = sendSingleRelayCommand(channelIndex, targetOn)
+            val claimed = DailyScheduleAlarmScheduler.consumeChannelTimer(app, timer.deviceId, timer.channelIndex)
+            if (!claimed) return@launch
+
+            val ok = if (uiState.value.activeDeviceId == timer.deviceId) {
+                sendSingleRelayCommand(timer.channelIndex, timer.targetOn)
+            } else {
+                sendRelayForDevice(timer.deviceId, timer.channelIndex, timer.targetOn)
+            }
             if (ok) {
                 appendLog(LogDirection.SYS, "PEWAKTU", "Pewaktu selesai: $channelName -> $actionWord")
                 emitSnackbar("Pewaktu selesai: $channelName diatur $actionWord")
@@ -156,14 +195,71 @@ internal class AutomationController(
         }
     }
 
-    fun cancelChannelTimer(channelIndex: Int, silent: Boolean = false) {
-        timerJobs.remove(channelIndex)?.cancel()
-        uiState.update { state ->
-            state.copy(activeTimers = state.activeTimers - channelIndex)
+    fun cancelChannelTimer(
+        channelIndex: Int,
+        silent: Boolean = false,
+        deviceId: String = uiState.value.activeDeviceId
+    ) {
+        val key = timerKey(deviceId, channelIndex)
+        timerJobs.remove(key)?.cancel()
+        activeDeviceTimers.remove(key)
+        DailyScheduleAlarmScheduler.removeChannelTimer(app, deviceId, channelIndex)
+        if (uiState.value.activeDeviceId == deviceId) {
+            uiState.update { state ->
+                state.copy(activeTimers = state.activeTimers - channelIndex)
+            }
         }
         if (!silent) {
             emitSnackbar("Pewaktu Saklar ${channelIndex + 1} dibatalkan")
         }
+    }
+
+    fun syncTimersUiForActiveDevice(deviceId: String) {
+        val now = System.currentTimeMillis()
+        val rebuilt = mutableMapOf<Int, ChannelTimer>()
+        for (timer in activeDeviceTimers.values) {
+            if (timer.deviceId != deviceId) continue
+            val remainingSec = ((timer.triggerAtMillis - now + 999L) / 1000L).toInt()
+            if (remainingSec > 0) {
+                rebuilt[timer.channelIndex] = ChannelTimer(
+                    channelIndex = timer.channelIndex,
+                    targetOn = timer.targetOn,
+                    remainingSeconds = remainingSec
+                )
+            }
+        }
+        uiState.update { it.copy(activeTimers = rebuilt) }
+    }
+
+    fun restorePersistedTimers() {
+        val persisted = DailyScheduleAlarmScheduler.loadPersistedTimers(app)
+        if (persisted.isEmpty()) return
+        val now = System.currentTimeMillis()
+        for (timer in persisted) {
+            val chName = if (uiState.value.activeDeviceId == timer.deviceId) {
+                uiState.value.channels.getOrNull(timer.channelIndex)?.name
+                    ?: "Saklar ${timer.channelIndex + 1}"
+            } else {
+                "Saklar ${timer.channelIndex + 1}"
+            }
+            if (timer.triggerAtMillis <= now) {
+                if (DailyScheduleAlarmScheduler.consumeChannelTimer(app, timer.deviceId, timer.channelIndex)) {
+                    scope.launch {
+                        val ok = if (uiState.value.activeDeviceId == timer.deviceId) {
+                            sendSingleRelayCommand(timer.channelIndex, timer.targetOn)
+                        } else {
+                            sendRelayForDevice(timer.deviceId, timer.channelIndex, timer.targetOn)
+                        }
+                        if (ok) {
+                            appendLog(LogDirection.SYS, "PEWAKTU", "Pewaktu tertunda dieksekusi: $chName")
+                        }
+                    }
+                }
+            } else {
+                launchTimerJob(timer, chName)
+            }
+        }
+        syncTimersUiForActiveDevice(uiState.value.activeDeviceId)
     }
 
     fun saveDailySchedule(schedule: DailySchedule) {

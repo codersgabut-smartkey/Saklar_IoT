@@ -104,6 +104,7 @@ fun ControlDashboardScreen(
     onRenameDevice: (String, String) -> Unit = { _, _ -> },
     onDeleteDevice: (String) -> Unit = {},
     onCycleStylePreset: () -> Unit = {},
+    onResumeAutoSwitch: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -186,7 +187,8 @@ fun ControlDashboardScreen(
                 onCycleStylePreset = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onCycleStylePreset()
-                }
+                },
+                onResumeAutoSwitch = onResumeAutoSwitch
             )
 
             ConnectionAlertBanner(
@@ -195,7 +197,8 @@ fun ControlDashboardScreen(
                 actionLabel = if (canQuickReconnectBt) "Sambungkan" else "Koneksi",
                 onAction = {
                     if (canQuickReconnectBt) onReconnectLastBt() else onOpenConnect()
-                }
+                },
+                cloudHardwareOnline = state.cloudHardwareOnline
             )
 
             if (showDeviceSwitcher) {
@@ -234,7 +237,8 @@ fun ControlDashboardScreen(
             )
 
             // 8-Channel Relay Grid adapted to selected visual style preset
-            val isOffline = !state.isActiveTransportConnected
+            val isOffline = !state.isActiveTransportConnected ||
+                (isBlynkMode && state.cloudHardwareOnline == false)
             val hasActiveRelays = state.activeRelayCount > 0 && !isOffline
             val activeBreathePhase: Float
             val activeOrbitDeg: Float

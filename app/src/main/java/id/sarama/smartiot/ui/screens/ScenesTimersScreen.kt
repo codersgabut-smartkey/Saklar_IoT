@@ -212,7 +212,8 @@ fun ScenesTimersScreen(
                     connectionState = state.activeConnectionState,
                     controlMode = state.controlMode,
                     actionLabel = "Koneksi",
-                    onAction = onOpenConnect
+                    onAction = onOpenConnect,
+                    cloudHardwareOnline = state.cloudHardwareOnline
                 )
             }
 

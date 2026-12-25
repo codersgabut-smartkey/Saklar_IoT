@@ -71,6 +71,15 @@ class AppUpdateClient(
             .build()
     }
 
+    private val redirectClient: OkHttpClient by lazy {
+        SharedHttpClient.base.newBuilder()
+            .connectTimeout(7, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+    }
+
     suspend fun fetchLatestRelease(): Result<AppReleaseInfo> = withContext(Dispatchers.IO) {
         val tagUrl = "https://api.github.com/repos/$owner/$repo/releases/tags/$releaseTag"
         val latestUrl = "https://api.github.com/repos/$owner/$repo/releases/latest"
@@ -86,7 +95,70 @@ class AppUpdateClient(
             return@withContext fallback
         }
 
+        // Fallback to web redirect when api.github.com is rate-limited (HTTP 403/429) on shared mobile IPs
+        val webRedirect = fetchLatestReleaseViaWebRedirect()
+        if (webRedirect.isSuccess) {
+            return@withContext webRedirect
+        }
+
         primary
+    }
+
+    private fun fetchLatestReleaseViaWebRedirect(): Result<AppReleaseInfo> {
+        val request = Request.Builder()
+            .url("https://github.com/$owner/$repo/releases/latest")
+            .header("User-Agent", "SmartSwitch-Sarama-Android")
+            .header("Cache-Control", "no-cache")
+            .head()
+            .build()
+
+        return try {
+            redirectClient.newCall(request).execute().use { response ->
+                val location = response.header("Location").orEmpty()
+                val parsed = parseLatestRedirectLocation(location)
+                if (parsed != null) {
+                    Result.success(parsed)
+                } else {
+                    Result.failure(IOException("Gagal membaca versi terbaru dari pengalihan GitHub."))
+                }
+            }
+        } catch (e: Exception) {
+            Result.failure(
+                IOException("Tidak dapat terhubung ke server pembaruan. Periksa koneksi internet Anda.", e)
+            )
+        }
+    }
+
+    internal fun parseLatestRedirectLocation(location: String): AppReleaseInfo? {
+        val parsed = location.trim().toHttpUrlOrNull() ?: return null
+        if (!parsed.scheme.equals("https", ignoreCase = true)) return null
+        if (!parsed.host.equals("github.com", ignoreCase = true)) return null
+        val prefix = "/$owner/$repo/releases/tag/"
+        val encodedPath = parsed.encodedPath
+        if (!encodedPath.startsWith(prefix, ignoreCase = true)) return null
+        val tagName = encodedPath.substring(prefix.length).trim().trimEnd('/')
+        if (tagName.isBlank() || tagName.contains('/')) return null
+        val versionName = extractVersionName(tagName, tagName, "")
+        if (parseSemVerParts(versionName) == null) return null
+        val apkFileName = "SmartSwitch-Sarama-release.apk"
+        val apkDownloadUrl = validateOfficialGithubUrl(
+            "https://github.com/$owner/$repo/releases/download/$tagName/$apkFileName"
+        ) ?: return null
+        return AppReleaseInfo(
+            tagName = tagName,
+            title = "Smart Switch Sarama $tagName",
+            versionName = versionName,
+            versionCode = null,
+            apkFileName = apkFileName,
+            apkSizeBytes = 0L,
+            apkDownloadUrl = apkDownloadUrl,
+            releasePageUrl = validateOfficialGithubUrl(location)
+                ?: "https://github.com/$owner/$repo/releases",
+            publishedAtUtc = "",
+            updatedAtEpochMs = 0L,
+            releaseNotes = "Versi terbaru $tagName tersedia.",
+            sha256Digest = null
+        )
     }
 
     private fun fetchReleaseFromEndpoint(url: String): Result<AppReleaseInfo> {
@@ -95,6 +167,7 @@ class AppUpdateClient(
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "SmartSwitch-Sarama-Android")
+            .header("Cache-Control", "no-cache")
             .get()
             .build()
 

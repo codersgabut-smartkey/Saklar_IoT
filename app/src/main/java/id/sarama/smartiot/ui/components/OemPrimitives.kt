@@ -368,9 +368,13 @@ fun ConnectionAlertBanner(
     controlMode: ControlMode,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    cloudHardwareOnline: Boolean? = null,
     modifier: Modifier = Modifier
 ) {
-    val visible = connectionState !is ConnectionState.Connected
+    val isCloudHardwareOffline = controlMode == ControlMode.CLOUD &&
+        connectionState is ConnectionState.Connected &&
+        cloudHardwareOnline == false
+    val visible = connectionState !is ConnectionState.Connected || isCloudHardwareOffline
     val cs = MaterialTheme.colorScheme
     val isDark = LocalOemPalette.current.isDark
 
@@ -383,27 +387,31 @@ fun ConnectionAlertBanner(
         val isConnecting = connectionState is ConnectionState.Connecting
         val isError = connectionState is ConnectionState.Error
         val accent = when {
+            isCloudHardwareOffline -> cs.tertiary
             isError -> cs.error
             isConnecting -> cs.tertiary
             else -> cs.error
         }
         val bg = when {
+            isCloudHardwareOffline -> cs.tertiaryContainer.copy(alpha = if (isDark) 0.56f else 0.78f)
             isError -> cs.errorContainer.copy(alpha = if (isDark) 0.55f else 0.72f)
             isConnecting -> cs.tertiaryContainer.copy(alpha = if (isDark) 0.52f else 0.70f)
             else -> cs.errorContainer.copy(alpha = if (isDark) 0.36f else 0.48f)
         }
         val onAccent = when {
+            isCloudHardwareOffline -> cs.onTertiary
             isError -> cs.onError
             isConnecting -> cs.onTertiary
             else -> cs.onError
         }
-        val title = when (connectionState) {
-            is ConnectionState.Connecting -> if (controlMode == ControlMode.CLOUD) {
+        val title = when {
+            isCloudHardwareOffline -> "Perangkat di Rumah Offline"
+            connectionState is ConnectionState.Connecting -> if (controlMode == ControlMode.CLOUD) {
                 "Menghubungkan ke Blynk…"
             } else {
                 "Menghubungkan Bluetooth…"
             }
-            is ConnectionState.Error -> if (controlMode == ControlMode.CLOUD) {
+            connectionState is ConnectionState.Error -> if (controlMode == ControlMode.CLOUD) {
                 "Koneksi Blynk Bermasalah"
             } else {
                 "Sinyal Bluetooth Terputus"
@@ -414,9 +422,10 @@ fun ConnectionAlertBanner(
                 "Bluetooth Tidak Terhubung"
             }
         }
-        val subtitle = when (connectionState) {
-            is ConnectionState.Connecting -> connectionState.detail.ifBlank { "Mohon tunggu sebentar." }
-            is ConnectionState.Error -> connectionState.message
+        val subtitle = when {
+            isCloudHardwareOffline -> "Server Blynk aktif, tetapi modul ESP32 tidak terhubung ke Wi-Fi/listrik."
+            connectionState is ConnectionState.Connecting -> connectionState.detail.ifBlank { "Mohon tunggu sebentar." }
+            connectionState is ConnectionState.Error -> connectionState.message
             else -> if (controlMode == ControlMode.CLOUD) {
                 "Periksa kunci akses Blynk dan internet ponsel."
             } else {
@@ -424,6 +433,7 @@ fun ConnectionAlertBanner(
             }
         }
         val icon = when {
+            isCloudHardwareOffline -> Icons.Rounded.CloudOff
             isError -> Icons.Rounded.ErrorOutline
             isConnecting -> Icons.Rounded.Sync
             controlMode == ControlMode.CLOUD -> Icons.Rounded.CloudOff

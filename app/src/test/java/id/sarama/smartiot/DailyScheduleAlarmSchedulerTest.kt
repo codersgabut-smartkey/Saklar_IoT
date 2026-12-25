@@ -141,4 +141,26 @@ class DailyScheduleAlarmSchedulerTest {
             DailyScheduleAlarmScheduler.buildTriggerKey("", "sched_a")
         )
     }
+
+    @Test
+    fun persistedChannelTimers_roundTripEncodeDecodePreservesDeviceIdAndFields() {
+        val sample = listOf(
+            id.sarama.smartiot.data.PersistedChannelTimer(
+                deviceId = "dev_1",
+                channelIndex = 0,
+                targetOn = true,
+                triggerAtMillis = 1_760_000_000_000L
+            ),
+            id.sarama.smartiot.data.PersistedChannelTimer(
+                deviceId = "dev_2",
+                channelIndex = 5,
+                targetOn = false,
+                triggerAtMillis = 1_760_000_120_000L
+            )
+        )
+        val encoded = DailyScheduleAlarmScheduler.encodePersistedTimers(sample)
+        val decoded = DailyScheduleAlarmScheduler.decodePersistedTimers("$encoded\nbad\tline\n\n")
+        assertEquals(sample, decoded)
+        assertTrue(DailyScheduleAlarmScheduler.decodePersistedTimers("").isEmpty())
+    }
 }

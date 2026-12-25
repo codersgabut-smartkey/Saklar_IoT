@@ -38,6 +38,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -159,7 +160,8 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
 
     LaunchedEffect(Unit) {
         viewModel.snackbarMessages.collect { message ->
-            snackbarHostState.showSnackbar(message)
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
         }
     }
 
@@ -279,7 +281,8 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                             AppDestination.CONTROL -> ControlDashboardScreen(
                                 state = state,
                                 onModeChange = viewModel::setControlMode,
-                                onCycleStylePreset = { viewModel.setStylePreset(state.stylePreset.next()) },
+                                onCycleStylePreset = { viewModel.setStylePreset(state.stylePreset.next(), showFeedback = true) },
+                                onResumeAutoSwitch = viewModel::resumeSmartAutoSwitch,
                                 onToggleRelay = viewModel::toggleRelay,
                                 onAllOn = { viewModel.setAllRelays(true) },
                                 onAllOff = { viewModel.setAllRelays(false) },
@@ -391,7 +394,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                 else -> ""
             }
             val releaseKey = activeUpdateRelease?.let {
-                "${dialogPhaseKey}_${it.tagName}_${it.versionName}_${it.versionCode}_${it.updatedAtEpochMs}"
+                "${state.appUpdatePromptNonce}_${dialogPhaseKey}_${it.tagName}_${it.versionName}_${it.versionCode}_${it.updatedAtEpochMs}"
             }
             if (activeUpdateRelease != null && releaseKey != null && dismissedUpdateKey != releaseKey) {
                 AppUpdateAvailableDialog(

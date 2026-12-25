@@ -63,6 +63,7 @@ data class SmartSwitchUiState(
     val appVersionName: String = BuildConfig.VERSION_NAME,
     val appVersionCode: Int = BuildConfig.VERSION_CODE,
     val appUpdateState: AppUpdateState = AppUpdateState.Idle,
+    val appUpdatePromptNonce: Int = 0,
     val apState: ApProvisioningState = ApProvisioningState.Idle,
     val consoleLogs: List<ConsoleLogEntry> = emptyList(),
     val devices: List<DeviceProfile> = listOf(DeviceProfile(id = "dev_1", name = "Modul 1")),
@@ -73,6 +74,9 @@ data class SmartSwitchUiState(
 
     val isAutoSwitchActive: Boolean
         get() = smartAutoSwitch && !manualModeOverride && lastBtAddress.isNotBlank() && blynkToken.isNotBlank()
+
+    val isAutoSwitchPausedByManual: Boolean
+        get() = smartAutoSwitch && manualModeOverride && lastBtAddress.isNotBlank() && blynkToken.isNotBlank()
 
     val activeConnectionState: ConnectionState
         get() = when (controlMode) {

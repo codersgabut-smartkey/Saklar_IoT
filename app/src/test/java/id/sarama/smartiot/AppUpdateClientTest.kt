@@ -143,4 +143,23 @@ class AppUpdateClientTest {
         assertFalse(client.verifySha256Match(validHex, "f".repeat(64)))
         assertNull(client.extractSha256Digest("md5:1234"))
     }
+
+    @Test
+    fun parseLatestRedirectLocation_extractsVersionAndValidatesDomain() {
+        val valid = client.parseLatestRedirectLocation(
+            "https://github.com/codersgabut-smartkey/Saklar_IoT/releases/tag/v1.0.30"
+        )
+        assertEquals("v1.0.30", valid?.tagName)
+        assertEquals("1.0.30", valid?.versionName)
+        assertEquals(
+            "https://github.com/codersgabut-smartkey/Saklar_IoT/releases/download/v1.0.30/SmartSwitch-Sarama-release.apk",
+            valid?.apkDownloadUrl
+        )
+        assertTrue(client.isUpdateAvailable(valid!!, currentVersionCode = 30, currentVersionName = "1.0.29"))
+        assertFalse(client.isUpdateAvailable(valid, currentVersionCode = 31, currentVersionName = "1.0.30"))
+
+        assertNull(client.parseLatestRedirectLocation("https://github.com/codersgabut-smartkey/Saklar_IoT/releases/tag/latest-fw"))
+        assertNull(client.parseLatestRedirectLocation("http://github.com/codersgabut-smartkey/Saklar_IoT/releases/tag/v1.0.30"))
+        assertNull(client.parseLatestRedirectLocation("https://evil.example.com/codersgabut-smartkey/Saklar_IoT/releases/tag/v1.0.30"))
+    }
 }

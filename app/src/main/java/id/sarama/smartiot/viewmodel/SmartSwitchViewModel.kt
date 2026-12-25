@@ -107,6 +107,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             settingsRepository = settingsRepository,
             scheduleSyncClient = scheduleSyncClient,
             sendSingleRelayCommand = ::sendSingleRelayCommand,
+            sendRelayForDevice = ::sendRelayForDevice,
             setAllRelays = ::setAllRelays,
             appendLog = ::appendLog,
             emitSnackbar = { msg -> _snackbarMessages.tryEmit(msg) }
@@ -132,6 +133,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     private var autoConnectJob: Job? = null
     private var autoFallbackJob: Job? = null
     private var btReturnProbeJob: Job? = null
+    private var appUpdatePollJob: Job? = null
     private var userManuallyDisconnectedBt = false
     @Volatile
     private var manualIpQueryPending = false
@@ -154,6 +156,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             "Konsol ${FirmwareSpec.PROJECT_NAME} siap (App v${BuildConfig.VERSION_NAME})"
         )
         checkForAppUpdate(manual = false)
+        automationController.restorePersistedTimers()
         automationController.startDailyScheduleChecker()
     }
 
@@ -209,21 +212,28 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             _uiState.value.pairedDevices
         }
 
+        val deviceChanged = previousDeviceId != prefs.activeDeviceId
+        if (deviceChanged) {
+            localOverrideUntilMs.fill(0L)
+            mutationCounter.incrementAndGet()
+        }
+
         _uiState.update { state ->
             val updatedChannels = state.channels.mapIndexed { idx, existing ->
                 val cfg = prefs.channelConfigs.getOrNull(idx)
+                val base = if (deviceChanged) existing.copy(isOn = false) else existing
                 if (cfg != null) {
-                    existing.copy(name = cfg.name, iconType = cfg.iconType, room = cfg.room)
+                    base.copy(name = cfg.name, iconType = cfg.iconType, room = cfg.room)
                 } else {
-                    existing
+                    base
                 }
             }
-            val deviceChanged = previousDeviceId != prefs.activeDeviceId
             state.copy(
                 controlMode = prefs.controlMode,
                 themeMode = prefs.themeMode,
                 stylePreset = prefs.stylePreset,
                 smartAutoSwitch = prefs.smartAutoSwitch,
+                manualModeOverride = if (deviceChanged) false else state.manualModeOverride,
                 blynkToken = prefs.blynkToken,
                 blynkHost = prefs.blynkHost,
                 lastBtAddress = prefs.lastBtAddress,
@@ -237,6 +247,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                     state.detectedFirmwareVersion ?: prefs.lastFirmwareVersion.takeIf { it.isNotBlank() }
                 },
                 firmwareCloudState = if (deviceChanged) FirmwareCloudUpdateState.Idle else state.firmwareCloudState,
+                cloudConnectionState = if (deviceChanged) ConnectionState.Disconnected else state.cloudConnectionState,
                 cloudHardwareOnline = if (deviceChanged) null else state.cloudHardwareOnline,
                 devices = prefs.devices,
                 activeDeviceId = prefs.activeDeviceId,
@@ -247,12 +258,17 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             )
         }
 
+        if (deviceChanged) {
+            automationController.syncTimersUiForActiveDevice(prefs.activeDeviceId)
+        }
+
         DailyScheduleAlarmScheduler.syncAllDevices(getApplication(), prefs.devices)
 
         if (prefs.controlMode == ControlMode.CLOUD) {
             if (previousMode != ControlMode.CLOUD ||
                 previousToken != prefs.blynkToken ||
-                previousHost != prefs.blynkHost
+                previousHost != prefs.blynkHost ||
+                deviceChanged
             ) {
                 restartCloudPolling()
             }
@@ -397,6 +413,9 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         isAppInForeground = inForeground
         if (inForeground) {
             refreshBluetoothEnvironment()
+            appUpdateController.onAppResumed()
+            checkForAppUpdate(manual = false)
+            startAppUpdatePolling()
             val state = _uiState.value
             when (state.controlMode) {
                 ControlMode.BLUETOOTH -> {
@@ -420,7 +439,24 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             autoFallbackJob?.cancel()
             stopBtReturnProbe()
             stopCloudPolling()
+            stopAppUpdatePolling()
         }
+    }
+
+    private fun startAppUpdatePolling() {
+        appUpdatePollJob?.cancel()
+        appUpdatePollJob = viewModelScope.launch {
+            while (isAppInForeground) {
+                delay(5 * 60_000L)
+                if (!isAppInForeground) break
+                checkForAppUpdate(manual = false)
+            }
+        }
+    }
+
+    private fun stopAppUpdatePolling() {
+        appUpdatePollJob?.cancel()
+        appUpdatePollJob = null
     }
 
     private fun maybeAutoConnectSavedBluetooth() {
@@ -448,6 +484,10 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setControlMode(mode: ControlMode) {
+        val current = _uiState.value
+        val pausingAutoSwitch = current.smartAutoSwitch &&
+            current.lastBtAddress.isNotBlank() &&
+            current.blynkToken.isNotBlank()
         autoFallbackJob?.cancel()
         stopBtReturnProbe()
         _uiState.update { it.copy(manualModeOverride = true) }
@@ -461,12 +501,38 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                 "MODE",
                 "Jalur kontrol dipilih manual: ${if (mode == ControlMode.CLOUD) "Blynk" else "Bluetooth"}"
             )
+            if (pausingAutoSwitch) {
+                val modeName = if (mode == ControlMode.CLOUD) "Blynk" else "Bluetooth"
+                _snackbarMessages.tryEmit("Mode manual: $modeName • Ketuk MANUAL untuk otomatis lagi")
+            }
             if (mode == ControlMode.BLUETOOTH) {
                 refreshBluetoothEnvironment()
                 if (_uiState.value.btConnectionState is ConnectionState.Connected) {
                     btManager.sendTypedCommand(BtCommand.RefreshStatus)
                 }
             }
+        }
+    }
+
+    fun resumeSmartAutoSwitch() {
+        autoFallbackJob?.cancel()
+        stopBtReturnProbe()
+        userManuallyDisconnectedBt = false
+        _uiState.update { it.copy(manualModeOverride = false) }
+        _snackbarMessages.tryEmit("Pindah Jalur Otomatis dilanjutkan")
+        val st = _uiState.value
+        if (!st.smartAutoSwitch) return
+        if (st.controlMode == ControlMode.BLUETOOTH &&
+            st.btConnectionState !is ConnectionState.Connected &&
+            st.blynkToken.isNotBlank()
+        ) {
+            scheduleAutoFallbackToCloud(delayMs = 1_200L)
+        } else if (st.controlMode == ControlMode.CLOUD &&
+            st.lastBtAddress.isNotBlank() &&
+            st.isBluetoothEnabled &&
+            st.hasBtPermission
+        ) {
+            startBtReturnProbe(immediateFirstAttempt = true)
         }
     }
 
@@ -582,9 +648,12 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun setStylePreset(preset: AppStylePreset) {
+    fun setStylePreset(preset: AppStylePreset, showFeedback: Boolean = false) {
         viewModelScope.launch {
             settingsRepository.setStylePreset(preset)
+            if (showFeedback) {
+                _snackbarMessages.tryEmit("Gaya visual: ${preset.label}")
+            }
         }
     }
 
@@ -607,6 +676,10 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
     fun selectDevice(deviceId: String) {
         val target = _uiState.value.devices.firstOrNull { it.id == deviceId } ?: return
         if (target.id == _uiState.value.activeDeviceId) return
+        userManuallyDisconnectedBt = false
+        autoFallbackJob?.cancel()
+        stopBtReturnProbe()
+        _uiState.update { it.copy(manualModeOverride = false) }
         viewModelScope.launch {
             btManager.disconnect()
             settingsRepository.setActiveDeviceId(deviceId)
@@ -998,10 +1071,21 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             _snackbarMessages.tryEmit("Masukkan Kunci Akses Blynk terlebih dahulu di menu Koneksi")
             return
         }
+        if (state.controlMode == ControlMode.CLOUD && state.cloudHardwareOnline == false) {
+            _snackbarMessages.tryEmit("Perangkat di rumah sedang offline. Periksa listrik atau Wi-Fi alat.")
+            return
+        }
 
         viewModelScope.launch {
             sendSingleRelayCommand(index, targetOn)
         }
+    }
+
+    private suspend fun sendRelayForDevice(deviceId: String, index: Int, targetOn: Boolean): Boolean {
+        val device = _uiState.value.devices.firstOrNull { it.id == deviceId } ?: return false
+        val token = device.blynkToken.trim()
+        if (token.isEmpty()) return false
+        return blynkClient.setRelay(device.blynkHost, token, index, targetOn).isSuccess
     }
 
     private suspend fun sendSingleRelayCommand(index: Int, targetOn: Boolean): Boolean {
@@ -1074,6 +1158,10 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
             ControlMode.CLOUD -> {
                 if (state.blynkToken.isBlank()) {
                     _snackbarMessages.tryEmit("Atur Kunci Akses Blynk di menu Koneksi terlebih dahulu")
+                    return
+                }
+                if (state.cloudHardwareOnline == false) {
+                    _snackbarMessages.tryEmit("Perangkat di rumah sedang offline. Periksa listrik atau Wi-Fi alat.")
                     return
                 }
                 val vPin = if (turnOn) FirmwareSpec.VPIN_ALL_ON else FirmwareSpec.VPIN_ALL_OFF

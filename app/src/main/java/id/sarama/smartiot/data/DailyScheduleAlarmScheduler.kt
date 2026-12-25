@@ -20,13 +20,25 @@ import java.util.Calendar
  *
  * Uses `setAndAllowWhileIdle` so no restricted exact-alarm permission is required.
  */
+data class PersistedChannelTimer(
+    val deviceId: String,
+    val channelIndex: Int,
+    val targetOn: Boolean,
+    val triggerAtMillis: Long
+)
+
 object DailyScheduleAlarmScheduler {
 
     private const val ACTION_TRIGGER_SCHEDULE = "id.sarama.smartiot.action.TRIGGER_DAILY_SCHEDULE"
+    private const val ACTION_TRIGGER_TIMER = "id.sarama.smartiot.action.TRIGGER_CHANNEL_TIMER"
     private const val ALARM_REQUEST_CODE = 7101
+    private const val TIMER_ALARM_REQUEST_CODE = 7102
     private const val TRIGGER_PREFS_NAME = "sarama_schedule_triggers"
+    private const val TIMER_PREFS_NAME = "sarama_channel_timers"
+    private const val KEY_TIMERS_BLOB = "pending_timers_v1"
     private const val MIN_FUTURE_DELAY_MS = 5_000L
     internal const val DEFAULT_GRACE_WINDOW_MINUTES = 15
+    private val timerLock = Any()
 
     fun syncAlarms(context: Context, schedules: List<DailySchedule>) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
@@ -155,6 +167,111 @@ object DailyScheduleAlarmScheduler {
         return true
     }
 
+    internal fun encodePersistedTimers(timers: List<PersistedChannelTimer>): String {
+        return timers.joinToString("\n") { t ->
+            val cleanId = t.deviceId.replace("\t", "").replace("\r", "").replace("\n", "")
+            "$cleanId\t${t.channelIndex}\t${if (t.targetOn) 1 else 0}\t${t.triggerAtMillis}"
+        }
+    }
+
+    internal fun decodePersistedTimers(raw: String?): List<PersistedChannelTimer> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { line ->
+                val parts = line.split('\t')
+                if (parts.size != 4) return@mapNotNull null
+                val deviceId = parts[0]
+                val channelIndex = parts[1].toIntOrNull() ?: return@mapNotNull null
+                val targetOn = when (parts[2]) {
+                    "1" -> true
+                    "0" -> false
+                    else -> return@mapNotNull null
+                }
+                val triggerAtMillis = parts[3].toLongOrNull() ?: return@mapNotNull null
+                if (deviceId.isBlank() || channelIndex < 0 || triggerAtMillis <= 0L) return@mapNotNull null
+                PersistedChannelTimer(
+                    deviceId = deviceId,
+                    channelIndex = channelIndex,
+                    targetOn = targetOn,
+                    triggerAtMillis = triggerAtMillis
+                )
+            }
+            .toList()
+    }
+
+    fun saveChannelTimer(context: Context, timer: PersistedChannelTimer) {
+        synchronized(timerLock) {
+            val current = loadPersistedTimersInternal(context)
+                .filterNot { it.deviceId == timer.deviceId && it.channelIndex == timer.channelIndex }
+            persistTimersInternal(context, current + timer)
+        }
+        syncTimerAlarm(context)
+    }
+
+    fun removeChannelTimer(context: Context, deviceId: String, channelIndex: Int) {
+        synchronized(timerLock) {
+            val updated = loadPersistedTimersInternal(context)
+                .filterNot { it.deviceId == deviceId && it.channelIndex == channelIndex }
+            persistTimersInternal(context, updated)
+        }
+        syncTimerAlarm(context)
+    }
+
+    fun consumeChannelTimer(context: Context, deviceId: String, channelIndex: Int): Boolean {
+        val removed = synchronized(timerLock) {
+            val current = loadPersistedTimersInternal(context)
+            val exists = current.any { it.deviceId == deviceId && it.channelIndex == channelIndex }
+            if (exists) {
+                val updated = current.filterNot { it.deviceId == deviceId && it.channelIndex == channelIndex }
+                persistTimersInternal(context, updated)
+            }
+            exists
+        }
+        if (removed) {
+            syncTimerAlarm(context)
+        }
+        return removed
+    }
+
+    fun loadPersistedTimers(context: Context): List<PersistedChannelTimer> {
+        synchronized(timerLock) {
+            return loadPersistedTimersInternal(context)
+        }
+    }
+
+    fun syncTimerAlarm(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pendingIntent = buildTimerPendingIntent(context)
+        val timers = loadPersistedTimers(context)
+        val earliest = timers.minOfOrNull { it.triggerAtMillis }
+
+        if (earliest == null) {
+            runCatching { alarmManager.cancel(pendingIntent) }
+            return
+        }
+
+        val triggerAt = maxOf(earliest, nowMillis + 1_000L)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+            } else {
+                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+            }
+        }
+    }
+
+    private fun loadPersistedTimersInternal(context: Context): List<PersistedChannelTimer> {
+        val prefs = context.getSharedPreferences(TIMER_PREFS_NAME, Context.MODE_PRIVATE)
+        return decodePersistedTimers(prefs.getString(KEY_TIMERS_BLOB, null))
+    }
+
+    private fun persistTimersInternal(context: Context, timers: List<PersistedChannelTimer>) {
+        val prefs = context.getSharedPreferences(TIMER_PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_TIMERS_BLOB, encodePersistedTimers(timers)).apply()
+    }
+
     private fun buildPendingIntent(context: Context): PendingIntent {
         val intent = Intent(context, DailyScheduleReceiver::class.java).apply {
             action = ACTION_TRIGGER_SCHEDULE
@@ -164,12 +281,25 @@ object DailyScheduleAlarmScheduler {
         return PendingIntent.getBroadcast(context, ALARM_REQUEST_CODE, intent, flags)
     }
 
+    private fun buildTimerPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context, DailyScheduleReceiver::class.java).apply {
+            action = ACTION_TRIGGER_TIMER
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
+        return PendingIntent.getBroadcast(context, TIMER_ALARM_REQUEST_CODE, intent, flags)
+    }
+
     fun isTriggerAction(action: String?): Boolean = action == ACTION_TRIGGER_SCHEDULE
+
+    fun isTimerTriggerAction(action: String?): Boolean = action == ACTION_TRIGGER_TIMER
 }
 
 class DailyScheduleReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (!DailyScheduleAlarmScheduler.isTriggerAction(intent.action)) return
+        val isSchedule = DailyScheduleAlarmScheduler.isTriggerAction(intent.action)
+        val isTimer = DailyScheduleAlarmScheduler.isTimerTriggerAction(intent.action)
+        if (!isSchedule && !isTimer) return
         val pendingResult = goAsync()
         val appContext = context.applicationContext
 
@@ -180,31 +310,54 @@ class DailyScheduleReceiver : BroadcastReceiver() {
                 val blynk = BlynkCloudClient()
                 val nowMillis = System.currentTimeMillis()
 
-                for (device in prefs.devices) {
-                    val token = device.blynkToken.trim()
-                    if (token.isEmpty()) continue
-                    val deviceSchedules = SettingsRepository
-                        .decodeDailySchedules(device.dailySchedulesJson)
-                        .orEmpty()
-                    val due = DailyScheduleAlarmScheduler.findDueSchedules(
-                        schedules = deviceSchedules,
-                        nowMillis = nowMillis
-                    )
-                    for ((schedule, occurrenceDayKey) in due) {
-                        val triggerKey = DailyScheduleAlarmScheduler.buildTriggerKey(device.id, schedule.id)
-                        if (DailyScheduleAlarmScheduler.markTriggeredIfNew(appContext, triggerKey, occurrenceDayKey)) {
+                if (isSchedule) {
+                    for (device in prefs.devices) {
+                        val token = device.blynkToken.trim()
+                        if (token.isEmpty()) continue
+                        val deviceSchedules = SettingsRepository
+                            .decodeDailySchedules(device.dailySchedulesJson)
+                            .orEmpty()
+                        val due = DailyScheduleAlarmScheduler.findDueSchedules(
+                            schedules = deviceSchedules,
+                            nowMillis = nowMillis
+                        )
+                        for ((schedule, occurrenceDayKey) in due) {
+                            val triggerKey = DailyScheduleAlarmScheduler.buildTriggerKey(device.id, schedule.id)
+                            if (DailyScheduleAlarmScheduler.markTriggeredIfNew(appContext, triggerKey, occurrenceDayKey)) {
+                                blynk.setRelay(
+                                    host = device.blynkHost,
+                                    token = token,
+                                    channelIndex = schedule.channelIndex,
+                                    isOn = schedule.targetOn
+                                )
+                            }
+                        }
+                    }
+
+                    // Always re-arm the next upcoming daily schedule across all configured modules
+                    DailyScheduleAlarmScheduler.syncAllDevices(appContext, prefs.devices)
+                }
+
+                if (isTimer) {
+                    val dueTimers = DailyScheduleAlarmScheduler.loadPersistedTimers(appContext)
+                        .filter { it.triggerAtMillis <= nowMillis + 2_000L }
+                    for (timer in dueTimers) {
+                        if (!DailyScheduleAlarmScheduler.consumeChannelTimer(appContext, timer.deviceId, timer.channelIndex)) {
+                            continue
+                        }
+                        val device = prefs.devices.firstOrNull { it.id == timer.deviceId } ?: continue
+                        val token = device.blynkToken.trim()
+                        if (token.isNotEmpty()) {
                             blynk.setRelay(
                                 host = device.blynkHost,
                                 token = token,
-                                channelIndex = schedule.channelIndex,
-                                isOn = schedule.targetOn
+                                channelIndex = timer.channelIndex,
+                                isOn = timer.targetOn
                             )
                         }
                     }
+                    DailyScheduleAlarmScheduler.syncTimerAlarm(appContext)
                 }
-
-                // Always re-arm the next upcoming daily schedule across all configured modules
-                DailyScheduleAlarmScheduler.syncAllDevices(appContext, prefs.devices)
             } catch (_: Exception) {
                 // Prevent background receiver crashes on transient I/O or network errors
             } finally {
@@ -231,6 +384,7 @@ class DailyScheduleBootReceiver : BroadcastReceiver() {
             try {
                 val prefs = SettingsRepository(appContext).preferencesFlow.first()
                 DailyScheduleAlarmScheduler.syncAllDevices(appContext, prefs.devices)
+                DailyScheduleAlarmScheduler.syncTimerAlarm(appContext)
             } catch (_: Exception) {
                 // Prevent background receiver crashes on transient DataStore errors
             } finally {

@@ -139,7 +139,8 @@ fun DeviceDiagnosticsScreen(
                 connectionState = state.activeConnectionState,
                 controlMode = state.controlMode,
                 actionLabel = "Koneksi",
-                onAction = onOpenConnect
+                onAction = onOpenConnect,
+                cloudHardwareOnline = state.cloudHardwareOnline
             )
 
             // Compact Device Telemetry Banner: FW Version, Local IP, Free Heap

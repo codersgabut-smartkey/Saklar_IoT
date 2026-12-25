@@ -25,13 +25,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Bluetooth
-import androidx.compose.material.icons.rounded.BluetoothConnected
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.SettingsInputAntenna
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -71,6 +69,7 @@ fun ControlHeaderBar(
     onOpenBtScanner: () -> Unit,
     onOpenDeviceSwitcher: () -> Unit = {},
     onCycleStylePreset: () -> Unit = {},
+    onResumeAutoSwitch: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
@@ -156,15 +155,12 @@ fun ControlHeaderBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Identity: Sarama_IoT + v2.3.0 + Active Channel (BT/BLE Lokal vs Blynk Cloud)
+            // Identity: active device switcher + AUTO/MANUAL badge + tappable connection status pill
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(onClick = if (isBlynk || isApActive) onOpenConnect else onOpenBtScanner)
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                    .testTag("connection_status_strip"),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                    .padding(horizontal = 2.dp, vertical = 1.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -207,36 +203,71 @@ fun ControlHeaderBar(
                             contentColor = modeAccent,
                             borderColor = modeAccent.copy(alpha = 0.4f)
                         )
+                    } else if (state.isAutoSwitchPausedByManual) {
+                        OemMonoBadge(
+                            text = "MANUAL",
+                            containerColor = cs.surfaceContainerHigh,
+                            contentColor = cs.onSurfaceVariant,
+                            borderColor = cs.outline,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(role = Role.Button, onClick = onResumeAutoSwitch)
+                                .testTag("resume_auto_switch_badge")
+                        )
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = cs.surfaceContainerLow.copy(alpha = 0.72f),
+                    border = BorderStroke(
+                        1.dp,
+                        (if (isError) cs.error else cs.outlineVariant).copy(alpha = 0.55f)
+                    ),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClick = if (isBlynk || isApActive) onOpenConnect else onOpenBtScanner
+                        )
+                        .testTag("connection_status_strip")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .alpha(if (isConnecting) pulseAlpha else 1f)
-                            .clip(CircleShape)
-                            .background(dotColor)
-                    )
-                    Text(
-                        text = channelTag,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = dotColor,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "• $statusText",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isError) cs.error else cs.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .alpha(if (isConnecting) pulseAlpha else 1f)
+                                .clip(CircleShape)
+                                .background(dotColor)
+                        )
+                        Text(
+                            text = channelTag,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = dotColor,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "• $statusText",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isError) cs.error else cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Atur koneksi",
+                            tint = if (isError) cs.error else cs.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
                 }
             }
 
@@ -269,70 +300,6 @@ fun ControlHeaderBar(
                     contentDescription = "Gaya visual: ${state.stylePreset.label}. Ketuk untuk mengganti gaya visual",
                     tint = cs.primary,
                     modifier = Modifier.size(19.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            // Circular Radar-Medallion Quick Connection Button (48dp touch target)
-            val quickActionIcon = when {
-                isBlynk || isApActive -> Icons.Rounded.SettingsInputAntenna
-                state.btConnectionState is ConnectionState.Connected -> Icons.Rounded.BluetoothConnected
-                else -> Icons.AutoMirrored.Rounded.BluetoothSearching
-            }
-            val quickActionActive = state.isBtScanning || state.isActiveTransportConnected
-            val quickInteraction = remember { MutableInteractionSource() }
-
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .tactilePressScale(quickInteraction, pressedScale = 0.92f)
-                    .clip(CircleShape)
-                    .drawBehind {
-                        if (quickActionActive) {
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        modeAccent.copy(alpha = if (isConnecting) 0.34f * pulseAlpha else 0.24f),
-                                        modeAccent.copy(alpha = 0.06f)
-                                    )
-                                )
-                            )
-                        } else {
-                            drawCircle(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(cs.surfaceContainerHigh, cs.surfaceContainer)
-                                )
-                            )
-                        }
-                    }
-                    .border(
-                        width = if (quickActionActive) 1.5.dp else 1.dp,
-                        color = if (quickActionActive) {
-                            modeAccent.copy(alpha = if (isConnecting) pulseAlpha else 0.72f)
-                        } else {
-                            cs.outlineVariant
-                        },
-                        shape = CircleShape
-                    )
-                    .clickable(
-                        interactionSource = quickInteraction,
-                        indication = ripple(color = modeAccent),
-                        role = Role.Button,
-                        onClick = if (isBlynk || isApActive) onOpenConnect else onOpenBtScanner
-                    )
-                    .testTag("dashboard_bt_scanner_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = quickActionIcon,
-                    contentDescription = if (isBlynk || isApActive) {
-                        "Atur koneksi Blynk atau Wi-Fi"
-                    } else {
-                        "Pindai dan hubungkan Bluetooth"
-                    },
-                    tint = modeAccent,
-                    modifier = Modifier.size(20.dp)
                 )
             }
 
