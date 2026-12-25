@@ -308,14 +308,26 @@ internal class AutomationController(
             val host = uiState.value.otaHost.ifBlank { FirmwareSpec.DEFAULT_OTA_HOST }
             val resolvedToken = otaToken.ifBlank { uiState.value.otaToken }
             val schedules = uiState.value.dailySchedules
-            appendLog(LogDirection.TX, "SCHED", "POST http://$host/schedules (${schedules.size} jadwal)")
+            val tzOffsetMin = DeviceScheduleSyncClient.currentTimezoneOffsetMinutes()
+            val tzLabel = DeviceScheduleSyncClient.formatTimezoneLabel(tzOffsetMin)
+            appendLog(LogDirection.TX, "SCHED", "POST http://$host/schedules (${schedules.size} jadwal, $tzLabel)")
             val res = scheduleSyncClient.pushSchedules(
                 hostOrIp = host,
                 schedules = schedules,
-                otaToken = resolvedToken
+                otaToken = resolvedToken,
+                tzOffsetMin = tzOffsetMin
             )
-            res.onSuccess { count ->
-                val msg = "$count jadwal disinkronkan ke memori alat (WIB, tetap aktif tanpa internet)"
+            res.onSuccess { syncRes ->
+                val count = syncRes.syncedCount
+                val tzMatched = syncRes.deviceTimezoneOffsetMin == tzOffsetMin ||
+                    (syncRes.deviceTimezoneLabel != null &&
+                        syncRes.deviceTimezoneLabel.equals(tzLabel, ignoreCase = true))
+                val msg = when {
+                    tzMatched || syncRes.deviceTimezoneLabel == null ->
+                        "$count jadwal disinkronkan ke memori alat ($tzLabel, tetap aktif tanpa internet)"
+                    else ->
+                        "$count jadwal disimpan, tapi alat masih zona ${syncRes.deviceTimezoneLabel} (perbarui firmware ke v2.3.9 untuk $tzLabel)"
+                }
                 appendLog(LogDirection.SYS, "SCHED", msg)
                 emitSnackbar(msg)
             }.onFailure { err ->

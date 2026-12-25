@@ -293,7 +293,7 @@ class SmartSwitchViewModel(application: Application) : AndroidViewModel(applicat
                         autoFallbackJob?.cancel()
                         stopBtReturnProbe()
                         appendLog(LogDirection.SYS, "BT", "Terhubung ke ${connState.detail}")
-                        // Sync phone clock to ESP32 over BT as fallback for offline schedules (WIB)
+                        // Sync phone clock and timezone to ESP32 over BT as fallback for offline schedules (WIB/WITA/WIT)
                         viewModelScope.launch {
                             delay(350L)
                             btManager.sendTimeSync()

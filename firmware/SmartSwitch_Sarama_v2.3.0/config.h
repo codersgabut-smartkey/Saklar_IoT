@@ -7,7 +7,7 @@
 #define BLYNK_TEMPLATE_NAME "ESP32BULD"
 #define DEVICE_ID "SMART_SWITCH_V1"
 #define DEVICE_HOSTNAME "Sarama_IoT"
-#define FW_VERSION "2.3.8"
+#define FW_VERSION "2.3.9"
 
 /* ===================== SECURITY CONFIG (OPTIONAL) ===================== */
 /* Biarkan kosong untuk kompatibilitas default, atau isi untuk proteksi tambahan */
@@ -43,7 +43,9 @@
 #define HEAP_LOG_INTERVAL_MS 60000
 
 /* ===================== OFFLINE SCHEDULE CONFIG ===================== */
-#define WIB_OFFSET_SEC (7 * 3600)
+#define DEFAULT_TZ_OFFSET_MIN (7 * 60) // WIB (UTC+7)
+#define MIN_TZ_OFFSET_MIN (-12 * 60)
+#define MAX_TZ_OFFSET_MIN (14 * 60)
 #define MAX_SCHEDULES 16
 #define SCHEDULE_GRACE_MINUTES 3
 

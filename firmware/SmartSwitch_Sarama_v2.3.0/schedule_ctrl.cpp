@@ -5,11 +5,14 @@
 
 static const time_t MIN_VALID_EPOCH = 1700000000; // Nov 2023+
 static const char* SCHED_NVS_KEY = "sched_v1";
+static const char* TZ_NVS_KEY = "tz_min";
 
 static DeviceSchedule schedules[MAX_SCHEDULES];
 static uint8_t scheduleCount = 0;
 static int32_t lastFiredDayKey[MAX_SCHEDULES];
 static bool ntpConfigured = false;
+static int16_t tzOffsetMin = DEFAULT_TZ_OFFSET_MIN;
+static char posixTzBuf[20] = "WIB-7";
 
 static void resetLastFiredKeys() {
   for (uint8_t i = 0; i < MAX_SCHEDULES; i++) {
@@ -81,20 +84,90 @@ static void loadSchedulesFromNvs() {
   }
 }
 
-void initSchedules() {
-  // Set WIB (UTC+7) timezone immediately so BT time fallback works even before Wi-Fi/NTP connects
-  // Note: POSIX TZ sign is inverted ("WIB-7" means UTC+7)
-  setenv("TZ", "WIB-7", 1);
+static void buildPosixTzString(int16_t offsetMin, char* out, size_t outSize) {
+  if (offsetMin == 420) {
+    snprintf(out, outSize, "WIB-7");
+  } else if (offsetMin == 480) {
+    snprintf(out, outSize, "WITA-8");
+  } else if (offsetMin == 540) {
+    snprintf(out, outSize, "WIT-9");
+  } else if (offsetMin == 0) {
+    snprintf(out, outSize, "UTC0");
+  } else {
+    // POSIX TZ sign is inverted: UTC+7 -> "UTC-7", UTC-5 -> "UTC+5"
+    char sign = (offsetMin >= 0) ? '-' : '+';
+    int absMin = (offsetMin >= 0) ? offsetMin : -offsetMin;
+    int h = absMin / 60;
+    int m = absMin % 60;
+    if (m == 0) {
+      snprintf(out, outSize, "UTC%c%d", sign, h);
+    } else {
+      snprintf(out, outSize, "UTC%c%d:%02d", sign, h, m);
+    }
+  }
+}
+
+int16_t getDeviceTimezoneOffsetMin() {
+  return tzOffsetMin;
+}
+
+String getDeviceTimezoneLabel() {
+  if (tzOffsetMin == 420) return "WIB";
+  if (tzOffsetMin == 480) return "WITA";
+  if (tzOffsetMin == 540) return "WIT";
+  if (tzOffsetMin == 0) return "UTC";
+  char buf[16];
+  char sign = (tzOffsetMin >= 0) ? '+' : '-';
+  int absMin = (tzOffsetMin >= 0) ? tzOffsetMin : -tzOffsetMin;
+  int h = absMin / 60;
+  int m = absMin % 60;
+  if (m == 0) {
+    snprintf(buf, sizeof(buf), "UTC%c%d", sign, h);
+  } else {
+    snprintf(buf, sizeof(buf), "UTC%c%d:%02d", sign, h, m);
+  }
+  return String(buf);
+}
+
+bool setDeviceTimezoneOffsetMin(int16_t offsetMin, bool persist) {
+  if (offsetMin < MIN_TZ_OFFSET_MIN || offsetMin > MAX_TZ_OFFSET_MIN) {
+    return false;
+  }
+  bool changed = (offsetMin != tzOffsetMin);
+  if (!changed && persist) {
+    return true;
+  }
+  tzOffsetMin = offsetMin;
+  buildPosixTzString(tzOffsetMin, posixTzBuf, sizeof(posixTzBuf));
+  setenv("TZ", posixTzBuf, 1);
   tzset();
+  if (changed) {
+    resetLastFiredKeys();
+  }
+  if (persist && changed) {
+    pref.putShort(TZ_NVS_KEY, tzOffsetMin);
+  }
+  Serial.printf("[SCHED] Zona waktu perangkat diatur: %s (UTC%+d menit)\n",
+                getDeviceTimezoneLabel().c_str(), (int)tzOffsetMin);
+  return true;
+}
+
+void initSchedules() {
+  int16_t savedTz = pref.getShort(TZ_NVS_KEY, DEFAULT_TZ_OFFSET_MIN);
+  if (savedTz < MIN_TZ_OFFSET_MIN || savedTz > MAX_TZ_OFFSET_MIN) {
+    savedTz = DEFAULT_TZ_OFFSET_MIN;
+  }
+  setDeviceTimezoneOffsetMin(savedTz, false);
   loadSchedulesFromNvs();
-  Serial.printf("[SCHED] Loaded %u offline schedule(s) from NVS (TZ: WIB UTC+7)\n", scheduleCount);
+  Serial.printf("[SCHED] Loaded %u offline schedule(s) from NVS (TZ: %s)\n",
+                scheduleCount, getDeviceTimezoneLabel().c_str());
 }
 
 void startNtpSync() {
   if (ntpConfigured) return;
-  configTime(WIB_OFFSET_SEC, 0, "pool.ntp.org", "time.google.com");
+  configTzTime(posixTzBuf, "pool.ntp.org", "time.google.com");
   ntpConfigured = true;
-  Serial.println("[SCHED] NTP sync dimulai (WIB UTC+7)...");
+  Serial.printf("[SCHED] NTP sync dimulai (%s)...\n", getDeviceTimezoneLabel().c_str());
 }
 
 bool isDeviceTimeValid() {
@@ -160,8 +233,9 @@ void processSchedules() {
     if (!matched || lastFiredDayKey[i] == matchedDayKey) continue;
 
     lastFiredDayKey[i] = matchedDayKey;
-    Serial.printf("[SCHED] Trigger #%u: CH%u -> %s (%02d:%02d WIB)\n",
-                  i, s.channel + 1, s.targetOn ? "ON" : "OFF", matchedHour, matchedMinute);
+    Serial.printf("[SCHED] Trigger #%u: CH%u -> %s (%02d:%02d %s)\n",
+                  i, s.channel + 1, s.targetOn ? "ON" : "OFF",
+                  matchedHour, matchedMinute, getDeviceTimezoneLabel().c_str());
     setRelay(s.channel, s.targetOn);
   }
 }
@@ -176,9 +250,13 @@ static bool extractIntField(const String& obj, const char* key, int& outVal) {
   while (i < (int)obj.length() && (obj[i] == ' ' || obj[i] == '\t')) i++;
   if (i >= (int)obj.length()) return false;
   int end = i;
-  if (obj[end] == '-') end++;
+  int numStart = i;
+  if (obj[end] == '-') {
+    end++;
+    numStart = end;
+  }
   while (end < (int)obj.length() && isDigit(obj[end])) end++;
-  if (end == i) return false;
+  if (end == numStart) return false;
   outVal = obj.substring(i, end).toInt();
   return true;
 }
@@ -230,10 +308,26 @@ static bool extractBoolField(const String& obj, const char* key, bool& outVal) {
   return false;
 }
 
+static bool extractUInt32Field(const String& obj, const char* key, uint32_t& outVal) {
+  String needle = String("\"") + key + "\"";
+  int k = obj.indexOf(needle);
+  if (k < 0) return false;
+  int colon = obj.indexOf(':', k + needle.length());
+  if (colon < 0) return false;
+  int i = colon + 1;
+  while (i < (int)obj.length() && (obj[i] == ' ' || obj[i] == '\t')) i++;
+  if (i >= (int)obj.length() || !isDigit(obj[i])) return false;
+  int end = i;
+  while (end < (int)obj.length() && isDigit(obj[end])) end++;
+  outVal = (uint32_t)strtoul(obj.substring(i, end).c_str(), nullptr, 10);
+  return true;
+}
+
 String getSchedulesJson() {
   bool valid = isDeviceTimeValid();
   String json = "{";
-  json += "\"tz\":\"WIB\",";
+  json += "\"tz\":\"" + getDeviceTimezoneLabel() + "\",";
+  json += "\"tzOffsetMin\":" + String((int)tzOffsetMin) + ",";
   json += "\"timeValid\":" + String(valid ? "true" : "false") + ",";
   json += "\"epoch\":" + String(valid ? (uint32_t)time(nullptr) : 0) + ",";
   json += "\"schedules\":[";
@@ -309,6 +403,20 @@ bool saveSchedulesFromJson(const String& body, String& errorOut) {
   }
   resetLastFiredKeys();
   saveSchedulesToNvs();
-  Serial.printf("[SCHED] Disimpan %u jadwal offline ke NVS\n", scheduleCount);
+
+  String meta = body.substring(0, arrStart) + " " + body.substring(arrEnd + 1);
+  if (meta.length() > 1) {
+    int parsedTz = 0;
+    if (extractIntField(meta, "tzOffsetMin", parsedTz)) {
+      setDeviceTimezoneOffsetMin((int16_t)parsedTz, true);
+    }
+    uint32_t parsedEpoch = 0;
+    if (extractUInt32Field(meta, "epoch", parsedEpoch) && parsedEpoch >= (uint32_t)MIN_VALID_EPOCH) {
+      setDeviceEpoch(parsedEpoch);
+    }
+  }
+
+  Serial.printf("[SCHED] Disimpan %u jadwal offline ke NVS (TZ: %s)\n",
+                scheduleCount, getDeviceTimezoneLabel().c_str());
   return true;
 }

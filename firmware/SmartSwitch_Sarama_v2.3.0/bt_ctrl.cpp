@@ -58,7 +58,7 @@ void readBT() {
   if (systemState != STATE_NORMAL || !btReady || otaActive) return;
 
   static bool readingTimeLine = false;
-  static char timeBuf[24];
+  static char timeBuf[32];
   static uint8_t timeLen = 0;
 
   while (SerialBT.available()) {
@@ -70,15 +70,23 @@ void readBT() {
         readingTimeLine = false;
         timeLen = 0;
         const char* numPtr = (timeBuf[0] == ':') ? (timeBuf + 1) : timeBuf;
-        uint32_t epoch = (uint32_t)strtoul(numPtr, nullptr, 10);
+        char* endPtr = nullptr;
+        uint32_t epoch = (uint32_t)strtoul(numPtr, &endPtr, 10);
+        if (endPtr != nullptr && *endPtr == ':') {
+          char* tzEnd = nullptr;
+          long tzVal = strtol(endPtr + 1, &tzEnd, 10);
+          if (tzEnd != (endPtr + 1) && tzVal >= MIN_TZ_OFFSET_MIN && tzVal <= MAX_TZ_OFFSET_MIN) {
+            setDeviceTimezoneOffsetMin((int16_t)tzVal, true);
+          }
+        }
         if (setDeviceEpoch(epoch)) {
           if (SerialBT.hasClient()) {
-            SerialBT.printf("TIME_OK:%u\n", epoch);
+            SerialBT.printf("TIME_OK:%u:%s\n", epoch, getDeviceTimezoneLabel().c_str());
           }
         } else if (SerialBT.hasClient()) {
           SerialBT.println("TIME_ERR:invalid_epoch");
         }
-      } else if (timeLen < sizeof(timeBuf) - 1 && (c == ':' || (c >= '0' && c <= '9'))) {
+      } else if (timeLen < sizeof(timeBuf) - 1 && (c == ':' || c == '-' || (c >= '0' && c <= '9'))) {
         timeBuf[timeLen++] = c;
         continue;
       } else {

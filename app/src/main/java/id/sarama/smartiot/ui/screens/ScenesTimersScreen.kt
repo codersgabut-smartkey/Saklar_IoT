@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import id.sarama.smartiot.data.DeviceScheduleSyncClient
 import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.DailySchedule
 import id.sarama.smartiot.model.FirmwareSpec
@@ -372,8 +373,11 @@ fun ScenesTimersScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    val tzLabel = DeviceScheduleSyncClient.formatTimezoneLabel(
+                                        DeviceScheduleSyncClient.currentTimezoneOffsetMinutes()
+                                    )
                                     Text(
-                                        text = "Tersimpan di alat • tetap jalan saat HP mati (WIB)",
+                                        text = "Tersimpan di alat • tetap jalan saat HP mati ($tzLabel)",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = cs.onSurfaceVariant.copy(alpha = 0.85f),
                                         modifier = Modifier.weight(1f)

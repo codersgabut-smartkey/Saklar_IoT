@@ -609,14 +609,17 @@ class BluetoothRelayManager(context: Context) {
     }
 
     /**
-     * Sends Unix epoch seconds to ESP32 (`T:<epoch>\n`) over Bluetooth Classic SPP
-     * as an offline clock fallback when internet/NTP is unavailable after a power outage.
+     * Sends Unix epoch seconds and timezone offset minutes to ESP32 (`T:<epoch>:<tzOffsetMin>\n`)
+     * over Bluetooth Classic SPP as an offline clock fallback when internet/NTP is unavailable.
      */
-    suspend fun sendTimeSync(epochSec: Long = System.currentTimeMillis() / 1000L): Result<Unit> =
+    suspend fun sendTimeSync(
+        epochSec: Long = System.currentTimeMillis() / 1000L,
+        tzOffsetMin: Int = DeviceScheduleSyncClient.currentTimezoneOffsetMinutes()
+    ): Result<Unit> =
         withContext(Dispatchers.IO) {
             val socket = activeSocket
                 ?: return@withContext Result.failure(IOException("Bluetooth Classic belum terhubung"))
-            val payload = "T:$epochSec\n".toByteArray(Charsets.US_ASCII)
+            val payload = "T:$epochSec:$tzOffsetMin\n".toByteArray(Charsets.US_ASCII)
             socketMutex.withLock {
                 if (activeSocket !== socket || !socket.isConnected) {
                     return@withLock Result.failure(IOException("Koneksi Bluetooth terputus"))
