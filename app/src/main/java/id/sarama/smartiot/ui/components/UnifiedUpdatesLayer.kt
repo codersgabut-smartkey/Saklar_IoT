@@ -425,7 +425,7 @@ fun UnifiedUpdatesLayer(
 
                 when (otaState) {
                     is OtaUpdateState.Ready -> {
-                        val isLowHeap = otaState.info.freeHeap in 1L until (36L * 1024L)
+                        val isLowHeap = otaState.info.isLowHeapForOta
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = cs.secondaryContainer.copy(alpha = 0.45f),
@@ -466,8 +466,13 @@ fun UnifiedUpdatesLayer(
                                     )
                                 }
                                 if (isLowHeap) {
+                                    val heapSummary = if (otaState.info.maxAllocHeap > 0L) {
+                                        "sisa ${otaState.info.freeHeap / 1024} KB, blok terbesar ${otaState.info.maxAllocHeap / 1024} KB"
+                                    } else {
+                                        "${otaState.info.freeHeap / 1024} KB"
+                                    }
                                     Text(
-                                        text = "Memori tipis (${otaState.info.freeHeap / 1024} KB) — disarankan restart alat sebelum OTA.",
+                                        text = "Memori tipis ($heapSummary) — disarankan restart alat sebelum OTA.",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = cs.tertiary
                                     )

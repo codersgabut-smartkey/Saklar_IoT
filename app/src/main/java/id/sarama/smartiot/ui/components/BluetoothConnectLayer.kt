@@ -33,6 +33,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -41,6 +42,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import id.sarama.smartiot.R
+import id.sarama.smartiot.data.BluetoothRelayManager
 import id.sarama.smartiot.model.BluetoothDeviceInfo
 import id.sarama.smartiot.model.ConnectionState
 import id.sarama.smartiot.model.FirmwareSpec
@@ -74,9 +80,22 @@ fun BluetoothConnectLayer(
     val connectedDetail = (state.btConnectionState as? ConnectionState.Connected)?.detail
     val connectingDetail = (state.btConnectionState as? ConnectionState.Connecting)?.detail
 
+    var showAllBtDevices by rememberSaveable { mutableStateOf(false) }
+    val profileNameByAddress = state.devices
+        .filter { it.btAddress.isNotBlank() }
+        .associate { it.btAddress.lowercase() to it.name }
+    val knownProfileAddresses = profileNameByAddress.keys
+
     val nearbyOnly = state.discoveredDevices.filterNot { found ->
         state.pairedDevices.any { paired -> paired.address.equals(found.address, ignoreCase = true) }
     }
+    val visibleNearby = nearbyOnly.filter {
+        BluetoothRelayManager.shouldDisplayDevice(it, showAllBtDevices, knownProfileAddresses)
+    }
+    val visiblePaired = state.pairedDevices.filter {
+        BluetoothRelayManager.shouldDisplayDevice(it, showAllBtDevices, knownProfileAddresses)
+    }
+    val hiddenCount = (nearbyOnly.size - visibleNearby.size) + (state.pairedDevices.size - visiblePaired.size)
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -355,71 +374,109 @@ fun BluetoothConnectLayer(
                 }
 
                 else -> {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (nearbyOnly.isNotEmpty()) {
-                            item(key = "section_nearby") {
-                                Text(
-                                    text = "DITEMUKAN DI SEKITAR (${nearbyOnly.size})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = cs.primary
-                                )
-                            }
-                            items(nearbyOnly, key = { "discovered_${it.address}" }) { device ->
-                                val isActiveDevice = state.btConnectionState is ConnectionState.Connected && (
-                                    (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
-                                        (state.lastBtAddress.isBlank() && connectedDetail == device.name)
-                                    )
-                                val isConnectingThisDevice = connectingDetail != null && (
-                                    connectingDetail == device.name ||
-                                        connectingDetail.equals(device.address, ignoreCase = true)
-                                    )
-                                BluetoothDeviceCardRow(
-                                    device = device,
-                                    isConnectingThisDevice = isConnectingThisDevice,
-                                    isConnectedHere = isActiveDevice,
-                                    onConnect = { onConnectBt(device) },
-                                    tagPrefix = "connect_discovered_bt"
-                                )
-                            }
-                        }
+                        Text(
+                            text = if (!showAllBtDevices) {
+                                "Khusus Sarama" + if (hiddenCount > 0) " • $hiddenCount lain disembunyikan" else ""
+                            } else {
+                                "Menampilkan semua perangkat"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        FilterChip(
+                            selected = showAllBtDevices,
+                            onClick = { showAllBtDevices = !showAllBtDevices },
+                            label = { Text("Tampilkan semua", maxLines = 1) },
+                            modifier = Modifier.testTag("bt_filter_all_chip")
+                        )
+                    }
 
-                        if (state.pairedDevices.isNotEmpty()) {
-                            item(key = "section_paired") {
-                                Text(
-                                    text = "SUDAH DIPASANGKAN (${state.pairedDevices.size})",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = cs.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = if (nearbyOnly.isNotEmpty()) 4.dp else 0.dp)
-                                )
-                            }
-                            items(state.pairedDevices, key = { it.address }) { device ->
-                                val liveMatch = state.discoveredDevices.firstOrNull {
-                                    it.address.equals(device.address, ignoreCase = true)
+                    if (visibleNearby.isEmpty() && visiblePaired.isEmpty() && !showAllBtDevices && hiddenCount > 0) {
+                        EmptyBtBanner(
+                            title = "Belum Ada Modul Sarama",
+                            body = "$hiddenCount perangkat lain disembunyikan. Pastikan ${FirmwareSpec.DEVICE_HOSTNAME} menyala, atau tampilkan semua perangkat.",
+                            actionLabel = "Tampilkan Semua Perangkat",
+                            actionTag = "bt_show_all_empty_button",
+                            onAction = { showAllBtDevices = true }
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (visibleNearby.isNotEmpty()) {
+                                item(key = "section_nearby") {
+                                    Text(
+                                        text = "DITEMUKAN DI SEKITAR (${visibleNearby.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = cs.primary
+                                    )
                                 }
-                                val isActiveDevice = state.btConnectionState is ConnectionState.Connected && (
-                                    (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
-                                        (state.lastBtAddress.isBlank() && connectedDetail == device.name)
+                                items(visibleNearby, key = { "discovered_${it.address}" }) { device ->
+                                    val isActiveDevice = state.btConnectionState is ConnectionState.Connected && (
+                                        (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
+                                            (state.lastBtAddress.isBlank() && connectedDetail == device.name)
+                                        )
+                                    val isConnectingThisDevice = connectingDetail != null && (
+                                        connectingDetail == device.name ||
+                                            connectingDetail.equals(device.address, ignoreCase = true)
+                                        )
+                                    BluetoothDeviceCardRow(
+                                        device = device,
+                                        isConnectingThisDevice = isConnectingThisDevice,
+                                        isConnectedHere = isActiveDevice,
+                                        onConnect = { onConnectBt(device) },
+                                        tagPrefix = "connect_discovered_bt",
+                                        profileLabel = profileNameByAddress[device.address.lowercase()]
                                     )
-                                val isConnectingThisDevice = connectingDetail != null && (
-                                    connectingDetail == device.name ||
-                                        connectingDetail.equals(device.address, ignoreCase = true)
+                                }
+                            }
+
+                            if (visiblePaired.isNotEmpty()) {
+                                item(key = "section_paired") {
+                                    Text(
+                                        text = "SUDAH DIPASANGKAN (${visiblePaired.size})",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = cs.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = if (visibleNearby.isNotEmpty()) 4.dp else 0.dp)
                                     )
-                                BluetoothDeviceCardRow(
-                                    device = if (liveMatch != null) {
-                                        device.copy(rssi = liveMatch.rssi, transportType = liveMatch.transportType)
-                                    } else {
-                                        device
-                                    },
-                                    isConnectingThisDevice = isConnectingThisDevice,
-                                    isConnectedHere = isActiveDevice,
-                                    onConnect = { onConnectBt(device) },
-                                    tagPrefix = "connect_bt"
-                                )
+                                }
+                                items(visiblePaired, key = { it.address }) { device ->
+                                    val liveMatch = state.discoveredDevices.firstOrNull {
+                                        it.address.equals(device.address, ignoreCase = true)
+                                    }
+                                    val isActiveDevice = state.btConnectionState is ConnectionState.Connected && (
+                                        (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
+                                            (state.lastBtAddress.isBlank() && connectedDetail == device.name)
+                                        )
+                                    val isConnectingThisDevice = connectingDetail != null && (
+                                        connectingDetail == device.name ||
+                                            connectingDetail.equals(device.address, ignoreCase = true)
+                                        )
+                                    BluetoothDeviceCardRow(
+                                        device = if (liveMatch != null) {
+                                            device.copy(rssi = liveMatch.rssi, transportType = liveMatch.transportType)
+                                        } else {
+                                            device
+                                        },
+                                        isConnectingThisDevice = isConnectingThisDevice,
+                                        isConnectedHere = isActiveDevice,
+                                        onConnect = { onConnectBt(device) },
+                                        tagPrefix = "connect_bt",
+                                        profileLabel = profileNameByAddress[device.address.lowercase()]
+                                    )
+                                }
                             }
                         }
                     }

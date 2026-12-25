@@ -331,7 +331,20 @@ data class OtaDeviceInfo(
     val serial: String = "",
     val powerMode: Int = 0,
     val maxAllocHeap: Long = 0L
-)
+) {
+    val isLowHeapForOta: Boolean
+        get() = when {
+            maxAllocHeap > 0L -> maxAllocHeap < LOW_MAX_ALLOC_HEAP_BYTES ||
+                (freeHeap in 1L until LOW_FREE_HEAP_BYTES)
+            freeHeap > 0L -> freeHeap < LOW_FREE_HEAP_BYTES
+            else -> false
+        }
+
+    companion object {
+        const val LOW_MAX_ALLOC_HEAP_BYTES: Long = 10L * 1024L
+        const val LOW_FREE_HEAP_BYTES: Long = 20L * 1024L
+    }
+}
 
 sealed interface OtaUpdateState {
     data object Idle : OtaUpdateState

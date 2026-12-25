@@ -115,4 +115,62 @@ class BluetoothConnectStrategyTest {
             )
         )
     }
+
+    @Test
+    fun shouldDisplayDevice_hidesNonSaramaWhenFiltered() {
+        val speaker = id.sarama.smartiot.model.BluetoothDeviceInfo(
+            name = "JBL Flip 6",
+            address = "11:22:33:44:55:66"
+        )
+        val watch = id.sarama.smartiot.model.BluetoothDeviceInfo(
+            name = "Galaxy Watch",
+            address = "AA:BB:CC:11:22:33"
+        )
+        assertFalse(BluetoothRelayManager.shouldDisplayDevice(speaker, showAllDevices = false))
+        assertFalse(BluetoothRelayManager.shouldDisplayDevice(watch, showAllDevices = false))
+    }
+
+    @Test
+    fun shouldDisplayDevice_keepsMultipleSaramaModulesVisible() {
+        val mod1 = id.sarama.smartiot.model.BluetoothDeviceInfo(
+            name = "Sarama_IoT-2178",
+            address = "AA:BB:CC:DD:21:78"
+        )
+        val mod2 = id.sarama.smartiot.model.BluetoothDeviceInfo(
+            name = "Sarama_IoT-4A9C",
+            address = "AA:BB:CC:DD:4A:9C"
+        )
+        assertTrue(BluetoothRelayManager.shouldDisplayDevice(mod1, showAllDevices = false))
+        assertTrue(BluetoothRelayManager.shouldDisplayDevice(mod2, showAllDevices = false))
+    }
+
+    @Test
+    fun shouldDisplayDevice_keepsSavedAndKnownProfileAddressesEvenWithCustomName() {
+        val savedCustom = id.sarama.smartiot.model.BluetoothDeviceInfo(
+            name = "Relay-Lantai-1",
+            address = "00:11:22:33:44:55",
+            isSavedDevice = true
+        )
+        val profileCustom = id.sarama.smartiot.model.BluetoothDeviceInfo(
+            name = "Panel-Garasi",
+            address = "AA:BB:CC:DD:EE:FF"
+        )
+        assertTrue(BluetoothRelayManager.shouldDisplayDevice(savedCustom, showAllDevices = false))
+        assertTrue(
+            BluetoothRelayManager.shouldDisplayDevice(
+                profileCustom,
+                showAllDevices = false,
+                knownProfileAddresses = setOf("aa:bb:cc:dd:ee:ff")
+            )
+        )
+    }
+
+    @Test
+    fun shouldDisplayDevice_showsAllWhenToggleEnabled() {
+        val speaker = id.sarama.smartiot.model.BluetoothDeviceInfo(
+            name = "JBL Flip 6",
+            address = "11:22:33:44:55:66"
+        )
+        assertTrue(BluetoothRelayManager.shouldDisplayDevice(speaker, showAllDevices = true))
+    }
 }

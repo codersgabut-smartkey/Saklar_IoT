@@ -1,6 +1,7 @@
 package id.sarama.smartiot
 
 import id.sarama.smartiot.data.LocalOtaClient
+import id.sarama.smartiot.model.OtaDeviceInfo
 import id.sarama.smartiot.viewmodel.FirmwareOtaController
 import id.sarama.smartiot.viewmodel.FirmwareOtaController.PostOtaVerificationOutcome
 import okio.Buffer
@@ -117,5 +118,25 @@ class LocalOtaClientTest {
             PostOtaVerificationOutcome.VERIFIED,
             FirmwareOtaController.evaluatePostOtaVersion("2.3.8", null, "2.3.11", isNewer)
         )
+    }
+
+    @Test
+    fun otaDeviceInfo_isLowHeapForOta_respectsMaxAllocAndFreeHeapThresholds() {
+        fun info(freeKb: Long, maxAllocKb: Long) = OtaDeviceInfo(
+            deviceId = "SRM-2178",
+            hostname = "Sarama_IoT-2178",
+            firmwareVersion = "2.3.11",
+            ipAddress = "192.168.1.18",
+            freeHeap = freeKb * 1024L,
+            maxAllocHeap = maxAllocKb * 1024L
+        )
+
+        assertFalse(info(freeKb = 28, maxAllocKb = 18).isLowHeapForOta)
+        assertTrue(info(freeKb = 28, maxAllocKb = 8).isLowHeapForOta)
+        assertTrue(info(freeKb = 18, maxAllocKb = 12).isLowHeapForOta)
+        assertFalse(info(freeKb = 27, maxAllocKb = 0).isLowHeapForOta)
+        assertTrue(info(freeKb = 19, maxAllocKb = 0).isLowHeapForOta)
+        assertFalse(info(freeKb = 20, maxAllocKb = 10).isLowHeapForOta)
+        assertFalse(info(freeKb = 0, maxAllocKb = 0).isLowHeapForOta)
     }
 }

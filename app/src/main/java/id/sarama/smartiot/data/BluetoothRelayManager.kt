@@ -78,6 +78,17 @@ class BluetoothRelayManager(context: Context) {
                 name.contains("saklar", ignoreCase = true) ||
                 name.contains("esp32", ignoreCase = true)
 
+        internal fun shouldDisplayDevice(
+            device: BluetoothDeviceInfo,
+            showAllDevices: Boolean,
+            knownProfileAddresses: Set<String> = emptySet()
+        ): Boolean {
+            if (showAllDevices) return true
+            if (device.isSavedDevice) return true
+            if (knownProfileAddresses.any { it.equals(device.address, ignoreCase = true) }) return true
+            return isLikelySaramaDevice(device.name)
+        }
+
         internal fun buildRfcommAttemptOrder(
             isBonded: Boolean,
             preferred: RfcommStrategy,

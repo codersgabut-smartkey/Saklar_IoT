@@ -150,6 +150,7 @@ fun DeviceDiagnosticsScreen(
                     ?: state.detectedFirmwareVersion?.takeIf { it.isNotBlank() },
                 localIp = otaInfo?.ipAddress ?: state.otaHost,
                 freeHeapBytes = otaInfo?.freeHeap,
+                isLowHeap = otaInfo?.isLowHeapForOta == true,
                 onQueryFirmware = onQueryFirmware,
                 onQueryLocalIp = onQueryLocalIp
             )
@@ -232,6 +233,7 @@ private fun OemHardwareTelemetryCard(
     firmwareVersion: String?,
     localIp: String,
     freeHeapBytes: Long?,
+    isLowHeap: Boolean = false,
     onQueryFirmware: () -> Unit,
     onQueryLocalIp: () -> Unit
 ) {
@@ -368,7 +370,7 @@ private fun OemHardwareTelemetryCard(
                     } else {
                         "—"
                     },
-                    accentColor = if (freeHeapBytes != null && freeHeapBytes in 1L until (36L * 1024L)) {
+                    accentColor = if (isLowHeap) {
                         cs.tertiary
                     } else {
                         cs.secondary
