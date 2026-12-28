@@ -173,4 +173,35 @@ class BluetoothConnectStrategyTest {
         )
         assertTrue(BluetoothRelayManager.shouldDisplayDevice(speaker, showAllDevices = true))
     }
+
+    @Test
+    fun resolveDiscoveredTransport_bleScanWithUnknownDeviceType_resolvesToBleSerial() {
+        assertEquals(
+            BluetoothTransportType.BLE_SERIAL,
+            BluetoothRelayManager.resolveDiscoveredTransport(
+                seenViaBle = true,
+                hasNusService = false,
+                deviceType = BluetoothDevice.DEVICE_TYPE_UNKNOWN,
+                existingTransport = null
+            )
+        )
+        assertEquals(
+            BluetoothTransportType.BLE_SERIAL,
+            BluetoothRelayManager.resolveDiscoveredTransport(
+                seenViaBle = true,
+                hasNusService = true,
+                deviceType = BluetoothDevice.DEVICE_TYPE_UNKNOWN,
+                existingTransport = BluetoothTransportType.CLASSIC_SPP
+            )
+        )
+        assertEquals(
+            BluetoothTransportType.DUAL,
+            BluetoothRelayManager.resolveDiscoveredTransport(
+                seenViaBle = false,
+                hasNusService = false,
+                deviceType = BluetoothDevice.DEVICE_TYPE_CLASSIC,
+                existingTransport = BluetoothTransportType.BLE_SERIAL
+            )
+        )
+    }
 }

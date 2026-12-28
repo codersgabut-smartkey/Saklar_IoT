@@ -343,7 +343,7 @@ fun BluetoothConnectLayer(
                 filtered.nearbyOnly.isEmpty() && state.pairedDevices.isEmpty() -> {
                     BluetoothNoticeCard(
                         title = if (state.isBtScanning) "Sedang Memindai Perangkat…" else "Belum Ada Perangkat Ditemukan",
-                        body = "Tekan Pindai di atas atau pasangkan ${FirmwareSpec.DEVICE_HOSTNAME} di Pengaturan Bluetooth ponsel (PIN: ${FirmwareSpec.BT_DEFAULT_PIN}).",
+                        body = "Tekan tombol Pindai di atas lalu ketuk ${FirmwareSpec.DEVICE_HOSTNAME} langsung di aplikasi (tidak perlu menyandingkan di Pengaturan Bluetooth HP).",
                         actionLabel = "Buka Pengaturan Bluetooth",
                         actionTag = "pair_bt_settings_button",
                         onAction = {

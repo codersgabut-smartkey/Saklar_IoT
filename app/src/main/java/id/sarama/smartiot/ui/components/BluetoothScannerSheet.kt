@@ -260,7 +260,7 @@ fun BluetoothScannerSheetContent(
             !state.isBluetoothEnabled -> {
                 BluetoothNoticeCard(
                     title = "Bluetooth Ponsel Nonaktif",
-                    body = "Aktifkan Bluetooth pada ponsel Anda untuk memindai ${FirmwareSpec.DEVICE_HOSTNAME} (PIN ${FirmwareSpec.BT_DEFAULT_PIN}).",
+                    body = "Aktifkan Bluetooth pada ponsel Anda untuk memindai dan terhubung langsung ke ${FirmwareSpec.DEVICE_HOSTNAME}.",
                     actionLabel = "Aktifkan Bluetooth",
                     actionTag = "sheet_enable_bt_button",
                     onAction = {
@@ -309,7 +309,7 @@ fun BluetoothScannerSheetContent(
                             } else {
                                 BluetoothNoticeCard(
                                     title = if (state.isBtScanning) "Memindai Perangkat Sekitar…" else "Belum Ada Perangkat Ditemukan",
-                                    body = "Tekan \"Pindai Perangkat\" dan pastikan perangkat (${FirmwareSpec.DEVICE_HOSTNAME}, PIN ${FirmwareSpec.BT_DEFAULT_PIN}) menyala."
+                                    body = "Tekan \"Pindai Perangkat\" lalu ketuk ${FirmwareSpec.DEVICE_HOSTNAME} langsung dari daftar ini (tidak perlu pairing lewat Pengaturan HP)."
                                 )
                             }
                         }

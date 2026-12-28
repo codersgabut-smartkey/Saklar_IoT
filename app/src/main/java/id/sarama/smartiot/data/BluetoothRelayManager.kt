@@ -120,6 +120,24 @@ class BluetoothRelayManager(context: Context) {
             if (isLikelySaramaDevice(displayName)) return false
             return deviceType == BluetoothDevice.DEVICE_TYPE_LE
         }
+
+        internal fun resolveDiscoveredTransport(
+            seenViaBle: Boolean,
+            hasNusService: Boolean,
+            deviceType: Int,
+            existingTransport: BluetoothTransportType?
+        ): BluetoothTransportType = when {
+            seenViaBle && hasNusService -> BluetoothTransportType.BLE_SERIAL
+            seenViaBle && existingTransport == null -> BluetoothTransportType.BLE_SERIAL
+            existingTransport == null -> when (deviceType) {
+                BluetoothDevice.DEVICE_TYPE_LE -> BluetoothTransportType.BLE_SERIAL
+                BluetoothDevice.DEVICE_TYPE_DUAL -> BluetoothTransportType.DUAL
+                else -> BluetoothTransportType.CLASSIC_SPP
+            }
+            existingTransport == BluetoothTransportType.CLASSIC_SPP && seenViaBle -> BluetoothTransportType.DUAL
+            existingTransport == BluetoothTransportType.BLE_SERIAL && !seenViaBle -> BluetoothTransportType.DUAL
+            else -> existingTransport
+        }
     }
 
     private data class QueuedCommand(
@@ -480,17 +498,12 @@ class BluetoothRelayManager(context: Context) {
         }
         if (finalName.isNullOrBlank() && !isPaired) return
 
-        val detectedTransport = when {
-            seenViaBle && hasNusService -> BluetoothTransportType.BLE_SERIAL
-            existing == null -> if (seenViaBle && device.type == BluetoothDevice.DEVICE_TYPE_LE) {
-                BluetoothTransportType.BLE_SERIAL
-            } else {
-                mapDeviceTransport(device.type)
-            }
-            existing.transportType == BluetoothTransportType.CLASSIC_SPP && seenViaBle -> BluetoothTransportType.DUAL
-            existing.transportType == BluetoothTransportType.BLE_SERIAL && !seenViaBle -> BluetoothTransportType.DUAL
-            else -> existing.transportType
-        }
+        val detectedTransport = resolveDiscoveredTransport(
+            seenViaBle = seenViaBle,
+            hasNusService = hasNusService,
+            deviceType = device.type,
+            existingTransport = existing?.transportType
+        )
 
         val info = BluetoothDeviceInfo(
             name = finalName ?: "Perangkat Bluetooth",

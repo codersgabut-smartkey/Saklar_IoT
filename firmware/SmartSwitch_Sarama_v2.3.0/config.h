@@ -9,7 +9,7 @@
 #define BLYNK_TEMPLATE_NAME "ESP32BULD"
 #define DEVICE_ID "SMART_SWITCH_V1"
 #define DEVICE_HOSTNAME "Sarama_IoT"
-#define FW_VERSION "2.3.13"
+#define FW_VERSION "2.3.14"
 
 /* ===================== SECURITY CONFIG (OPTIONAL) ===================== */
 /* Set PRODUCTION_SECURITY_MODE ke 1 untuk build pabrik: wajib token OTA & SoftAP WPA2 */

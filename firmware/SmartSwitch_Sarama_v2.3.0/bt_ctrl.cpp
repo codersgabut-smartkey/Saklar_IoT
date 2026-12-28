@@ -93,7 +93,10 @@ void startBT(const char* pin) {
     NimBLEDevice::setSecurityPasskey(passkey);
     NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
   } else {
-    NimBLEDevice::setSecurityAuth(false, false, false);
+    // Just-Works BLE bonding: koneksi langsung dari aplikasi tetap instan tanpa PIN,
+    // dan jika pengguna mengetuk di Pengaturan Bluetooth HP tidak gagal "tidak dapat berkomunikasi".
+    NimBLEDevice::setSecurityAuth(true, false, false);
+    NimBLEDevice::setSecurityIOCap(BLE_HS_IO_NO_INPUT_OUTPUT);
     if (pin != nullptr && strcmp(pin, DEFAULT_BT_PIN) == 0) {
       Serial.println("[WARN] BT PIN masih default. Set NVS key \"bt_pin\" 6 digit unik untuk produksi.");
     }
