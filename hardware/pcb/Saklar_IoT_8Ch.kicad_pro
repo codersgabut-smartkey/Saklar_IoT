@@ -1,0 +1,133 @@
+{
+  "board": {
+    "3dviewports": [],
+    "design_settings": {
+      "defaults": {
+        "board_outline_line_width": 0.15,
+        "copper_line_width": 0.35,
+        "copper_text_size_h": 1.5,
+        "copper_text_size_v": 1.5,
+        "copper_text_thickness": 0.3,
+        "silk_line_width": 0.15,
+        "silk_text_size_h": 1.0,
+        "silk_text_size_v": 1.0,
+        "silk_text_thickness": 0.15
+      },
+      "rules": {
+        "min_clearance": 0.25,
+        "min_copper_edge_clearance": 0.5,
+        "min_hole_clearance": 0.25,
+        "min_hole_to_hole": 0.25,
+        "min_silk_clearance": 0.15,
+        "min_track_width": 0.25,
+        "min_via_annular_width": 0.15,
+        "min_via_diameter": 0.6
+      },
+      "track_widths": [
+        0.0,
+        0.35,
+        0.6,
+        1.2,
+        2.5
+      ],
+      "via_dimensions": [
+        {
+          "diameter": 0.0,
+          "drill": 0.0
+        },
+        {
+          "diameter": 0.9,
+          "drill": 0.45
+        },
+        {
+          "diameter": 1.2,
+          "drill": 0.6
+        }
+      ]
+    },
+    "layer_presets": []
+  },
+  "meta": {
+    "filename": "Saklar_IoT_8Ch.kicad_pro",
+    "version": 1
+  },
+  "net_settings": {
+    "classes": [
+      {
+        "clearance": 0.25,
+        "name": "Default",
+        "track_width": 0.35,
+        "via_diameter": 0.9,
+        "via_drill": 0.45
+      },
+      {
+        "clearance": 0.4,
+        "name": "POWER_DC",
+        "track_width": 1.2,
+        "via_diameter": 1.2,
+        "via_drill": 0.6
+      },
+      {
+        "clearance": 2.5,
+        "name": "AC_MAINS_220V",
+        "track_width": 2.5,
+        "via_diameter": 1.8,
+        "via_drill": 1.0
+      }
+    ],
+    "meta": {
+      "version": 3
+    },
+    "netclass_assignments": {
+      "AC_L": "AC_MAINS_220V",
+      "AC_L_FUSED": "AC_MAINS_220V",
+      "AC_L_PROT": "AC_MAINS_220V",
+      "AC_N": "AC_MAINS_220V",
+      "CH1_NO": "AC_MAINS_220V",
+      "CH1_COM": "AC_MAINS_220V",
+      "CH1_NC": "AC_MAINS_220V",
+      "CH2_NO": "AC_MAINS_220V",
+      "CH2_COM": "AC_MAINS_220V",
+      "CH2_NC": "AC_MAINS_220V",
+      "CH3_NO": "AC_MAINS_220V",
+      "CH3_COM": "AC_MAINS_220V",
+      "CH3_NC": "AC_MAINS_220V",
+      "CH4_NO": "AC_MAINS_220V",
+      "CH4_COM": "AC_MAINS_220V",
+      "CH4_NC": "AC_MAINS_220V",
+      "CH5_NO": "AC_MAINS_220V",
+      "CH5_COM": "AC_MAINS_220V",
+      "CH5_NC": "AC_MAINS_220V",
+      "CH6_NO": "AC_MAINS_220V",
+      "CH6_COM": "AC_MAINS_220V",
+      "CH6_NC": "AC_MAINS_220V",
+      "CH7_NO": "AC_MAINS_220V",
+      "CH7_COM": "AC_MAINS_220V",
+      "CH7_NC": "AC_MAINS_220V",
+      "CH8_NO": "AC_MAINS_220V",
+      "CH8_COM": "AC_MAINS_220V",
+      "CH8_NC": "AC_MAINS_220V",
+      "+5V_RAW": "POWER_DC",
+      "+5V_RLY": "POWER_DC",
+      "+5V_ESP": "POWER_DC",
+      "+3V3": "POWER_DC",
+      "GND": "POWER_DC",
+      "COIL_CH1": "POWER_DC",
+      "COIL_CH2": "POWER_DC",
+      "COIL_CH3": "POWER_DC",
+      "COIL_CH4": "POWER_DC",
+      "COIL_CH5": "POWER_DC",
+      "COIL_CH6": "POWER_DC",
+      "COIL_CH7": "POWER_DC",
+      "COIL_CH8": "POWER_DC"
+    }
+  },
+  "schematic": {
+    "meta": {
+      "version": 1
+    },
+    "drawing": {
+      "default_line_thickness": 0.1524
+    }
+  }
+}

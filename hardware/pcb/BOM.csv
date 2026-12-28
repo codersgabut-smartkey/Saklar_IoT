@@ -1,0 +1,42 @@
+Designator,Qty,Value,Footprint,LCSC Part #,Description
+J_AC_IN,1,AC_220V_IN,Sarama:TerminalBlock_2P_7.62mm,C395890,Screw Terminal 2P 7.62mm 16A/300V AC Mains Input THT
+F1,1,2A_250VAC,Sarama:FuseHolder_5x20mm,C115482,Fuse Holder 5x20mm + 2A 250VAC Slow-Blow Fuse THT
+NTC1,1,NTC_5D-9,Sarama:Disc_P5.08mm_THT,C36363,NTC Inrush Current Limiter 5D-9 (5 Ohm) THT
+RV1,1,14D471K,Sarama:Varistor_14D471K_THT,C72044,Heavy-Duty Surge MOV 14D471K 300VAC THT
+C_X1,1,0.1uF_275VAC_X2,Sarama:C_X2_P15mm_THT,C19790,Safety Film Capacitor X2 0.1uF 275VAC EMI Filter THT
+PS1,1,HLK-10M05,Sarama:HLK_10M05,C209905,AC-DC Power Module Hi-Link HLK-10M05 220VAC to 5V 2A (10W) THT
+F_DC,1,PTC_1.5A,Sarama:Disc_P5.08mm_THT,C88318,Resettable PTC Polyfuse 1.5A RXEF135 THT
+C1,1,1000uF_25V,Sarama:CP_Radial_D10_P5,C72508,Electrolytic Capacitor 1000uF 25V Low-ESR THT
+D_TVS5,1,P6KE6.8A,Sarama:D_DO15_P10.16mm_THT,C78388,TVS Surge Suppressor 600W P6KE6.8A DO-15 THT
+C2,1,100nF_50V,Sarama:C_Disc_P2.54mm_THT,C106235,Ceramic Disc Cap 100nF 50V THT
+L_EMI,1,100uH_2A,Sarama:L_Axial_P10.16mm_THT,C351073,Power Inductor 100uH 2A Pi-Filter EMI Choke THT
+"R_PWR, R_LD1, R_B1, R_LD2, R_B2, R_LD3, R_B3, R_LD4, R_B4, R_LD5, R_B5, R_LD6, R_B6, R_LD7, R_B7, R_LD8, R_B8",17,1k_0.25W,Sarama:R_Axial_P7.62mm_THT,C107152,Resistor 1k 1/4W Axial THT
+D_PWR,1,LED_3mm_GRN,Sarama:LED_D3.0mm_THT,C118345,LED 3mm Green Power Indicator THT
+J_OUT1,1,AC_CH1,Sarama:TerminalBlock_3P_5.08mm,C8465,Screw Terminal 3P 5.08mm 15A/300V KF301-3P THT
+"RV_OUT1, RV_OUT2, RV_OUT3, RV_OUT4, RV_OUT5, RV_OUT6, RV_OUT7, RV_OUT8",8,10D471K,Sarama:Varistor_10D471K_THT,C72043,Contact Arc Snubber MOV 10D471K 300VAC THT
+"K1, K2, K3, K4, K5, K6, K7, K8",8,SRD-05VDC-SL-C,Sarama:Relay_SRD_05VDC,C35449,Relay 5VDC 10A/250VAC SPDT Songle SRD-05VDC-SL-C THT
+"D1, D2, D3, D4, D5, D6, D7, D8",8,1N4007,Sarama:D_DO41_P7.62mm_THT,C2062,Flyback Diode 1N4007 DO-41 THT
+"LD1, LD2, LD3, LD4, LD5, LD6, LD7, LD8",8,LED_3mm_RED,Sarama:LED_D3.0mm_THT,C118344,LED 3mm Red Channel Indicator THT
+"Q1, Q2, Q3, Q4, Q5, Q6, Q7, Q8",8,S8050_TO92,Sarama:TO92_Wide_2.54mm,C61621,NPN Transistor S8050 TO-92 THT (1.5A)
+"R_PD1, R_PD2, R_PD3, R_PD4, R_PD5, R_PD6, R_PD7, R_PD8",8,10k_0.25W,Sarama:R_Axial_P5.08mm_THT,C107155,Resistor 10k 1/4W Axial THT
+"U1, U2, U3, U4, U5, U6, U7, U8",8,PC817C,Sarama:PC817_DIP4,C6640,Optocoupler PC817C DIP-4 THT
+"R_OP1, R_OP2, R_OP3, R_OP4, R_OP5, R_OP6, R_OP7, R_OP8",8,330R_0.25W,Sarama:R_Axial_P5.08mm_THT,C107148,Resistor 330R 1/4W Axial THT
+J_OUT2,1,AC_CH2,Sarama:TerminalBlock_3P_5.08mm,C8465,Screw Terminal 3P 5.08mm 15A/300V KF301-3P THT
+J_OUT3,1,AC_CH3,Sarama:TerminalBlock_3P_5.08mm,C8465,Screw Terminal 3P 5.08mm 15A/300V KF301-3P THT
+J_OUT4,1,AC_CH4,Sarama:TerminalBlock_3P_5.08mm,C8465,Screw Terminal 3P 5.08mm 15A/300V KF301-3P THT
+J_OUT5,1,AC_CH5,Sarama:TerminalBlock_3P_5.08mm,C8465,Screw Terminal 3P 5.08mm 15A/300V KF301-3P THT
+J_OUT6,1,AC_CH6,Sarama:TerminalBlock_3P_5.08mm,C8465,Screw Terminal 3P 5.08mm 15A/300V KF301-3P THT
+J_OUT7,1,AC_CH7,Sarama:TerminalBlock_3P_5.08mm,C8465,Screw Terminal 3P 5.08mm 15A/300V KF301-3P THT
+J_OUT8,1,AC_CH8,Sarama:TerminalBlock_3P_5.08mm,C8465,Screw Terminal 3P 5.08mm 15A/300V KF301-3P THT
+J_SW_1_4,1,SW_CH1_4,Sarama:TerminalBlock_8P_3.81mm,C72639,Screw Terminal 8P 3.81mm Wall Switch Inputs THT
+J_SW_5_8,1,SW_CH5_8,Sarama:TerminalBlock_8P_3.81mm,C72639,Screw Terminal 8P 3.81mm Wall Switch Inputs THT
+"R_SW1, R_SW2, R_SW3, R_SW4, R_SW5, R_SW6, R_SW7, R_SW8",8,1k_0.25W,Sarama:R_Axial_P5.08mm_THT,C107152,Switch Series Resistor 1k 1/4W THT
+"C_SW1, C_SW2, C_SW3, C_SW4, C_SW5, C_SW6, C_SW7, C_SW8",8,100nF_50V,Sarama:C_Disc_P2.54mm_THT,C106235,Switch EMI Filter Cap 100nF 50V THT
+"D_SW1, D_SW2, D_SW3, D_SW4, D_SW5, D_SW6, D_SW7, D_SW8",8,1N4728A_3V3,Sarama:D_Vert_P2.54mm_THT,C8062,Switch ESD Clamp Zener 3.3V 1N4728A THT
+U_ESP,1,ESP32-DevKit-30P,Sarama:ESP32_DevKit_30P,C124375,2x 15-Pin 2.54mm Female Header Socket for ESP32 DevKit V1 30-Pin THT
+C3,1,470uF_16V,Sarama:CP_Radial_D8_P3.5,C134791,Electrolytic Cap 470uF 16V ESP32 Bulk THT
+C4,1,100nF_50V,Sarama:C_Disc_P2.54mm_THT,C106235,Ceramic Disc Cap 100nF 50V ESP32 THT
+C_3V3,1,100uF_16V,Sarama:CP_Radial_D6.3_P2.5,C72496,Electrolytic Cap 100uF 16V 3.3V Rail THT
+D_TVS3,1,1N4729A_3V6,Sarama:D_Vert_P2.54mm_THT,C8063,Zener Clamp 3.6V 1N4729A +3V3 Protection THT
+R_STAT,1,470R_0.25W,Sarama:R_Axial_P7.62mm_THT,C107149,Status LED Resistor 470R 1/4W THT
+D_STAT,1,LED_3mm_BLU,Sarama:LED_D3.0mm_THT,C118346,LED 3mm Blue WiFi/Blynk Status THT
