@@ -200,4 +200,43 @@ class LocalOtaClientTest {
         assertEquals(null, LocalOtaClient.parseLocalRelaysJson("{}"))
         assertEquals(null, LocalOtaClient.parseLocalRelaysJson("not-json"))
     }
+
+    @Test
+    fun subnetScanHelpers_buildValidRangeAndFilterSaramaDevices() {
+        assertEquals("192.168.1.", LocalOtaClient.extractIpv4SubnetPrefix("192.168.1.42"))
+        assertEquals(null, LocalOtaClient.extractIpv4SubnetPrefix("8.8.8.8"))
+
+        val candidates = LocalOtaClient.buildSubnetScanCandidates(
+            localIp = "192.168.1.42",
+            skipHost = "192.168.1.18"
+        )
+        assertEquals(251, candidates.size)
+        assertFalse(candidates.contains("192.168.1.1"))
+        assertFalse(candidates.contains("192.168.1.42"))
+        assertFalse(candidates.contains("192.168.1.18"))
+        assertTrue(candidates.contains("192.168.1.24"))
+
+        assertTrue(
+            LocalOtaClient.isSaramaOtaDevice(
+                OtaDeviceInfo(
+                    deviceId = "SMART_SWITCH_V1",
+                    hostname = "Sarama_IoT-2178",
+                    firmwareVersion = "2.3.12",
+                    ipAddress = "192.168.1.24",
+                    freeHeap = 160_000L
+                )
+            )
+        )
+        assertFalse(
+            LocalOtaClient.isSaramaOtaDevice(
+                OtaDeviceInfo(
+                    deviceId = "HP-LaserJet",
+                    hostname = "printer.local",
+                    firmwareVersion = "1.0",
+                    ipAddress = "192.168.1.55",
+                    freeHeap = 0L
+                )
+            )
+        )
+    }
 }

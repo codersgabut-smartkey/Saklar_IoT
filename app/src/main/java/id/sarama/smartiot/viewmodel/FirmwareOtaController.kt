@@ -75,38 +75,96 @@ internal class FirmwareOtaController(
     @Volatile
     private var lastKnownDeviceHostname: String = ""
 
+    private suspend fun resolveLiveDevice(
+        preferredHost: String,
+        allowRediscover: Boolean
+    ): Result<Pair<String, id.sarama.smartiot.model.OtaDeviceInfo>> {
+        val cleanPreferred = preferredHost.trim()
+        if (cleanPreferred.isNotEmpty()) {
+            appendLog(LogDirection.TX, "OTA", "GET http://$cleanPreferred/ota/info")
+            val direct = localOtaClient.checkDeviceInfo(cleanPreferred)
+            if (direct.isSuccess) {
+                val info = direct.getOrThrow()
+                return Result.success(info.ipAddress.ifBlank { cleanPreferred } to info)
+            }
+            if (!allowRediscover) return Result.failure(direct.exceptionOrNull() ?: Exception("Perangkat tidak merespons"))
+            appendLog(
+                LogDirection.SYS,
+                "OTA",
+                "$cleanPreferred tidak merespons, mencari alamat IP perangkat terbaru di Wi-Fi…"
+            )
+        } else if (!allowRediscover) {
+            return Result.failure(IllegalArgumentException("Alamat IP perangkat belum diatur"))
+        }
+
+        // 1. Jika Bluetooth sedang terhubung, tanya IP terbaru langsung dari ESP32
+        val hostBeforeBt = uiState.value.otaHost
+        if (uiState.value.btConnectionState is ConnectionState.Connected) {
+            btManager.sendTypedCommand(BtCommand.QueryLocalIp)
+            delay(500L)
+            val btFreshIp = uiState.value.otaHost.trim().takeIf {
+                it.isNotBlank() && it != hostBeforeBt && it != cleanPreferred && it != FirmwareSpec.DEFAULT_OTA_HOST
+            }
+            if (!btFreshIp.isNullOrBlank()) {
+                val btCheck = localOtaClient.checkDeviceInfo(btFreshIp, fastProbe = true)
+                if (btCheck.isSuccess) {
+                    val info = btCheck.getOrThrow()
+                    return Result.success(info.ipAddress.ifBlank { btFreshIp } to info)
+                }
+            }
+        }
+
+        // 2. NSD/mDNS + hostname .local + parallel /24 subnet scan
+        val discovered = localOtaClient.discoverEsp32OnWifi(
+            context = app,
+            lastKnownHost = cleanPreferred.ifBlank { hostBeforeBt },
+            lastKnownHostname = lastKnownDeviceHostname,
+            skipLastKnown = cleanPreferred.isNotEmpty()
+        )
+        val discoveredHost = discovered.getOrElse { return Result.failure(it) }
+        val verified = localOtaClient.checkDeviceInfo(discoveredHost)
+        return verified.map { info -> info.ipAddress.ifBlank { discoveredHost } to info }
+    }
+
+    private suspend fun persistResolvedDeviceInfo(
+        resolvedHost: String,
+        info: id.sarama.smartiot.model.OtaDeviceInfo
+    ) {
+        val detectedFw = info.firmwareVersion.takeIf { it.isNotBlank() }
+        if (info.hostname.isNotBlank()) {
+            lastKnownDeviceHostname = info.hostname
+        }
+        settingsRepository.saveLastOtaHost(resolvedHost)
+        if (detectedFw != null) {
+            settingsRepository.saveLastFirmwareVersion(detectedFw)
+        }
+        uiState.update {
+            it.copy(
+                otaHost = resolvedHost,
+                detectedFirmwareVersion = detectedFw ?: it.detectedFirmwareVersion,
+                powerMode = info.powerMode,
+                otaState = OtaUpdateState.Ready(info)
+            )
+        }
+    }
+
     fun discoverDevice() {
         if (uiState.value.otaState is OtaUpdateState.Uploading ||
             uiState.value.otaState is OtaUpdateState.Verifying
         ) return
         scope.launch {
-            val hostBeforeDiscovery = uiState.value.otaHost
             uiState.update { it.copy(otaState = OtaUpdateState.Discovering) }
-            if (uiState.value.btConnectionState is ConnectionState.Connected) {
-                btManager.sendTypedCommand(BtCommand.QueryLocalIp)
-            }
             appendLog(LogDirection.SYS, "OTA", "Mencari perangkat di Wi-Fi rumah…")
-            val discovered = localOtaClient.discoverEsp32OnWifi(
-                context = app,
-                lastKnownHost = hostBeforeDiscovery,
-                lastKnownHostname = lastKnownDeviceHostname
-            )
-            discovered.onSuccess { ipOrHost ->
-                settingsRepository.saveLastOtaHost(ipOrHost)
-                uiState.update { it.copy(otaHost = ipOrHost) }
-                checkDevice(ipOrHost, allowAutoRediscover = false)
+            resolveLiveDevice(preferredHost = "", allowRediscover = true).onSuccess { (resolvedHost, info) ->
+                persistResolvedDeviceInfo(resolvedHost, info)
+                val detectedFw = info.firmwareVersion.takeIf { it.isNotBlank() }
+                val fwLabel = detectedFw?.let { " v$it" }.orEmpty()
+                appendLog(LogDirection.RX, "OTA", "Perangkat ditemukan: ${info.hostname}$fwLabel ($resolvedHost)")
+                emitSnackbar("Perangkat ditemukan di Wi-Fi ($resolvedHost${detectedFw?.let { " • v$it" }.orEmpty()})")
             }.onFailure { err ->
-                val btUpdatedHost = uiState.value.otaHost
-                if (btUpdatedHost.isNotBlank() &&
-                    btUpdatedHost != hostBeforeDiscovery &&
-                    btUpdatedHost != FirmwareSpec.DEFAULT_OTA_HOST
-                ) {
-                    checkDevice(btUpdatedHost, allowAutoRediscover = false)
-                } else {
-                    val msg = err.message ?: "Perangkat belum ditemukan di Wi-Fi lokal"
-                    uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
-                    appendLog(LogDirection.ERR, "OTA", msg)
-                }
+                val msg = err.message ?: "Perangkat belum ditemukan di Wi-Fi lokal"
+                uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
+                appendLog(LogDirection.ERR, "OTA", msg)
             }
         }
     }
@@ -121,62 +179,18 @@ internal class FirmwareOtaController(
         val targetHost = (hostOverride ?: uiState.value.otaHost).trim()
         scope.launch {
             uiState.update { it.copy(otaState = OtaUpdateState.Checking) }
-            appendLog(LogDirection.TX, "OTA", "GET http://$targetHost/ota/info")
-            var res = localOtaClient.checkDeviceInfo(targetHost)
-            var activeHost = targetHost
-
-            if (res.isFailure && allowAutoRediscover) {
-                appendLog(
-                    LogDirection.SYS,
-                    "OTA",
-                    "$targetHost tidak merespons, mencari alamat IP perangkat otomatis…"
-                )
-                val hostBeforeBt = uiState.value.otaHost
-                if (uiState.value.btConnectionState is ConnectionState.Connected) {
-                    btManager.sendTypedCommand(BtCommand.QueryLocalIp)
+            resolveLiveDevice(preferredHost = targetHost, allowRediscover = allowAutoRediscover)
+                .onSuccess { (resolvedHost, info) ->
+                    persistResolvedDeviceInfo(resolvedHost, info)
+                    val detectedFw = info.firmwareVersion.takeIf { it.isNotBlank() }
+                    val fwLabel = detectedFw?.let { " v$it" }.orEmpty()
+                    appendLog(LogDirection.RX, "OTA", "Siap diperbarui: ${info.hostname}$fwLabel ($resolvedHost)")
+                    emitSnackbar("Perangkat terdeteksi di Wi-Fi ($resolvedHost${detectedFw?.let { " • v$it" }.orEmpty()})")
+                }.onFailure { err ->
+                    val msg = err.message ?: "Gagal menghubungi perangkat di Wi-Fi lokal"
+                    uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
+                    appendLog(LogDirection.ERR, "OTA", msg)
                 }
-                val rediscovered = localOtaClient.discoverEsp32OnWifi(
-                    context = app,
-                    lastKnownHost = hostBeforeBt,
-                    lastKnownHostname = lastKnownDeviceHostname
-                ).getOrNull()
-                val btFreshIp = uiState.value.otaHost.takeIf {
-                    it.isNotBlank() && it != hostBeforeBt && it != targetHost
-                }
-                val fallbackHost = rediscovered?.takeIf { it != targetHost } ?: btFreshIp
-                if (!fallbackHost.isNullOrBlank()) {
-                    activeHost = fallbackHost
-                    appendLog(LogDirection.TX, "OTA", "GET http://$activeHost/ota/info")
-                    res = localOtaClient.checkDeviceInfo(activeHost)
-                }
-            }
-
-            res.onSuccess { info ->
-                val resolvedHost = info.ipAddress.ifBlank { activeHost }
-                val detectedFw = info.firmwareVersion.takeIf { it.isNotBlank() }
-                if (info.hostname.isNotBlank()) {
-                    lastKnownDeviceHostname = info.hostname
-                }
-                settingsRepository.saveLastOtaHost(resolvedHost)
-                if (detectedFw != null) {
-                    settingsRepository.saveLastFirmwareVersion(detectedFw)
-                }
-                uiState.update {
-                    it.copy(
-                        otaHost = resolvedHost,
-                        detectedFirmwareVersion = detectedFw ?: it.detectedFirmwareVersion,
-                        powerMode = info.powerMode,
-                        otaState = OtaUpdateState.Ready(info)
-                    )
-                }
-                val fwLabel = detectedFw?.let { " v$it" }.orEmpty()
-                appendLog(LogDirection.RX, "OTA", "Siap diperbarui: ${info.hostname}$fwLabel (${info.ipAddress})")
-                emitSnackbar("Perangkat terdeteksi di Wi-Fi (${info.ipAddress}${detectedFw?.let { " • v$it" }.orEmpty()})")
-            }.onFailure { err ->
-                val msg = err.message ?: "Gagal menghubungi perangkat di Wi-Fi lokal"
-                uiState.update { it.copy(otaState = OtaUpdateState.Error(msg)) }
-                appendLog(LogDirection.ERR, "OTA", msg)
-            }
         }
     }
 
@@ -205,14 +219,22 @@ internal class FirmwareOtaController(
                 ?.takeIf { it.isNotBlank() }
                 ?: uiState.value.detectedFirmwareVersion
 
-            settingsRepository.saveLastOtaHost(targetHost)
+            // Pastikan IP terbaru perangkat aktif sebelum memulai upload (mencegah gagal karena IP DHCP lama)
+            uiState.update { it.copy(otaState = OtaUpdateState.Checking) }
+            val resolvedPair = resolveLiveDevice(preferredHost = targetHost, allowRediscover = true).getOrNull()
+            val effectiveHost = resolvedPair?.first ?: targetHost
+            if (resolvedPair != null && effectiveHost != targetHost) {
+                appendLog(LogDirection.SYS, "OTA", "IP perangkat berubah: $targetHost → $effectiveHost")
+            }
+
+            settingsRepository.saveLastOtaHost(effectiveHost)
             val resolvedToken = otaToken.trim().ifBlank { uiState.value.otaToken }
             if (otaToken.isNotBlank()) {
                 settingsRepository.saveOtaToken(resolvedToken)
             }
             uiState.update {
                 it.copy(
-                    otaHost = targetHost,
+                    otaHost = effectiveHost,
                     otaToken = resolvedToken,
                     otaState = OtaUpdateState.Uploading(progressPct = 0, fileName = fileName)
                 )
@@ -231,10 +253,10 @@ internal class FirmwareOtaController(
                 delay(400L)
             }
 
-            appendLog(LogDirection.TX, "OTA", "POST http://$targetHost/ota/update ($fileName, ${bytes.size / 1024} KB)")
+            appendLog(LogDirection.TX, "OTA", "POST http://$effectiveHost/ota/update ($fileName, ${bytes.size / 1024} KB)")
 
             val res = localOtaClient.uploadFirmware(
-                hostOrIp = targetHost,
+                hostOrIp = effectiveHost,
                 fileName = fileName,
                 bytes = bytes,
                 otaToken = resolvedToken,
@@ -259,7 +281,7 @@ internal class FirmwareOtaController(
                 delay(POST_OTA_INITIAL_WAIT_MS)
                 var verifiedInfo: id.sarama.smartiot.model.OtaDeviceInfo? = null
                 for (attempt in 0 until POST_OTA_POLL_ATTEMPTS) {
-                    val infoRes = localOtaClient.checkDeviceInfo(targetHost)
+                    val infoRes = localOtaClient.checkDeviceInfo(effectiveHost)
                     if (infoRes.isSuccess) {
                         verifiedInfo = infoRes.getOrThrow()
                         break
@@ -282,7 +304,7 @@ internal class FirmwareOtaController(
                     PostOtaVerificationOutcome.VERIFIED -> {
                         val info = verifiedInfo!!
                         val newFw = info.firmwareVersion
-                        val resolvedIp = info.ipAddress.ifBlank { targetHost }
+                        val resolvedIp = info.ipAddress.ifBlank { effectiveHost }
                         if (info.hostname.isNotBlank()) {
                             lastKnownDeviceHostname = info.hostname
                         }
@@ -384,25 +406,12 @@ internal class FirmwareOtaController(
                 ?: uiState.value.detectedFirmwareVersion?.takeIf { it.isNotBlank() }
 
             val host = uiState.value.otaHost.trim()
-            if (host.isNotBlank()) {
-                localOtaClient.checkDeviceInfo(host).onSuccess { info ->
-                    val detectedFw = info.firmwareVersion.takeIf { it.isNotBlank() }
-                    if (info.hostname.isNotBlank()) {
-                        lastKnownDeviceHostname = info.hostname
-                    }
-                    if (detectedFw != null) {
-                        currentFw = detectedFw
-                        settingsRepository.saveLastFirmwareVersion(detectedFw)
-                    }
-                    uiState.update {
-                        it.copy(
-                            otaHost = info.ipAddress.ifBlank { host },
-                            detectedFirmwareVersion = detectedFw ?: it.detectedFirmwareVersion,
-                            powerMode = info.powerMode,
-                            otaState = OtaUpdateState.Ready(info)
-                        )
-                    }
+            resolveLiveDevice(preferredHost = host, allowRediscover = true).onSuccess { (resolvedHost, info) ->
+                val detectedFw = info.firmwareVersion.takeIf { it.isNotBlank() }
+                if (detectedFw != null) {
+                    currentFw = detectedFw
                 }
+                persistResolvedDeviceInfo(resolvedHost, info)
             }
 
             val resolvedCurrentFw = currentFw?.takeIf { it.isNotBlank() }

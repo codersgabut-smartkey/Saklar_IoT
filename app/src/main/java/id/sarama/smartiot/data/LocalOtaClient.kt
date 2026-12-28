@@ -8,7 +8,12 @@ import android.net.nsd.NsdServiceInfo
 import id.sarama.smartiot.model.FirmwareSpec
 import id.sarama.smartiot.model.OtaDeviceInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.MediaType
@@ -21,9 +26,13 @@ import okio.BufferedSink
 import org.json.JSONObject
 import java.io.EOFException
 import java.io.IOException
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.SocketException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
 
 /**
@@ -39,7 +48,55 @@ class LocalOtaClient {
 
     companion object {
         private const val UPLOAD_CHUNK_BYTES = 8 * 1024
+        private const val SUBNET_TCP_PROBE_TIMEOUT_MS = 350
+        private const val SUBNET_SCAN_CONCURRENCY = 48
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        internal fun isPrivateLanIpv4Address(host: String): Boolean {
+            val parts = host.split(".")
+            if (parts.size != 4) return false
+            val nums = parts.map { it.toIntOrNull() ?: return false }
+            if (nums.any { it !in 0..255 }) return false
+            val a = nums[0]
+            val b = nums[1]
+            return when {
+                a == 10 -> true
+                a == 192 && b == 168 -> true
+                a == 172 && b in 16..31 -> true
+                a == 169 && b == 254 -> true
+                else -> false
+            }
+        }
+
+        internal fun extractIpv4SubnetPrefix(ip: String): String? {
+            val trimmed = ip.trim()
+            if (!isPrivateLanIpv4Address(trimmed)) return null
+            val lastDot = trimmed.lastIndexOf('.')
+            if (lastDot <= 0) return null
+            return trimmed.substring(0, lastDot + 1)
+        }
+
+        internal fun buildSubnetScanCandidates(localIp: String, skipHost: String = ""): List<String> {
+            val prefix = extractIpv4SubnetPrefix(localIp) ?: return emptyList()
+            val cleanLocal = localIp.trim()
+            val cleanSkip = skipHost.trim()
+            return buildList(253) {
+                for (octet in 2..254) {
+                    val candidate = "$prefix$octet"
+                    if (candidate != cleanLocal && candidate != cleanSkip) {
+                        add(candidate)
+                    }
+                }
+            }
+        }
+
+        internal fun isSaramaOtaDevice(info: OtaDeviceInfo): Boolean {
+            if (info.firmwareVersion.isBlank()) return false
+            return info.deviceId.contains("SMART_SWITCH", ignoreCase = true) ||
+                info.deviceId.contains("SRM", ignoreCase = true) ||
+                info.hostname.contains("sarama", ignoreCase = true) ||
+                info.hostname.contains("smartswitch", ignoreCase = true)
+        }
 
         internal fun parseOtaInfoJson(body: String, fallbackHost: String): OtaDeviceInfo {
             val json = JSONObject(body)
@@ -163,24 +220,49 @@ class LocalOtaClient {
 
     suspend fun discoverEsp32OnWifi(
         context: Context,
-        timeoutMs: Long = 3_800L,
+        timeoutMs: Long = 3_000L,
         lastKnownHost: String = "",
-        lastKnownHostname: String = ""
+        lastKnownHostname: String = "",
+        skipLastKnown: Boolean = false
     ): Result<String> = withContext(Dispatchers.IO) {
-        val nsdIp = discoverViaNsd(context.applicationContext, timeoutMs)
-        if (!nsdIp.isNullOrBlank()) {
-            return@withContext Result.success(nsdIp)
-        }
+        val appCtx = context.applicationContext
 
-        // Fallback: probe last known IP, unique hostname .local, and default hostname
-        val candidates = buildDiscoveryFallbackHosts(lastKnownHost, lastKnownHostname)
-        for (candidate in candidates) {
-            val probe = checkDeviceInfo(candidate)
-            if (probe.isSuccess) {
-                val info = probe.getOrThrow()
-                return@withContext Result.success(info.ipAddress.ifBlank { candidate })
+        // 1. NSD/mDNS discovery + live /ota/info verification (ignores stale Android NSD cache)
+        val nsdIp = discoverViaNsd(appCtx, timeoutMs)
+        if (!nsdIp.isNullOrBlank()) {
+            val verified = checkDeviceInfo(nsdIp, fastProbe = true).getOrNull()
+            if (verified != null && isSaramaOtaDevice(verified)) {
+                return@withContext Result.success(verified.ipAddress.ifBlank { nsdIp })
             }
         }
+
+        // 2. Fallback: probe unique hostname .local, default hostname, and last known IP (if not already failed)
+        val candidates = buildDiscoveryFallbackHosts(
+            lastKnownHost = if (skipLastKnown) "" else lastKnownHost,
+            lastKnownHostname = lastKnownHostname
+        )
+        for (candidate in candidates) {
+            val probe = checkDeviceInfo(candidate, fastProbe = true)
+            if (probe.isSuccess) {
+                val info = probe.getOrThrow()
+                if (isSaramaOtaDevice(info)) {
+                    return@withContext Result.success(info.ipAddress.ifBlank { candidate })
+                }
+            }
+        }
+
+        // 3. Fast parallel /24 Wi-Fi subnet scan for routers that block mDNS multicast or changed DHCP IP
+        val localWifiIp = getLocalWifiIpv4(appCtx)
+        if (!localWifiIp.isNullOrBlank()) {
+            val scannedIp = scanSubnetForEsp32(
+                localIp = localWifiIp,
+                skipHost = if (skipLastKnown) lastKnownHost else ""
+            )
+            if (!scannedIp.isNullOrBlank()) {
+                return@withContext Result.success(scannedIp)
+            }
+        }
+
         Result.failure(
             IOException(
                 "Perangkat belum ditemukan otomatis di Wi-Fi ini. Pastikan ponsel dan perangkat di Wi-Fi yang sama, atau ketik alamat IP secara manual."
@@ -188,15 +270,64 @@ class LocalOtaClient {
         )
     }
 
-    suspend fun checkDeviceInfo(hostOrIp: String): Result<OtaDeviceInfo> = withContext(Dispatchers.IO) {
+    private fun getLocalWifiIpv4(context: Context): String? = runCatching {
+        val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return@runCatching null
+        val activeNetwork = cm.activeNetwork ?: return@runCatching null
+        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return@runCatching null
+        if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return@runCatching null
+        val linkProps = cm.getLinkProperties(activeNetwork) ?: return@runCatching null
+        linkProps.linkAddresses
+            .mapNotNull { it.address as? Inet4Address }
+            .mapNotNull { it.hostAddress }
+            .firstOrNull { isPrivateLanIpv4Address(it) }
+    }.getOrNull()
+
+    private suspend fun scanSubnetForEsp32(localIp: String, skipHost: String = ""): String? = coroutineScope {
+        val candidates = buildSubnetScanCandidates(localIp, skipHost)
+        if (candidates.isEmpty()) return@coroutineScope null
+
+        val found = AtomicReference<String?>(null)
+        val semaphore = Semaphore(SUBNET_SCAN_CONCURRENCY)
+
+        candidates.map { ip ->
+            async(Dispatchers.IO) {
+                if (found.get() != null) return@async
+                semaphore.withPermit {
+                    if (found.get() != null) return@withPermit
+                    if (!isTcpPortOpen(ip, 80, SUBNET_TCP_PROBE_TIMEOUT_MS)) return@withPermit
+                    val info = checkDeviceInfo(ip, fastProbe = true).getOrNull() ?: return@withPermit
+                    if (isSaramaOtaDevice(info)) {
+                        found.compareAndSet(null, info.ipAddress.ifBlank { ip })
+                    }
+                }
+            }
+        }.awaitAll()
+
+        found.get()
+    }
+
+    private fun isTcpPortOpen(ip: String, port: Int, timeoutMs: Int): Boolean {
+        return try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(ip, port), timeoutMs)
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun checkDeviceInfo(hostOrIp: String, fastProbe: Boolean = false): Result<OtaDeviceInfo> = withContext(Dispatchers.IO) {
         val safeHost = sanitizeAndValidateLocalHost(hostOrIp).getOrElse { return@withContext Result.failure(it) }
         val request = Request.Builder()
             .url("http://$safeHost/ota/info")
             .get()
             .build()
 
+        val client = if (fastProbe) lanClient else infoClient
         return@withContext try {
-            infoClient.newCall(request).execute().use { response ->
+            client.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(
@@ -517,21 +648,7 @@ class LocalOtaClient {
         }
     }
 
-    private fun isPrivateLanIpv4(host: String): Boolean {
-        val parts = host.split(".")
-        if (parts.size != 4) return false
-        val nums = parts.map { it.toIntOrNull() ?: return false }
-        if (nums.any { it !in 0..255 }) return false
-        val a = nums[0]
-        val b = nums[1]
-        return when {
-            a == 10 -> true
-            a == 192 && b == 168 -> true
-            a == 172 && b in 16..31 -> true
-            a == 169 && b == 254 -> true
-            else -> false
-        }
-    }
+    private fun isPrivateLanIpv4(host: String): Boolean = isPrivateLanIpv4Address(host)
 
     /**
      * Builds a browser/`curl -F` style `multipart/form-data` body with exact outer

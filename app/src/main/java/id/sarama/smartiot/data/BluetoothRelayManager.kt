@@ -637,6 +637,8 @@ class BluetoothRelayManager(context: Context) {
                     enqueueCommand(BtProtocolCodec.encode(BtCommand.RefreshStatus))
                     delay(40)
                     enqueueCommand(BtProtocolCodec.encode(BtCommand.QueryFirmware))
+                    delay(40)
+                    enqueueCommand(BtProtocolCodec.encode(BtCommand.QueryLocalIp))
                 }
 
                 Result.success(Unit)
