@@ -4,31 +4,31 @@
     "design_settings": {
       "defaults": {
         "board_outline_line_width": 0.15,
-        "copper_line_width": 0.35,
-        "copper_text_size_h": 1.5,
-        "copper_text_size_v": 1.5,
-        "copper_text_thickness": 0.3,
+        "copper_line_width": 0.25,
+        "copper_text_size_h": 1.2,
+        "copper_text_size_v": 1.2,
+        "copper_text_thickness": 0.25,
         "silk_line_width": 0.15,
-        "silk_text_size_h": 1.0,
-        "silk_text_size_v": 1.0,
+        "silk_text_size_h": 0.9,
+        "silk_text_size_v": 0.9,
         "silk_text_thickness": 0.15
       },
       "rules": {
-        "min_clearance": 0.25,
+        "min_clearance": 0.2,
         "min_copper_edge_clearance": 0.5,
         "min_hole_clearance": 0.25,
         "min_hole_to_hole": 0.25,
         "min_silk_clearance": 0.15,
-        "min_track_width": 0.25,
+        "min_track_width": 0.2,
         "min_via_annular_width": 0.15,
         "min_via_diameter": 0.6
       },
       "track_widths": [
         0.0,
-        0.35,
-        0.6,
-        1.2,
-        2.5
+        0.25,
+        0.5,
+        1.0,
+        2.2
       ],
       "via_dimensions": [
         {
@@ -36,12 +36,12 @@
           "drill": 0.0
         },
         {
-          "diameter": 0.9,
-          "drill": 0.45
+          "diameter": 0.7,
+          "drill": 0.35
         },
         {
-          "diameter": 1.2,
-          "drill": 0.6
+          "diameter": 1.0,
+          "drill": 0.5
         }
       ]
     },
@@ -54,23 +54,23 @@
   "net_settings": {
     "classes": [
       {
-        "clearance": 0.25,
+        "clearance": 0.2,
         "name": "Default",
-        "track_width": 0.35,
-        "via_diameter": 0.9,
-        "via_drill": 0.45
+        "track_width": 0.25,
+        "via_diameter": 0.7,
+        "via_drill": 0.35
       },
       {
-        "clearance": 0.4,
+        "clearance": 0.35,
         "name": "POWER_DC",
-        "track_width": 1.2,
-        "via_diameter": 1.2,
-        "via_drill": 0.6
+        "track_width": 1.0,
+        "via_diameter": 1.0,
+        "via_drill": 0.5
       },
       {
         "clearance": 2.5,
         "name": "AC_MAINS_220V",
-        "track_width": 2.5,
+        "track_width": 2.2,
         "via_diameter": 1.8,
         "via_drill": 1.0
       }
