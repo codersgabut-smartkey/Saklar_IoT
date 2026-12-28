@@ -4,13 +4,11 @@ import id.sarama.smartiot.model.FirmwareReleaseInfo
 import id.sarama.smartiot.model.FirmwareSpec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
@@ -27,13 +25,6 @@ class FirmwareUpdateClient(
     private val repo: String = FirmwareSpec.GITHUB_REPO,
     private val releaseTag: String = FirmwareSpec.GITHUB_FW_RELEASE_TAG
 ) {
-    companion object {
-        private const val MIN_FIRMWARE_BYTES = 32 * 1024
-        private const val MAX_FIRMWARE_BYTES = 4 * 1024 * 1024
-        private const val ESP32_IMAGE_MAGIC_BYTE = 0xE9
-        private val SEMVER_REGEX = Regex("""v?(\d+\.\d+(?:\.\d+)?)""")
-        private val SHA256_REGEX = Regex("""^(?:sha256:)?([0-9a-fA-F]{64})$""")
-    }
 
     private val apiClient: OkHttpClient by lazy {
         SharedHttpClient.base.newBuilder()
@@ -99,13 +90,12 @@ class FirmwareUpdateClient(
             throw IOException("Tautan unduhan manifest tidak diizinkan.")
         }
         val sizeBytes = json.optLong("sizeBytes", 0L)
-        if (sizeBytes > MAX_FIRMWARE_BYTES) {
+        if (sizeBytes > ReleaseUtils.MAX_ESP32_FIRMWARE_BYTES) {
             throw IOException("Ukuran berkas firmware melebihi batas maksimum 4 MB.")
         }
-        val rawDigest = json.optString("sha256Digest").trim()
-        val sha256 = SHA256_REGEX.matchEntire(rawDigest)?.groupValues?.getOrNull(1)?.lowercase()
+        val sha256 = ReleaseUtils.extractSha256Hex(json.optString("sha256Digest"))
         val version = json.optString("version").trim().ifBlank {
-            extractVersion(fileName) ?: releaseTag
+            ReleaseUtils.extractVersion(fileName) ?: releaseTag
         }
         FirmwareReleaseInfo(
             tagName = json.optString("tagName").trim().ifBlank { releaseTag },
@@ -175,16 +165,15 @@ class FirmwareUpdateClient(
         }
 
         val sizeBytes = asset.optLong("size", 0L)
-        if (sizeBytes > MAX_FIRMWARE_BYTES) {
+        if (sizeBytes > ReleaseUtils.MAX_ESP32_FIRMWARE_BYTES) {
             throw IOException("Ukuran berkas firmware melebihi batas maksimum 4 MB.")
         }
 
-        val rawDigest = asset.optString("digest").trim()
-        val sha256 = SHA256_REGEX.matchEntire(rawDigest)?.groupValues?.getOrNull(1)?.lowercase()
+        val sha256 = ReleaseUtils.extractSha256Hex(asset.optString("digest"))
 
-        val version = extractVersion(fileName)
-            ?: extractVersion(title)
-            ?: extractVersion(tagName)
+        val version = ReleaseUtils.extractVersion(fileName)
+            ?: ReleaseUtils.extractVersion(title)
+            ?: ReleaseUtils.extractVersion(tagName)
             ?: tagName
 
         FirmwareReleaseInfo(
@@ -235,7 +224,7 @@ class FirmwareUpdateClient(
                         val read = input.read(buffer)
                         if (read == -1) break
                         downloaded += read
-                        if (downloaded > MAX_FIRMWARE_BYTES) {
+                        if (downloaded > ReleaseUtils.MAX_ESP32_FIRMWARE_BYTES) {
                             return@withContext Result.failure(IOException("Ukuran firmware melebihi 4 MB."))
                         }
                         output.write(buffer, 0, read)
@@ -250,17 +239,13 @@ class FirmwareUpdateClient(
                 }
 
                 val bytes = output.toByteArray()
-                if (bytes.size < MIN_FIRMWARE_BYTES) {
-                    return@withContext Result.failure(IOException("Berkas firmware terlalu kecil (${bytes.size} byte)."))
-                }
-                if ((bytes[0].toInt() and 0xFF) != ESP32_IMAGE_MAGIC_BYTE) {
-                    return@withContext Result.failure(IOException("Berkas firmware bukan image ESP32 yang valid (magic != 0xE9)."))
-                }
+                ReleaseUtils.validateEsp32FirmwareBinary(release.fileName, bytes)
+                    .getOrElse { return@withContext Result.failure(IOException(it.message, it)) }
 
                 val expectedSha = release.sha256Digest
                 if (!expectedSha.isNullOrBlank()) {
-                    val actualSha = sha256Hex(bytes)
-                    if (!actualSha.equals(expectedSha, ignoreCase = true)) {
+                    val actualSha = ReleaseUtils.sha256Hex(bytes)
+                    if (!ReleaseUtils.verifySha256Match(expectedSha, actualSha)) {
                         return@withContext Result.failure(IOException("Verifikasi SHA-256 firmware gagal (berkas korup)."))
                     }
                 }
@@ -275,39 +260,9 @@ class FirmwareUpdateClient(
         }
     }
 
-    internal fun isAllowedDownloadUrl(rawUrl: String): Boolean {
-        val url = rawUrl.toHttpUrlOrNull() ?: return false
-        if (!url.isHttps) return false
-        val host = url.host.lowercase()
-        return host == "github.com" || host.endsWith(".githubusercontent.com")
-    }
+    internal fun isAllowedDownloadUrl(rawUrl: String): Boolean =
+        ReleaseUtils.validateOfficialGithubReleaseUrl(rawUrl, owner, repo) != null
 
-    internal fun isNewerVersion(remote: String, current: String): Boolean {
-        val rParts = parseVersionParts(remote) ?: return false
-        val cParts = parseVersionParts(current) ?: return true
-        val maxLen = maxOf(rParts.size, cParts.size)
-        for (i in 0 until maxLen) {
-            val r = rParts.getOrElse(i) { 0 }
-            val c = cParts.getOrElse(i) { 0 }
-            if (r != c) return r > c
-        }
-        return false
-    }
-
-    private fun extractVersion(text: String): String? =
-        SEMVER_REGEX.find(text)?.groupValues?.getOrNull(1)
-
-    private fun parseVersionParts(text: String): List<Int>? {
-        val ver = extractVersion(text) ?: return null
-        return ver.split(".").mapNotNull { it.toIntOrNull() }.takeIf { it.isNotEmpty() }
-    }
-
-    private fun sha256Hex(bytes: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-        return buildString(digest.size * 2) {
-            for (b in digest) {
-                append(String.format("%02x", b))
-            }
-        }
-    }
+    internal fun isNewerVersion(remote: String, current: String): Boolean =
+        ReleaseUtils.isNewerSemVer(remote, current)
 }

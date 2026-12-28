@@ -21,6 +21,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Run Firmware Native C++ Unit Tests
+        run: |
+          g++ -std=c++11 -Wall -Wextra -Werror firmware/tests/test_firmware_logic.cpp -o /tmp/test_firmware_logic
+          /tmp/test_firmware_logic
+
       - name: Install arduino-cli
         uses: arduino/setup-arduino-cli@v2.1.0
 
@@ -32,6 +37,7 @@ jobs:
           # Pin ke 2.0.17 agar 100% kompatibel OTA dengan bootloader ESP32 Arduino Core 2.x (IDF 4.4)
           arduino-cli core install esp32:esp32@2.0.17
           arduino-cli lib install "Blynk"
+          arduino-cli lib install "NimBLE-Arduino@1.4.2"
 
       - name: Compile ESP32 firmware (.bin)
         id: compile

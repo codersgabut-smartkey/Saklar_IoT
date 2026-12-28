@@ -41,22 +41,9 @@ object DailyScheduleAlarmScheduler {
     private val timerLock = Any()
 
     fun syncAlarms(context: Context, schedules: List<DailySchedule>) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val pendingIntent = buildPendingIntent(context)
+        val pendingIntent = buildReceiverPendingIntent(context, ACTION_TRIGGER_SCHEDULE, ALARM_REQUEST_CODE)
         val nextAtMs = computeNextTriggerMillis(schedules, System.currentTimeMillis())
-
-        if (nextAtMs == null) {
-            runCatching { alarmManager.cancel(pendingIntent) }
-            return
-        }
-
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextAtMs, pendingIntent)
-            } else {
-                alarmManager.set(AlarmManager.RTC_WAKEUP, nextAtMs, pendingIntent)
-            }
-        }
+        scheduleAllowWhileIdle(context, nextAtMs, pendingIntent)
     }
 
     internal fun computeNextTriggerMillis(
@@ -150,11 +137,15 @@ object DailyScheduleAlarmScheduler {
         return "$year-$dayOfYear"
     }
 
+    internal fun collectAlarmManagedSchedules(devices: List<DeviceProfile>): List<DailySchedule> =
+        devices
+            .filterNot { it.offlineSchedulesSynced }
+            .flatMap { device ->
+                SettingsRepository.decodeDailySchedules(device.dailySchedulesJson).orEmpty()
+            }
+
     fun syncAllDevices(context: Context, devices: List<DeviceProfile>) {
-        val allSchedules = devices.flatMap { device ->
-            SettingsRepository.decodeDailySchedules(device.dailySchedulesJson).orEmpty()
-        }
-        syncAlarms(context, allSchedules)
+        syncAlarms(context, collectAlarmManagedSchedules(devices))
     }
 
     fun buildTriggerKey(deviceId: String, scheduleId: String): String =
@@ -242,22 +233,27 @@ object DailyScheduleAlarmScheduler {
     }
 
     fun syncTimerAlarm(context: Context, nowMillis: Long = System.currentTimeMillis()) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val pendingIntent = buildTimerPendingIntent(context)
-        val timers = loadPersistedTimers(context)
-        val earliest = timers.minOfOrNull { it.triggerAtMillis }
+        val pendingIntent = buildReceiverPendingIntent(context, ACTION_TRIGGER_TIMER, TIMER_ALARM_REQUEST_CODE)
+        val earliest = loadPersistedTimers(context).minOfOrNull { it.triggerAtMillis }
+        val triggerAt = earliest?.let { maxOf(it, nowMillis + 1_000L) }
+        scheduleAllowWhileIdle(context, triggerAt, pendingIntent)
+    }
 
-        if (earliest == null) {
+    private fun scheduleAllowWhileIdle(
+        context: Context,
+        triggerAtMs: Long?,
+        pendingIntent: PendingIntent
+    ) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        if (triggerAtMs == null) {
             runCatching { alarmManager.cancel(pendingIntent) }
             return
         }
-
-        val triggerAt = maxOf(earliest, nowMillis + 1_000L)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
             } else {
-                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
+                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAtMs, pendingIntent)
             }
         }
     }
@@ -272,22 +268,17 @@ object DailyScheduleAlarmScheduler {
         prefs.edit().putString(KEY_TIMERS_BLOB, encodePersistedTimers(timers)).apply()
     }
 
-    private fun buildPendingIntent(context: Context): PendingIntent {
+    private fun buildReceiverPendingIntent(
+        context: Context,
+        action: String,
+        requestCode: Int
+    ): PendingIntent {
         val intent = Intent(context, DailyScheduleReceiver::class.java).apply {
-            action = ACTION_TRIGGER_SCHEDULE
+            this.action = action
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
-        return PendingIntent.getBroadcast(context, ALARM_REQUEST_CODE, intent, flags)
-    }
-
-    private fun buildTimerPendingIntent(context: Context): PendingIntent {
-        val intent = Intent(context, DailyScheduleReceiver::class.java).apply {
-            action = ACTION_TRIGGER_TIMER
-        }
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
-        return PendingIntent.getBroadcast(context, TIMER_ALARM_REQUEST_CODE, intent, flags)
+        return PendingIntent.getBroadcast(context, requestCode, intent, flags)
     }
 
     fun isTriggerAction(action: String?): Boolean = action == ACTION_TRIGGER_SCHEDULE
@@ -312,6 +303,7 @@ class DailyScheduleReceiver : BroadcastReceiver() {
 
                 if (isSchedule) {
                     for (device in prefs.devices) {
+                        if (device.offlineSchedulesSynced) continue
                         val token = device.blynkToken.trim()
                         if (token.isEmpty()) continue
                         val deviceSchedules = SettingsRepository

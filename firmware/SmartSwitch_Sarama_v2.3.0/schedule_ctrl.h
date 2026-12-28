@@ -13,13 +13,12 @@ struct DeviceSchedule {
 
 void initSchedules();
 void startNtpSync();
+void refreshNtpSync();
 bool isDeviceTimeValid();
 bool setDeviceEpoch(uint32_t epochSec);
 bool setDeviceTimezoneOffsetMin(int16_t offsetMin, bool persist = true);
-int16_t getDeviceTimezoneOffsetMin();
-String getDeviceTimezoneLabel();
+const char* getDeviceTimezoneLabel();
 void processSchedules();
 
 String getSchedulesJson();
-bool saveSchedulesFromJson(const String& body, String& errorOut);
-uint8_t getScheduleCount();
+bool saveSchedulesFromJson(const String& body, char* errorOut, size_t errorSize);

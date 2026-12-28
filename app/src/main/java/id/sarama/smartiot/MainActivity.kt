@@ -329,6 +329,7 @@ private fun SmartSwitchApp(viewModel: SmartSwitchViewModel) {
                                 state = state,
                                 onQueryFirmware = viewModel::queryFirmwareVersion,
                                 onQueryLocalIp = viewModel::queryLocalIp,
+                                onQueryDiagnostics = viewModel::queryDeviceDiagnostics,
                                 onSyncNow = viewModel::syncRelaysNow,
                                 onClearLogs = viewModel::clearConsoleLogs,
                                 onDiscoverOtaDevice = viewModel::discoverLocalOtaDevice,

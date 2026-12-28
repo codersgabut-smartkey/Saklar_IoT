@@ -73,22 +73,21 @@ fun WifiApSetupLayer(
     onScanApWifi: () -> Unit,
     onSubmitApConfig: (String, String, String) -> Unit,
     onResetApState: () -> Unit,
+    activeDeviceId: String = "",
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val cs = MaterialTheme.colorScheme
 
-    var ssidInput by remember { mutableStateOf("") }
-    var passInput by remember { mutableStateOf("") }
-    var apTokenInput by remember { mutableStateOf(savedBlynkToken) }
+    var ssidInput by remember(activeDeviceId) { mutableStateOf("") }
+    var passInput by remember(activeDeviceId) { mutableStateOf("") }
+    var apTokenInput by remember(activeDeviceId) { mutableStateOf(savedBlynkToken) }
     var showPass by remember { mutableStateOf(false) }
     var showWifiSetupConfirm by remember { mutableStateOf(false) }
 
-    LaunchedEffect(savedBlynkToken) {
-        if (apTokenInput.isBlank() && savedBlynkToken.isNotBlank()) {
-            apTokenInput = savedBlynkToken
-        }
+    LaunchedEffect(activeDeviceId, savedBlynkToken) {
+        apTokenInput = savedBlynkToken
     }
 
     LaunchedEffect(apState) {

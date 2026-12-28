@@ -1,15 +1,21 @@
 #include "web_ap.h"
 #include "config.h"
 #include "relay_ctrl.h"
-#include "net_blynk.h"
 #include <WiFi.h>
-#include <WebServer.h>
-#include <esp_task_wdt.h>
+#include <DNSServer.h>
 
-static WebServer server(80);
+static DNSServer dnsServer;
+static bool dnsRunning = false;
 static String cachedScanJson = "[]";
 static uint32_t lastScanCompleteMs = 0;
 static const uint32_t SCAN_CACHE_TTL_MS = 10000;
+
+static uint32_t apLastActivityMs = 0;
+static bool apHasSavedFallbackConfig = false;
+
+static void touchApActivity() {
+  apLastActivityMs = millis();
+}
 
 static void buildScanJson(int count) {
   String j = "[";
@@ -105,6 +111,7 @@ button:disabled{ background:#94a3b8; cursor:not-allowed; box-shadow:none; }
           <label>Token Autentikasi Blynk</label>
           <input name="token" placeholder="Masukkan token Blynk" required minlength="20" maxlength="40">
         </div>
+        <p id="errMsg" class="hidden" style="color:#ef4444; font-size:13px; margin:0 0 8px 0;"></p>
         <button type="submit" id="btnSave">SIMPAN & RESTART</button>
       </form>
     </div>
@@ -122,112 +129,154 @@ function togglePass(){
   p.type = p.type === "password" ? "text" : "password";
 }
 
-document.getElementById('wifiForm').onsubmit = function(){
+document.getElementById('wifiForm').onsubmit = function(e){
+  e.preventDefault();
+  const form = e.target;
   const btn = document.getElementById('btnSave');
+  const errEl = document.getElementById('errMsg');
+  errEl.classList.add('hidden');
   btn.disabled = true;
   btn.textContent = 'Memproses...';
-  setTimeout(() => {
-    document.getElementById('setupForm').classList.add('hidden');
-    document.getElementById('successMsg').classList.remove('hidden');
-  }, 250);
+
+  const body = new URLSearchParams(new FormData(form));
+  fetch('/save', { method: 'POST', body: body })
+    .then(async res => {
+      if (res.ok) {
+        document.getElementById('setupForm').classList.add('hidden');
+        document.getElementById('successMsg').classList.remove('hidden');
+      } else {
+        const msg = await res.text();
+        errEl.textContent = msg || 'Gagal menyimpan konfigurasi';
+        errEl.classList.remove('hidden');
+        btn.disabled = false;
+        btn.textContent = 'SIMPAN & RESTART';
+      }
+    })
+    .catch(() => {
+      document.getElementById('setupForm').classList.add('hidden');
+      document.getElementById('successMsg').classList.remove('hidden');
+    });
 };
 
-fetch('/scan')
-  .then(r => r.json())
-  .then(list => {
-    const ssid = document.getElementById('ssid');
-    ssid.innerHTML = '';
-    if (!list.length) {
-      const opt = document.createElement('option');
-      opt.value = '';
-      opt.disabled = true;
-      opt.selected = true;
-      opt.textContent = 'Tidak ada WiFi ditemukan';
-      ssid.appendChild(opt);
-      return;
-    }
-    list.forEach(n => {
-      const o = document.createElement('option');
-      o.value = n;
-      o.textContent = n;
-      ssid.appendChild(o);
+function loadWifiList(retry){
+  fetch('/scan')
+    .then(r => r.json())
+    .then(list => {
+      const ssid = document.getElementById('ssid');
+      if (!list.length && retry > 0) {
+        setTimeout(() => loadWifiList(retry - 1), 1500);
+        return;
+      }
+      ssid.innerHTML = '';
+      if (!list.length) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.disabled = true;
+        opt.selected = true;
+        opt.textContent = 'Tidak ada WiFi ditemukan';
+        ssid.appendChild(opt);
+        return;
+      }
+      list.forEach(n => {
+        const o = document.createElement('option');
+        o.value = n;
+        o.textContent = n;
+        ssid.appendChild(o);
+      });
+    })
+    .catch(() => {
+      const ssid = document.getElementById('ssid');
+      ssid.innerHTML = '<option value="" disabled selected>Gagal scan WiFi</option>';
     });
-  })
-  .catch(() => {
-    const ssid = document.getElementById('ssid');
-    ssid.innerHTML = '<option value="" disabled selected>Gagal scan WiFi</option>';
-  });
+}
+loadWifiList(3);
 </script>
 </body>
 </html>
 )rawliteral";
 
+static void sendSetupPage() {
+  touchApActivity();
+  String html = FPSTR(PAGE_HTML);
+  html.replace("%FW_VERSION%", FW_VERSION);
+  httpServer.send(200, "text/html", html);
+}
+
 void startAP() {
   WiFi.mode(WIFI_AP_STA);
-  String apPass = factoryPref.getString("ap_pass", "");
-  if (apPass.length() == 0) {
-    apPass = pref.getString("ap_pass", AP_SETUP_PASS);
-  }
-  apPass.trim();
-  String chipHex = getUniqueChipHex();
-  String apSsid = getUniqueApSsid();
+  char apPass[65];
+  size_t apPassLen = getFactoryOrSysString("ap_pass", AP_SETUP_PASS, apPass, sizeof(apPass));
+  const char* chipHex = getUniqueChipHex();
+  const char* apSsid = getUniqueApSsid();
 
-  if (apPass.length() >= 8) {
-    WiFi.softAP(apSsid.c_str(), apPass.c_str());
-    Serial.printf("AP Mode aktif (WPA2): SSID %s | Chip: %s (192.168.4.1)\n", apSsid.c_str(), chipHex.c_str());
+  char prevSsid[33] = "";
+  char prevTok[41] = "";
+  pref.getString("ssid", prevSsid, sizeof(prevSsid));
+  pref.getString("token", prevTok, sizeof(prevTok));
+  trimCString(prevSsid);
+  trimCString(prevTok);
+  apHasSavedFallbackConfig = (prevSsid[0] != '\0' && prevTok[0] != '\0');
+  touchApActivity();
+
+  if (apPassLen >= 8) {
+    WiFi.softAP(apSsid, apPass);
+    Serial.printf("AP Mode aktif (WPA2): SSID %s | Chip: %s (192.168.4.1)\n", apSsid, chipHex);
   } else {
-    WiFi.softAP(apSsid.c_str());
-    Serial.printf("AP Mode aktif (TERBUKA): SSID %s | Chip: %s (192.168.4.1)\n", apSsid.c_str(), chipHex.c_str());
+#if PRODUCTION_SECURITY_MODE
+    char fallbackPass[20];
+    snprintf(fallbackPass, sizeof(fallbackPass), "SRM-%s-SET", chipHex);
+    WiFi.softAP(apSsid, fallbackPass);
+    Serial.printf("AP Mode aktif (WPA2 Fallback Produksi): SSID %s | Chip: %s (192.168.4.1)\n", apSsid, chipHex);
+#else
+    WiFi.softAP(apSsid);
+    Serial.printf("AP Mode aktif (TERBUKA): SSID %s | Chip: %s (192.168.4.1)\n", apSsid, chipHex);
     Serial.println("[WARN] Set AP_SETUP_PASS (config.h) atau NVS key \"ap_pass\" >= 8 karakter untuk unit produksi.");
+#endif
   }
 
-  server.on("/", HTTP_GET, []() {
-    String html = FPSTR(PAGE_HTML);
-    html.replace("%FW_VERSION%", FW_VERSION);
-    server.send(200, "text/html", html);
-  });
+  // Captive Portal DNS: arahkan semua domain ke 192.168.4.1 agar halaman setup otomatis pop-up
+  dnsRunning = dnsServer.start(53, "*", WiFi.softAPIP());
 
-  server.on("/scan", HTTP_GET, []() {
+  httpServer.on("/", HTTP_GET, sendSetupPage);
+
+  httpServer.on("/scan", HTTP_GET, []() {
+    touchApActivity();
     pollAsyncScan();
 
+    // Non-blocking: mulai scan async di latar belakang tanpa busy-wait memblokir saklar fisik
     uint32_t now = millis();
     bool cacheFresh = (lastScanCompleteMs > 0) && ((now - lastScanCompleteMs) < SCAN_CACHE_TTL_MS);
     if (!cacheFresh) {
       startAsyncScanIfIdle();
-      // Keep physical switches, BOOT button, LED, and WDT alive while waiting for async scan
-      uint32_t waitStart = millis();
-      while (WiFi.scanComplete() == WIFI_SCAN_RUNNING && (millis() - waitStart) < 5000) {
-        esp_task_wdt_reset();
-        readSwitch();
-        processSeq();
-        handleBoot();
-        ledTask();
-        delay(10);
-        yield();
-      }
-      pollAsyncScan();
     }
-
-    server.send(200, "application/json", cachedScanJson);
+    httpServer.send(200, "application/json", cachedScanJson);
   });
 
-  server.on("/save", HTTP_POST, []() {
-    String newSsid = server.arg("ssid");
-    String newPass = server.arg("pass");
-    String newToken = server.arg("token");
-    newSsid.trim();
-    newToken.trim();
+  httpServer.on("/save", HTTP_POST, []() {
+    touchApActivity();
+    char newSsid[34];
+    char newPass[66];
+    char newToken[42];
+    strlcpy(newSsid, httpServer.arg("ssid").c_str(), sizeof(newSsid));
+    strlcpy(newPass, httpServer.arg("pass").c_str(), sizeof(newPass));
+    strlcpy(newToken, httpServer.arg("token").c_str(), sizeof(newToken));
+    trimCString(newSsid);
+    trimCString(newToken);
 
-    if (newSsid.length() == 0 || newSsid.length() > 32) {
-      server.send(400, "text/plain", "SSID wajib diisi (maks 32 karakter)");
+    size_t ssidLen = strlen(newSsid);
+    size_t passLen = strlen(newPass);
+    size_t tokenLen = strlen(newToken);
+
+    if (ssidLen == 0 || ssidLen > 32 || containsControlChar(newSsid)) {
+      httpServer.send(400, "text/plain", "SSID wajib diisi (1-32 karakter valid)");
       return;
     }
-    if (newPass.length() > 64) {
-      server.send(400, "text/plain", "Password WiFi maksimal 64 karakter");
+    if (passLen > 64) {
+      httpServer.send(400, "text/plain", "Password WiFi maksimal 64 karakter");
       return;
     }
-    if (newToken.length() < 20 || newToken.length() > 40) {
-      server.send(400, "text/plain", "Blynk Token harus 20-40 karakter");
+    if (tokenLen < 20 || tokenLen > 40 || containsControlChar(newToken)) {
+      httpServer.send(400, "text/plain", "Blynk Token harus 20-40 karakter valid");
       return;
     }
 
@@ -236,18 +285,33 @@ void startAP() {
     pref.putString("token", newToken);
     pref.putBool("cfg", true);
 
-    server.send(200, "text/plain", "OK");
-    server.client().flush();
-    delay(400);
-    ESP.restart();
+    httpServer.send(200, "text/plain", "OK");
+    httpServer.client().flush();
+    scheduleDeviceRestart(400);
   });
 
-  server.begin();
-  // Kick off first background scan so /scan returns fast without stalling switches
+  // Redirect probe captive portal (Android /generate_204, iOS /hotspot-detect.html, dll.)
+  httpServer.onNotFound([]() {
+    httpServer.sendHeader("Location", "http://192.168.4.1/", true);
+    httpServer.send(302, "text/plain", "");
+  });
+
+  httpServer.begin();
   WiFi.scanNetworks(true /* async */);
 }
 
 void handleAPClient() {
+  if (dnsRunning) {
+    dnsServer.processNextRequest();
+  }
   pollAsyncScan();
-  server.handleClient();
+  httpServer.handleClient();
+
+  // Auto-exit AP jika tidak ada aktivitas selama 15 menit dan konfigurasi lama masih tersimpan
+  if (apHasSavedFallbackConfig && (millis() - apLastActivityMs) >= AP_AUTO_EXIT_TIMEOUT_MS) {
+    Serial.println("[AP] 15 menit idle dengan konfigurasi tersimpan -> kembali ke mode normal...");
+    apHasSavedFallbackConfig = false;
+    pref.putBool("cfg", true);
+    scheduleDeviceRestart(300);
+  }
 }

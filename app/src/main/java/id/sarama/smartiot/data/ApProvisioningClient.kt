@@ -2,6 +2,7 @@ package id.sarama.smartiot.data
 
 import id.sarama.smartiot.model.FirmwareSpec
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -27,15 +28,27 @@ class ApProvisioningClient {
     }
 
     suspend fun scanWifiNetworks(): Result<List<String>> = withContext(Dispatchers.IO) {
+        val first = fetchScanListOnce()
+        if (first.isSuccess && first.getOrDefault(emptyList()).isNotEmpty()) {
+            return@withContext first
+        }
+        if (first.isFailure) return@withContext first
+
+        // Firmware v2.3.12+ uses truly non-blocking async /scan; retry briefly if scan is still completing
+        delay(1_800L)
+        fetchScanListOnce()
+    }
+
+    private fun fetchScanListOnce(): Result<List<String>> {
         val request = Request.Builder()
             .url("${FirmwareSpec.AP_BASE_URL}/scan")
             .get()
             .build()
 
-        return@withContext try {
+        return try {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext Result.failure(
+                    return Result.failure(
                         IOException("Gagal memindai Wi-Fi dari alat (HTTP ${response.code})")
                     )
                 }

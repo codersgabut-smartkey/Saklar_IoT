@@ -5,12 +5,14 @@
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Exclude DataStore prefs (contains Blynk Auth Token) and local trigger state -->
+        <!-- Exclude DataStore prefs (contains Blynk/OTA tokens) and local schedule/timer state -->
         <exclude domain="file" path="datastore/sarama_smart_switch_prefs.preferences_pb" />
         <exclude domain="sharedpref" path="sarama_schedule_triggers.xml" />
+        <exclude domain="sharedpref" path="sarama_channel_timers.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="datastore/sarama_smart_switch_prefs.preferences_pb" />
         <exclude domain="sharedpref" path="sarama_schedule_triggers.xml" />
+        <exclude domain="sharedpref" path="sarama_channel_timers.xml" />
     </device-transfer>
 </data-extraction-rules>

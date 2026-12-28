@@ -1,6 +1,5 @@
 #pragma once
 
-#include <Arduino.h>
 #include "config.h"
 
 void startNormal();
@@ -11,6 +10,6 @@ void disconnectBlynkForOta();
 void ledTask();
 
 void requestWifiSetup(const char* source);
-void notifyRelayChanged(uint8_t i, bool state);
+void notifyRelayChanged(uint8_t i, bool state, RelaySource source);
 void notifyRebootArmed();
 void notifyRebootExecuting();

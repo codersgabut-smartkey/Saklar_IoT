@@ -92,6 +92,7 @@ fun DeviceDiagnosticsScreen(
     state: SmartSwitchUiState,
     onQueryFirmware: () -> Unit,
     onQueryLocalIp: () -> Unit,
+    onQueryDiagnostics: () -> Unit = {},
     onSyncNow: () -> Unit,
     onClearLogs: () -> Unit,
     onDiscoverOtaDevice: () -> Unit,
@@ -144,13 +145,27 @@ fun DeviceDiagnosticsScreen(
                 cloudHardwareOnline = state.cloudHardwareOnline
             )
 
-            // Compact Device Telemetry Banner: FW Version, Local IP, Free Heap
+            // Compact Device Telemetry Banner: FW Version, Local IP, Free Heap + v2.3.12 RSSI/Uptime/Reset
+            val btDiag = state.btDiagnostics
+            val resolvedHeap = otaInfo?.freeHeap?.takeIf { it > 0L } ?: btDiag?.freeHeap
+            val resolvedRssi = otaInfo?.rssi ?: btDiag?.rssi?.takeIf { it != 0 }
+            val resolvedUptime = otaInfo?.uptimeSec?.takeIf { it > 0L } ?: btDiag?.uptimeSec
+            val resolvedReset = otaInfo?.resetReason?.takeIf { it.isNotBlank() }
+                ?: btDiag?.resetReason?.takeIf { it.isNotBlank() }
+            val resolvedPendingVerify = (otaInfo?.otaPendingVerify == true) || (btDiag?.otaPendingVerify == true)
+
             OemHardwareTelemetryCard(
+                deviceTitle = otaInfo?.hostname?.takeIf { it.isNotBlank() } ?: state.activeDeviceName,
                 firmwareVersion = otaInfo?.firmwareVersion?.takeIf { it.isNotBlank() }
                     ?: state.detectedFirmwareVersion?.takeIf { it.isNotBlank() },
                 localIp = otaInfo?.ipAddress ?: state.otaHost,
-                freeHeapBytes = otaInfo?.freeHeap,
-                isLowHeap = otaInfo?.isLowHeapForOta == true,
+                freeHeapBytes = resolvedHeap,
+                isLowHeap = otaInfo?.isLowHeapForOta == true ||
+                    (resolvedHeap != null && resolvedHeap in 1L until id.sarama.smartiot.model.OtaDeviceInfo.LOW_FREE_HEAP_BYTES),
+                rssiDbm = resolvedRssi,
+                uptimeSec = resolvedUptime,
+                resetReason = resolvedReset,
+                otaPendingVerify = resolvedPendingVerify,
                 onQueryFirmware = onQueryFirmware,
                 onQueryLocalIp = onQueryLocalIp
             )
@@ -219,6 +234,7 @@ fun DeviceDiagnosticsScreen(
                             onSyncNow = onSyncNow,
                             onQueryFirmware = onQueryFirmware,
                             onQueryLocalIp = onQueryLocalIp,
+                            onQueryDiagnostics = onQueryDiagnostics,
                             onClearLogs = onClearLogs
                         )
                     }
@@ -230,10 +246,15 @@ fun DeviceDiagnosticsScreen(
 
 @Composable
 private fun OemHardwareTelemetryCard(
+    deviceTitle: String,
     firmwareVersion: String?,
     localIp: String,
     freeHeapBytes: Long?,
     isLowHeap: Boolean = false,
+    rssiDbm: Int? = null,
+    uptimeSec: Long? = null,
+    resetReason: String? = null,
+    otaPendingVerify: Boolean = false,
     onQueryFirmware: () -> Unit,
     onQueryLocalIp: () -> Unit
 ) {
@@ -285,7 +306,7 @@ private fun OemHardwareTelemetryCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = FirmwareSpec.DEVICE_HOSTNAME,
+                                text = deviceTitle,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White,
                                 maxLines = 1,
@@ -378,7 +399,61 @@ private fun OemHardwareTelemetryCard(
                     modifier = Modifier.weight(0.9f)
                 )
             }
+
+            if (rssiDbm != null || (uptimeSec != null && uptimeSec > 0L) || !resetReason.isNullOrBlank() || otaPendingVerify) {
+                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(cs.surfaceContainerLow)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TelemetryMetricCell(
+                        label = "SINYAL WI-FI",
+                        value = rssiDbm?.let { "$it dBm" } ?: "—",
+                        accentColor = when {
+                            rssiDbm == null -> cs.onSurfaceVariant
+                            rssiDbm >= -65 -> cs.secondary
+                            rssiDbm >= -78 -> cs.primary
+                            else -> cs.tertiary
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    TelemetryMetricCell(
+                        label = "UPTIME",
+                        value = uptimeSec?.takeIf { it > 0L }?.let(::formatUptimeCompact) ?: "—",
+                        accentColor = cs.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    val isAlertReset = otaPendingVerify ||
+                        resetReason.equals("WDT", ignoreCase = true) ||
+                        resetReason.equals("BROWNOUT", ignoreCase = true) ||
+                        resetReason.equals("PANIC", ignoreCase = true)
+                    TelemetryMetricCell(
+                        label = if (otaPendingVerify) "STATUS OTA" else "RESET TERAKHIR",
+                        value = if (otaPendingVerify) "VERIFIKASI" else (resetReason ?: "—"),
+                        accentColor = if (isAlertReset) cs.tertiary else cs.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
+    }
+}
+
+internal fun formatUptimeCompact(uptimeSec: Long): String {
+    if (uptimeSec <= 0L) return "0d"
+    val days = uptimeSec / 86_400L
+    val hours = (uptimeSec % 86_400L) / 3_600L
+    val mins = (uptimeSec % 3_600L) / 60L
+    val secs = uptimeSec % 60L
+    return when {
+        days > 0L -> "${days}h ${hours}j"
+        hours > 0L -> "${hours}j ${mins}m"
+        mins > 0L -> "${mins}m ${secs}d"
+        else -> "${secs}d"
     }
 }
 
@@ -433,6 +508,7 @@ private fun ProtocolConsoleLayer(
     onSyncNow: () -> Unit,
     onQueryFirmware: () -> Unit,
     onQueryLocalIp: () -> Unit,
+    onQueryDiagnostics: () -> Unit,
     onClearLogs: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -490,11 +566,23 @@ private fun ProtocolConsoleLayer(
                     shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     modifier = Modifier
-                        .weight(0.9f)
+                        .weight(0.8f)
                         .height(48.dp)
                         .testTag("console_ip_button")
                 ) {
                     Text("IP", maxLines = 1)
+                }
+
+                OutlinedButton(
+                    onClick = onQueryDiagnostics,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .height(48.dp)
+                        .testTag("console_diag_button")
+                ) {
+                    Text("Diag", maxLines = 1)
                 }
 
                 IconButton(

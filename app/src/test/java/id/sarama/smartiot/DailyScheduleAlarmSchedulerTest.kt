@@ -7,8 +7,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.Calendar
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class DailyScheduleAlarmSchedulerTest {
 
     @Test
@@ -162,5 +167,27 @@ class DailyScheduleAlarmSchedulerTest {
         val decoded = DailyScheduleAlarmScheduler.decodePersistedTimers("$encoded\nbad\tline\n\n")
         assertEquals(sample, decoded)
         assertTrue(DailyScheduleAlarmScheduler.decodePersistedTimers("").isEmpty())
+    }
+
+    @Test
+    fun collectAlarmManagedSchedules_skipsOfflineSyncedDevicesWhileKeepingUnsyncedModules() {
+        val schedJson = """[{"id":"s1","label":"Lampu","channelIndex":0,"targetOn":true,"hour":18,"minute":0,"days":[1,2,3,4,5,6,7],"enabled":true}]"""
+        val devices = listOf(
+            id.sarama.smartiot.model.DeviceProfile(
+                id = "dev_1",
+                name = "Modul 1",
+                dailySchedulesJson = schedJson,
+                offlineSchedulesSynced = true
+            ),
+            id.sarama.smartiot.model.DeviceProfile(
+                id = "dev_2",
+                name = "Modul 2",
+                dailySchedulesJson = schedJson,
+                offlineSchedulesSynced = false
+            )
+        )
+        val managed = DailyScheduleAlarmScheduler.collectAlarmManagedSchedules(devices)
+        assertEquals(1, managed.size)
+        assertEquals("s1", managed[0].id)
     }
 }

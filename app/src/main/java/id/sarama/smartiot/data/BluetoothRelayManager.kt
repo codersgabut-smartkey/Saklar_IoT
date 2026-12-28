@@ -168,6 +168,12 @@ class BluetoothRelayManager(context: Context) {
     @Volatile
     private var lastTargetTransport: BluetoothTransportType? = null
 
+    @Volatile
+    private var activeTransportType: BluetoothTransportType? = null
+
+    val currentTransportType: BluetoothTransportType?
+        get() = activeTransportType
+
     private var adapterReceiverRegistered = false
     private var discoveryReceiverRegistered = false
     private var bleScanActive = false
@@ -590,6 +596,8 @@ class BluetoothRelayManager(context: Context) {
                 if (useBleOnly) {
                     val bleRes = bleClient.connect(device)
                     if (bleRes.isFailure) throw bleRes.exceptionOrNull() ?: IOException("Gagal terhubung lewat BLE")
+                    activeTransportType = BluetoothTransportType.BLE_SERIAL
+                    lastTargetTransport = BluetoothTransportType.BLE_SERIAL
                     startBleWriterLoop()
                 } else {
                     val rfcommAttempt = runCatching {
@@ -598,11 +606,15 @@ class BluetoothRelayManager(context: Context) {
                     if (rfcommAttempt.isSuccess) {
                         val socket = rfcommAttempt.getOrThrow()
                         socketMutex.withLock { activeSocket = socket }
+                        activeTransportType = BluetoothTransportType.CLASSIC_SPP
+                        lastTargetTransport = BluetoothTransportType.CLASSIC_SPP
                         startRfcommSessionLoops(socket)
                     } else if (rfcommAttempt.exceptionOrNull() is CancellationException) {
                         throw rfcommAttempt.exceptionOrNull() as CancellationException
                     } else if (preferredTransport == BluetoothTransportType.DUAL ||
-                        (!isLikelySaramaDevice(displayName) && device.type == BluetoothDevice.DEVICE_TYPE_DUAL)
+                        device.type == BluetoothDevice.DEVICE_TYPE_LE ||
+                        device.type == BluetoothDevice.DEVICE_TYPE_DUAL ||
+                        isLikelySaramaDevice(displayName)
                     ) {
                         val bleFallback = bleClient.connect(device)
                         if (bleFallback.isFailure) {
@@ -610,6 +622,8 @@ class BluetoothRelayManager(context: Context) {
                                 ?: bleFallback.exceptionOrNull()
                                 ?: IOException("Koneksi Serial & BLE gagal")
                         }
+                        activeTransportType = BluetoothTransportType.BLE_SERIAL
+                        lastTargetTransport = BluetoothTransportType.BLE_SERIAL
                         startBleWriterLoop()
                     } else {
                         throw rfcommAttempt.exceptionOrNull() ?: IOException("Koneksi Bluetooth Serial gagal")
@@ -820,16 +834,19 @@ class BluetoothRelayManager(context: Context) {
 
     /**
      * Sends Unix epoch seconds and timezone offset minutes to ESP32 (`T:<epoch>:<tzOffsetMin>\n`)
-     * over Bluetooth Classic SPP as an offline clock fallback when internet/NTP is unavailable.
+     * over Bluetooth Classic SPP or BLE GATT as an offline clock fallback when internet/NTP is unavailable.
      */
     suspend fun sendTimeSync(
         epochSec: Long = System.currentTimeMillis() / 1000L,
         tzOffsetMin: Int = DeviceScheduleSyncClient.currentTimezoneOffsetMinutes()
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
-            val socket = activeSocket
-                ?: return@withContext Result.failure(IOException("Bluetooth Classic belum terhubung"))
             val payload = "T:$epochSec:$tzOffsetMin\n".toByteArray(Charsets.US_ASCII)
+            if (bleClient.isConnected) {
+                return@withContext bleClient.writeBytes(payload)
+            }
+            val socket = activeSocket
+                ?: return@withContext Result.failure(IOException("Bluetooth belum terhubung"))
             socketMutex.withLock {
                 if (activeSocket !== socket || !socket.isConnected) {
                     return@withLock Result.failure(IOException("Koneksi Bluetooth terputus"))
@@ -1017,6 +1034,14 @@ class BluetoothRelayManager(context: Context) {
     }
 
     private suspend fun teardownSession() {
+        closeChannelsAndBleSync()
+        socketMutex.withLock {
+            closeActiveSocketLocked()
+        }
+    }
+
+    private fun closeChannelsAndBleSync() {
+        activeTransportType = null
         val oldChannel = txChannel
         txChannel = null
         oldChannel?.close()
@@ -1027,14 +1052,13 @@ class BluetoothRelayManager(context: Context) {
         writerJob = null
 
         bleClient.close()
+    }
 
-        socketMutex.withLock {
-            try {
-                activeSocket?.close()
-            } catch (_: IOException) {
-                // Ignore close error
-            }
-            activeSocket = null
+    private fun closeActiveSocketLocked() {
+        val sock = activeSocket
+        activeSocket = null
+        if (sock != null) {
+            runCatching { sock.close() }
         }
     }
 
@@ -1053,7 +1077,9 @@ class BluetoothRelayManager(context: Context) {
             runCatching { appContext.unregisterReceiver(discoveryReceiver) }
             discoveryReceiverRegistered = false
         }
-        scope.launch { teardownSession() }
+        // Close transports synchronously BEFORE cancelling scope so sockets never leak
+        closeChannelsAndBleSync()
+        closeActiveSocketLocked()
         scope.cancel()
     }
 

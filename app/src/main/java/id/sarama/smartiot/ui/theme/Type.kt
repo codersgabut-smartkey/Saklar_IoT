@@ -8,7 +8,7 @@ import androidx.compose.ui.unit.sp
 
 val SpaceGroteskFontFamily: FontFamily = FontFamily.Default
 val PlusJakartaSansFontFamily: FontFamily = FontFamily.Default
-val JetBrainsMonoFontFamily: FontFamily = FontFamily.Default
+val JetBrainsMonoFontFamily: FontFamily = FontFamily.Monospace
 
 val OemTypography = Typography(
     displayMedium = TextStyle(

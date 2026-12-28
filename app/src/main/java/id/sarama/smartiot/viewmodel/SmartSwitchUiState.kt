@@ -5,6 +5,8 @@ import id.sarama.smartiot.model.ApProvisioningState
 import id.sarama.smartiot.model.AppStylePreset
 import id.sarama.smartiot.model.AppUpdateState
 import id.sarama.smartiot.model.BluetoothDeviceInfo
+import id.sarama.smartiot.model.BluetoothTransportType
+import id.sarama.smartiot.model.BtProtocolEvent
 import id.sarama.smartiot.model.ChannelTimer
 import id.sarama.smartiot.model.ConnectionState
 import id.sarama.smartiot.model.ConsoleLogEntry
@@ -39,7 +41,10 @@ data class SmartSwitchUiState(
     val btConnectionState: ConnectionState = ConnectionState.Disconnected,
     val cloudConnectionState: ConnectionState = ConnectionState.Disconnected,
     val cloudHardwareOnline: Boolean? = null,
+    val lanControlActive: Boolean = false,
     val detectedFirmwareVersion: String? = null,
+    val btDiagnostics: BtProtocolEvent.Diagnostics? = null,
+    val pendingRelayChannels: Set<Int> = emptySet(),
     val isSequencing: Boolean = false,
     val activeSceneLabel: String? = null,
     val isSyncing: Boolean = false,
@@ -55,6 +60,7 @@ data class SmartSwitchUiState(
     val blynkHost: String = "sgp1.blynk.cloud",
     val lastBtAddress: String = "",
     val lastBtName: String = "",
+    val lastBtTransportType: BluetoothTransportType? = null,
     val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
     val otaToken: String = "",
     val otaState: OtaUpdateState = OtaUpdateState.Idle,

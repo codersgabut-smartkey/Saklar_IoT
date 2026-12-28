@@ -10,7 +10,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class LocalOtaClientTest {
 
     @Test
@@ -138,5 +143,61 @@ class LocalOtaClientTest {
         assertTrue(info(freeKb = 19, maxAllocKb = 0).isLowHeapForOta)
         assertFalse(info(freeKb = 20, maxAllocKb = 10).isLowHeapForOta)
         assertFalse(info(freeKb = 0, maxAllocKb = 0).isLowHeapForOta)
+    }
+
+    @Test
+    fun parseOtaInfoJson_readsV2312TelemetryAndKeepsLegacyDefaults() {
+        val v2312Json = """
+            {
+              "device":"SMART_SWITCH_V1",
+              "hostname":"Sarama_IoT-2178",
+              "fw":"2.3.12",
+              "ip":"192.168.1.45",
+              "heap":184320,
+              "minHeap":160000,
+              "maxAllocHeap":110592,
+              "rssi":-58,
+              "uptimeSec":7325,
+              "resetReason":"POWERON",
+              "otaPendingVerify":true,
+              "ble":true,
+              "blynkTls":true,
+              "authRequired":true,
+              "powerMode":1
+            }
+        """.trimIndent()
+
+        val parsed = LocalOtaClient.parseOtaInfoJson(v2312Json, "Sarama_IoT.local")
+        assertEquals("2.3.12", parsed.firmwareVersion)
+        assertEquals(160000L, parsed.minFreeHeap)
+        assertEquals(-58, parsed.rssi)
+        assertEquals(7325L, parsed.uptimeSec)
+        assertEquals("POWERON", parsed.resetReason)
+        assertTrue(parsed.otaPendingVerify)
+        assertTrue(parsed.bleActive)
+        assertTrue(parsed.blynkTls)
+
+        val legacy = LocalOtaClient.parseOtaInfoJson("""{"fw":"2.3.11","heap":40960}""", "192.168.1.10")
+        assertEquals("2.3.11", legacy.firmwareVersion)
+        assertEquals("192.168.1.10", legacy.ipAddress)
+        assertEquals(null, legacy.rssi)
+        assertEquals(0L, legacy.uptimeSec)
+        assertFalse(legacy.otaPendingVerify)
+    }
+
+    @Test
+    fun parseLocalRelaysJson_parsesEightChannelsAndRejectsMalformed() {
+        val parsed = LocalOtaClient.parseLocalRelaysJson(
+            """{"relays":[true,false,true,false,false,true,false,true],"seqActive":false}"""
+        )
+        assertEquals(
+            mapOf(
+                0 to true, 1 to false, 2 to true, 3 to false,
+                4 to false, 5 to true, 6 to false, 7 to true
+            ),
+            parsed
+        )
+        assertEquals(null, LocalOtaClient.parseLocalRelaysJson("{}"))
+        assertEquals(null, LocalOtaClient.parseLocalRelaysJson("not-json"))
     }
 }

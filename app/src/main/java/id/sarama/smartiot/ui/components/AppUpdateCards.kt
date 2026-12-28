@@ -205,11 +205,7 @@ internal fun ReleaseDetailCard(
     val accentColor = if (isNewer) cs.primary else cs.secondary
     val contentColor = if (isNewer) cs.onPrimaryContainer else cs.onSecondaryContainer
 
-    val metaParts = buildList {
-        add(release.apkFileName)
-        if (release.apkSizeBytes > 0L) add(formatFileSizeMb(release.apkSizeBytes))
-        formatLocalDate(release.updatedAtEpochMs)?.let { add(it) }
-    }
+    val metaSummary = buildReleaseMetaSummary(release)
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -261,7 +257,7 @@ internal fun ReleaseDetailCard(
             }
 
             Text(
-                text = metaParts.joinToString(" • "),
+                text = metaSummary,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                 color = contentColor.copy(alpha = 0.85f),
                 maxLines = 1,
@@ -331,13 +327,7 @@ fun AppUpdateAvailableDialog(
     val isDownloading = updateState is AppUpdateState.Downloading
     val isReady = updateState is AppUpdateState.ReadyToInstall
 
-    val metaParts = buildList {
-        add(release.apkFileName)
-        if (release.apkSizeBytes > 0L) {
-            add(formatFileSizeMb(release.apkSizeBytes))
-        }
-        formatLocalDate(release.updatedAtEpochMs)?.let { add(it) }
-    }
+    val metaSummary = buildReleaseMetaSummary(release)
 
     AlertDialog(
         onDismissRequest = { if (!isDownloading) onDismiss() },
@@ -400,7 +390,7 @@ fun AppUpdateAvailableDialog(
 
                     else -> {
                         Text(
-                            text = metaParts.joinToString(" • "),
+                            text = metaSummary,
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = cs.onSurfaceVariant
                         )
@@ -481,6 +471,17 @@ fun AppUpdateAvailableDialog(
         }
     )
 }
+
+internal fun buildReleaseMetaSummary(release: AppReleaseInfo): String = buildList {
+    add(release.apkFileName)
+    if (release.apkSizeBytes > 0L) add(formatFileSizeMb(release.apkSizeBytes))
+    formatLocalDate(release.updatedAtEpochMs)?.let { add(it) }
+    if (!release.sha256Digest.isNullOrBlank()) {
+        add("SHA-256 ✓")
+    } else {
+        add("Tanpa SHA-256 (fallback)")
+    }
+}.joinToString(" • ")
 
 internal fun formatFileSizeMb(bytes: Long): String {
     val mb = bytes / (1024.0 * 1024.0)

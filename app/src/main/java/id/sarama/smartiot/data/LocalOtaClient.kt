@@ -1,6 +1,8 @@
 package id.sarama.smartiot.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import id.sarama.smartiot.model.FirmwareSpec
@@ -20,7 +22,6 @@ import org.json.JSONObject
 import java.io.EOFException
 import java.io.IOException
 import java.net.SocketException
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
@@ -37,10 +38,40 @@ import kotlin.coroutines.resume
 class LocalOtaClient {
 
     companion object {
-        private const val MIN_FIRMWARE_BYTES = 32 * 1024
-        private const val MAX_FIRMWARE_BYTES = 4 * 1024 * 1024
-        private const val ESP32_IMAGE_MAGIC_BYTE = 0xE9
         private const val UPLOAD_CHUNK_BYTES = 8 * 1024
+        private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        internal fun parseOtaInfoJson(body: String, fallbackHost: String): OtaDeviceInfo {
+            val json = JSONObject(body)
+            return OtaDeviceInfo(
+                deviceId = json.optString("device", FirmwareSpec.DEVICE_ID),
+                hostname = json.optString("hostname", FirmwareSpec.DEVICE_HOSTNAME),
+                firmwareVersion = json.optString("fw", "").trim(),
+                ipAddress = json.optString("ip", fallbackHost),
+                freeHeap = json.optLong("heap", 0L),
+                authRequired = json.optBoolean("authRequired", false),
+                serial = json.optString("serial", ""),
+                powerMode = json.optInt("powerMode", 0),
+                maxAllocHeap = json.optLong("maxAllocHeap", 0L),
+                minFreeHeap = json.optLong("minHeap", 0L),
+                rssi = if (json.has("rssi")) json.optInt("rssi") else null,
+                uptimeSec = json.optLong("uptimeSec", 0L),
+                resetReason = json.optString("resetReason", ""),
+                otaPendingVerify = json.optBoolean("otaPendingVerify", false),
+                bleActive = json.optBoolean("ble", false),
+                blynkTls = json.optBoolean("blynkTls", false)
+            )
+        }
+
+        internal fun parseLocalRelaysJson(body: String): Map<Int, Boolean>? = runCatching {
+            val json = JSONObject(body)
+            val arr = json.optJSONArray("relays") ?: return@runCatching null
+            val out = LinkedHashMap<Int, Boolean>(FirmwareSpec.RELAY_COUNT)
+            for (i in 0 until minOf(arr.length(), FirmwareSpec.RELAY_COUNT)) {
+                out[i] = arr.optBoolean(i, false)
+            }
+            out.takeIf { it.isNotEmpty() }
+        }.getOrNull()
     }
 
     private val infoClient: OkHttpClient by lazy {
@@ -50,6 +81,22 @@ class LocalOtaClient {
             .writeTimeout(5, TimeUnit.SECONDS)
             .build()
     }
+
+    private val lanClient: OkHttpClient by lazy {
+        SharedHttpClient.base.newBuilder()
+            .connectTimeout(1500, TimeUnit.MILLISECONDS)
+            .readTimeout(2500, TimeUnit.MILLISECONDS)
+            .writeTimeout(2500, TimeUnit.MILLISECONDS)
+            .build()
+    }
+
+    fun isDeviceOnWifi(context: Context): Boolean = runCatching {
+        val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return@runCatching false
+        val activeNetwork = cm.activeNetwork ?: return@runCatching false
+        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return@runCatching false
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }.getOrDefault(false)
 
     private val uploadClient: OkHttpClient by lazy {
         SharedHttpClient.base.newBuilder()
@@ -86,27 +133,8 @@ class LocalOtaClient {
         return Result.success(cleaned)
     }
 
-    fun validateFirmwareBinary(fileName: String, bytes: ByteArray): Result<Unit> {
-        if (bytes.size < MIN_FIRMWARE_BYTES) {
-            return Result.failure(
-                IllegalArgumentException("Ukuran berkas terlalu kecil (${bytes.size} byte) untuk perangkat ini.")
-            )
-        }
-        if (bytes.size > MAX_FIRMWARE_BYTES) {
-            return Result.failure(
-                IllegalArgumentException("Ukuran berkas melebihi batas maksimum 4 MB.")
-            )
-        }
-        val magic = bytes[0].toInt() and 0xFF
-        if (magic != ESP32_IMAGE_MAGIC_BYTE) {
-            return Result.failure(
-                IllegalArgumentException(
-                    "Berkas \"$fileName\" bukan berkas pembaruan (.bin) yang valid."
-                )
-            )
-        }
-        return Result.success(Unit)
-    }
+    fun validateFirmwareBinary(fileName: String, bytes: ByteArray): Result<Unit> =
+        ReleaseUtils.validateEsp32FirmwareBinary(fileName, bytes)
 
     fun buildDiscoveryFallbackHosts(
         lastKnownHost: String,
@@ -175,20 +203,7 @@ class LocalOtaClient {
                         IOException("Perangkat tidak merespons layanan pembaruan (HTTP ${response.code}).")
                     )
                 }
-                val json = JSONObject(body)
-                Result.success(
-                    OtaDeviceInfo(
-                        deviceId = json.optString("device", FirmwareSpec.DEVICE_ID),
-                        hostname = json.optString("hostname", FirmwareSpec.DEVICE_HOSTNAME),
-                        firmwareVersion = json.optString("fw", "").trim(),
-                        ipAddress = json.optString("ip", safeHost),
-                        freeHeap = json.optLong("heap", 0L),
-                        authRequired = json.optBoolean("authRequired", false),
-                        serial = json.optString("serial", ""),
-                        powerMode = json.optInt("powerMode", 0),
-                        maxAllocHeap = json.optLong("maxAllocHeap", 0L)
-                    )
-                )
+                Result.success(parseOtaInfoJson(body, safeHost))
             }
         } catch (e: Exception) {
             Result.failure(
@@ -200,21 +215,105 @@ class LocalOtaClient {
         }
     }
 
+    private fun buildLocalPostRequest(
+        safeHost: String,
+        path: String,
+        jsonBody: String,
+        otaToken: String
+    ): Request {
+        val reqBuilder = Request.Builder()
+            .url("http://$safeHost$path")
+            .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
+        val cleanToken = otaToken.trim()
+        if (cleanToken.isNotEmpty()) {
+            reqBuilder.header("X-OTA-Token", cleanToken)
+        }
+        return reqBuilder.build()
+    }
+
+    suspend fun getLocalRelayStates(hostOrIp: String): Result<Map<Int, Boolean>> = withContext(Dispatchers.IO) {
+        val safeHost = sanitizeAndValidateLocalHost(hostOrIp).getOrElse { return@withContext Result.failure(it) }
+        val request = Request.Builder()
+            .url("http://$safeHost/relays")
+            .get()
+            .build()
+        return@withContext try {
+            lanClient.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(
+                        IOException("Gagal membaca status relay LAN (HTTP ${response.code})")
+                    )
+                }
+                val parsed = parseLocalRelaysJson(body)
+                    ?: return@withContext Result.failure(IOException("Format respons /relays tidak valid"))
+                Result.success(parsed)
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("Tidak dapat menjangkau $safeHost lewat Wi-Fi lokal.", e))
+        }
+    }
+
+    suspend fun setLocalRelay(
+        hostOrIp: String,
+        index: Int,
+        turnOn: Boolean,
+        otaToken: String = ""
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        if (index !in 0 until FirmwareSpec.RELAY_COUNT) {
+            return@withContext Result.failure(IllegalArgumentException("Index saklar tidak valid: $index"))
+        }
+        val safeHost = sanitizeAndValidateLocalHost(hostOrIp).getOrElse { return@withContext Result.failure(it) }
+        val payload = JSONObject().put("ch", index).put("on", turnOn).toString()
+        val request = buildLocalPostRequest(safeHost, "/relay", payload, otaToken)
+        return@withContext try {
+            lanClient.newCall(request).execute().use { response ->
+                val respBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val err = runCatching { JSONObject(respBody).optString("error") }.getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "Gagal mengubah saklar via Wi-Fi lokal (HTTP ${response.code})"
+                    return@withContext Result.failure(IOException(err))
+                }
+                Result.success(turnOn)
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("Tidak dapat menjangkau $safeHost lewat Wi-Fi lokal.", e))
+        }
+    }
+
+    suspend fun setAllLocalRelays(
+        hostOrIp: String,
+        turnOn: Boolean,
+        otaToken: String = ""
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val safeHost = sanitizeAndValidateLocalHost(hostOrIp).getOrElse { return@withContext Result.failure(it) }
+        val payload = JSONObject().put("on", turnOn).toString()
+        val request = buildLocalPostRequest(safeHost, "/all", payload, otaToken)
+        return@withContext try {
+            lanClient.newCall(request).execute().use { response ->
+                val respBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val err = runCatching { JSONObject(respBody).optString("error") }.getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "Gagal menjalankan perintah massal via Wi-Fi lokal (HTTP ${response.code})"
+                    return@withContext Result.failure(IOException(err))
+                }
+                Result.success(Unit)
+            }
+        } catch (e: Exception) {
+            Result.failure(IOException("Tidak dapat menjangkau $safeHost lewat Wi-Fi lokal.", e))
+        }
+    }
+
     suspend fun rebootDevice(
         hostOrIp: String,
         otaToken: String = ""
     ): Result<String> = withContext(Dispatchers.IO) {
         val safeHost = sanitizeAndValidateLocalHost(hostOrIp).getOrElse { return@withContext Result.failure(it) }
-        val body = "{}".toRequestBody("application/json; charset=utf-8".toMediaType())
-        val reqBuilder = Request.Builder()
-            .url("http://$safeHost/reboot")
-            .post(body)
-        val cleanToken = otaToken.trim()
-        if (cleanToken.isNotEmpty()) {
-            reqBuilder.header("X-OTA-Token", cleanToken)
-        }
+        val request = buildLocalPostRequest(safeHost, "/reboot", "{}", otaToken)
         return@withContext try {
-            infoClient.newCall(reqBuilder.build()).execute().use { response ->
+            infoClient.newCall(request).execute().use { response ->
                 val respBody = response.body?.string().orEmpty()
                 when {
                     response.isSuccessful -> {
@@ -256,17 +355,10 @@ class LocalOtaClient {
             return@withContext Result.failure(IllegalArgumentException("Mode harus 0, 1, atau 2"))
         }
         val safeHost = sanitizeAndValidateLocalHost(hostOrIp).getOrElse { return@withContext Result.failure(it) }
-        val body = JSONObject().put("mode", mode).toString()
-            .toRequestBody("application/json; charset=utf-8".toMediaType())
-        val reqBuilder = Request.Builder()
-            .url("http://$safeHost/power-mode")
-            .post(body)
-        val cleanToken = otaToken.trim()
-        if (cleanToken.isNotEmpty()) {
-            reqBuilder.header("X-OTA-Token", cleanToken)
-        }
+        val payload = JSONObject().put("mode", mode).toString()
+        val request = buildLocalPostRequest(safeHost, "/power-mode", payload, otaToken)
         return@withContext try {
-            infoClient.newCall(reqBuilder.build()).execute().use { response ->
+            infoClient.newCall(request).execute().use { response ->
                 val respBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
                     val err = runCatching { JSONObject(respBody).optString("error") }.getOrNull()
@@ -293,7 +385,7 @@ class LocalOtaClient {
         val safeHost = sanitizeAndValidateLocalHost(hostOrIp).getOrElse { return@withContext Result.failure(it) }
         validateFirmwareBinary(fileName, bytes).getOrElse { return@withContext Result.failure(it) }
 
-        val md5Hex = computeMd5Hex(bytes)
+        val md5Hex = ReleaseUtils.md5Hex(bytes)
         var lastReportedPct = 0
         val multipartBody = Esp32MultipartRequestBody(
             fileName = fileName,
@@ -421,15 +513,6 @@ class LocalOtaClient {
                 cont.invokeOnCancellation {
                     runCatching { nsdManager.stopServiceDiscovery(discoveryListener) }
                 }
-            }
-        }
-    }
-
-    private fun computeMd5Hex(bytes: ByteArray): String {
-        val digest = MessageDigest.getInstance("MD5").digest(bytes)
-        return buildString(digest.size * 2) {
-            for (b in digest) {
-                append(String.format("%02x", b))
             }
         }
     }

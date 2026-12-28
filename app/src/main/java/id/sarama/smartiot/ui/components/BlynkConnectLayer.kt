@@ -71,15 +71,13 @@ fun BlynkConnectLayer(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val cs = MaterialTheme.colorScheme
-    var selectedHost by remember { mutableStateOf(state.blynkHost) }
-    var tokenInput by remember { mutableStateOf(state.blynkToken) }
+    var selectedHost by remember(state.activeDeviceId) { mutableStateOf(state.blynkHost) }
+    var tokenInput by remember(state.activeDeviceId) { mutableStateOf(state.blynkToken) }
     var showToken by remember { mutableStateOf(false) }
 
-    LaunchedEffect(state.blynkHost, state.blynkToken) {
+    LaunchedEffect(state.activeDeviceId, state.blynkHost, state.blynkToken) {
         selectedHost = state.blynkHost
-        if (tokenInput.isEmpty() && state.blynkToken.isNotEmpty()) {
-            tokenInput = state.blynkToken
-        }
+        tokenInput = state.blynkToken
     }
 
     val isOnline = state.cloudConnectionState is ConnectionState.Connected && state.cloudHardwareOnline == true

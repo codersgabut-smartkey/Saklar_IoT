@@ -1,29 +1,19 @@
 #include "http_ota.h"
+#include "bt_ctrl.h"
 #include "net_blynk.h"
 #include "relay_ctrl.h"
 #include "schedule_ctrl.h"
 #include <WiFi.h>
 #include <ArduinoOTA.h>
-#include <WebServer.h>
 #include <Update.h>
 #include <ESPmDNS.h>
+#include <esp_ota_ops.h>
 #include <esp_system.h>
 #include <esp_task_wdt.h>
 
-static const char* resetReasonStr(esp_reset_reason_t reason) {
-  switch (reason) {
-    case ESP_RST_POWERON:  return "POWERON";
-    case ESP_RST_SW:       return "SW";
-    case ESP_RST_PANIC:    return "PANIC";
-    case ESP_RST_INT_WDT:
-    case ESP_RST_TASK_WDT:
-    case ESP_RST_WDT:      return "WDT";
-    case ESP_RST_BROWNOUT: return "BROWNOUT";
-    default:               return "OTHER";
-  }
-}
+static bool otaPendingVerify = false;
+static uint32_t otaBootStartMs = 0;
 
-static WebServer otaServer(80);
 static bool otaServerStarted = false;
 static bool arduinoOtaStarted = false;
 static bool mdnsStarted = false;
@@ -31,12 +21,60 @@ static uint32_t lastOtaIpRaw = 0;
 static uint32_t otaLastActivityMs = 0;
 
 static char otaToken[65] = "";
+static AuthRateLimiter otaAuthLimiter;
 static bool otaUploadAuthorized = false;
 static bool otaFirstChunkChecked = false;
 static bool otaUpdateSucceeded = false;
 static size_t otaBytesWritten = 0;
 static const size_t MIN_OTA_FIRMWARE_BYTES = 32768;
-static String lastOtaError = "";
+static char lastOtaError[192] = "";
+
+void initOtaRollbackGuard() {
+  otaBootStartMs = millis();
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  esp_ota_img_states_t otaState;
+  if (running != nullptr && esp_ota_get_state_partition(running, &otaState) == ESP_OK) {
+    if (otaState == ESP_OTA_IMG_PENDING_VERIFY) {
+      otaPendingVerify = true;
+      Serial.println("[OTA] Firmware baru dalam mode uji stabilitas (auto-rollback aktif jika crash)");
+    }
+  }
+}
+
+void processOtaRollbackGuard() {
+  if (!otaPendingVerify) return;
+  if ((millis() - otaBootStartMs) >= OTA_VERIFY_STABLE_MS) {
+    otaPendingVerify = false;
+
+    const uint32_t freeHeap = ESP.getFreeHeap();
+    const esp_reset_reason_t rst = esp_reset_reason();
+    const bool heapHealthy = (freeHeap >= OTA_MIN_HEALTHY_HEAP_BYTES);
+    const bool btHealthy = (systemState == STATE_AP) || isBtReady();
+    const bool resetClean = (rst != ESP_RST_PANIC &&
+                             rst != ESP_RST_TASK_WDT &&
+                             rst != ESP_RST_INT_WDT &&
+                             rst != ESP_RST_WDT);
+
+    if (heapHealthy && btHealthy && resetClean) {
+      esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
+      if (err == ESP_OK) {
+        Serial.printf("[OTA] Firmware baru terverifikasi sehat (heap=%u B, BLE=%s) -> rollback dibatalkan\n",
+                      (unsigned)freeHeap, btHealthy ? "OK" : "FAIL");
+      } else {
+        Serial.printf("[OTA] Gagal menandai firmware valid (err=0x%x)\n", (unsigned)err);
+      }
+    } else {
+      Serial.printf("[OTA] Self-test GAGAL (heap=%u B, BLE=%u, rst=%s) -> rollback ke firmware sebelumnya!\n",
+                    (unsigned)freeHeap, btHealthy ? 1U : 0U, getResetReasonStr());
+      flushRelayNvsNow();
+      esp_ota_mark_app_invalid_rollback_and_reboot();
+    }
+  }
+}
+
+bool isOtaPendingVerify() {
+  return otaPendingVerify;
+}
 
 static void abortOtaCleanup() {
   otaActive = false;
@@ -44,17 +82,30 @@ static void abortOtaCleanup() {
   resetNetworkOtaIp();
 }
 
+static void sendJsonError(int httpCode, const char* rawMsg) {
+  char clean[192];
+  char body[240];
+  sanitizeJsonInto(rawMsg, clean, sizeof(clean));
+  snprintf(body, sizeof(body), "{\"ok\":false,\"error\":\"%s\"}", clean);
+  httpServer.send(httpCode, "application/json", body);
+}
+
 static void captureUpdateError(const char* stage, size_t bytesSoFar) {
-  String err = String(Update.errorString());
-  err.replace("\\", "");
-  err.replace("\"", "");
-  lastOtaError = String(stage) + " (" + String(bytesSoFar) + " B, heap=" + String(ESP.getFreeHeap()) + ", maxAlloc=" + String(ESP.getMaxAllocHeap()) + "): " + err;
-  Serial.printf("[HTTP-OTA] %s\n", lastOtaError.c_str());
+  char cleanErr[80];
+  sanitizeJsonInto(Update.errorString(), cleanErr, sizeof(cleanErr));
+  snprintf(
+    lastOtaError, sizeof(lastOtaError),
+    "%s (%u B, heap=%u, maxAlloc=%u): %s",
+    stage, (unsigned)bytesSoFar,
+    (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap(),
+    cleanErr
+  );
+  Serial.printf("[HTTP-OTA] %s\n", lastOtaError);
 }
 
 void setOtaToken(const char* tokenStr) {
   strlcpy(otaToken, tokenStr ? tokenStr : "", sizeof(otaToken));
-  if (strlen(otaToken) == 0) {
+  if (otaToken[0] == '\0') {
     Serial.println("[WARN] OTA auth NONAKTIF. Set OTA_AUTH_TOKEN (config.h) atau NVS key \"ota_tok\" untuk unit produksi.");
   }
 }
@@ -63,30 +114,69 @@ void resetNetworkOtaIp() {
   lastOtaIpRaw = 0;
 }
 
-static bool isValidHexMd5(const String& md5) {
-  if (md5.length() != 32) return false;
-  for (size_t i = 0; i < md5.length(); i++) {
-    char c = md5[i];
-    bool isHex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
-    if (!isHex) return false;
+static bool isOtaRequestAuthorized() {
+#if PRODUCTION_SECURITY_MODE
+  if (otaToken[0] == '\0') return false;
+#else
+  if (otaToken[0] == '\0') return true;
+#endif
+  uint32_t now = millis();
+  if (otaAuthLimiter.isLocked(now)) return false;
+
+  char supplied[68];
+  strlcpy(supplied, httpServer.header("X-OTA-Token").c_str(), sizeof(supplied));
+  trimCString(supplied);
+  if (constantTimeEquals(supplied, otaToken)) {
+    otaAuthLimiter.recordSuccess();
+    return true;
   }
-  return true;
+  otaAuthLimiter.recordFailure(now, OTA_AUTH_MAX_FAILURES, OTA_AUTH_LOCKOUT_MS);
+  return false;
 }
 
-static bool isOtaRequestAuthorized() {
-  if (strlen(otaToken) == 0) return true;
-  String supplied = otaServer.header("X-OTA-Token");
-  if (supplied.length() == 0) {
-    supplied = otaServer.arg("token");
+static bool requireOtaAuth() {
+#if PRODUCTION_SECURITY_MODE
+  if (otaToken[0] == '\0') {
+    sendJsonError(503, "Mode produksi aktif tetapi token OTA belum di-provision pada NVS factory");
+    return false;
   }
-  supplied.trim();
-  return supplied.equals(otaToken);
+#endif
+  if (otaAuthLimiter.isLocked(millis())) {
+    sendJsonError(429, "Terlalu banyak percobaan token salah, coba lagi dalam 30 detik");
+    return false;
+  }
+  if (isOtaRequestAuthorized()) return true;
+  sendJsonError(401, "Token OTA tidak valid atau belum diisi");
+  return false;
+}
+
+static bool parseJsonOrArgInt(const char* key, int& outVal) {
+  if (httpServer.hasArg(key)) {
+    outVal = httpServer.arg(key).toInt();
+    return true;
+  }
+  String body = httpServer.arg("plain");
+  char needle[24];
+  snprintf(needle, sizeof(needle), "\"%s\"", key);
+  int idx = body.indexOf(needle);
+  if (idx < 0) return false;
+  int colon = body.indexOf(':', idx + (int)strlen(needle));
+  if (colon < 0) return false;
+  int i = colon + 1;
+  while (i < (int)body.length() && (body[i] == ' ' || body[i] == '\t')) i++;
+  if (i >= (int)body.length()) return false;
+  if (body.startsWith("true", i))  { outVal = 1; return true; }
+  if (body.startsWith("false", i)) { outVal = 0; return true; }
+  if (body[i] == '-' || isDigit(body[i])) {
+    outVal = atoi(body.c_str() + i);
+    return true;
+  }
+  return false;
 }
 
 static void setupOTA() {
-  String uniqueHost = getUniqueHostname();
-  ArduinoOTA.setHostname(uniqueHost.c_str());
-  if (strlen(otaToken) > 0) {
+  ArduinoOTA.setHostname(getUniqueHostname());
+  if (otaToken[0] != '\0') {
     ArduinoOTA.setPassword(otaToken);
   }
 
@@ -105,8 +195,7 @@ static void setupOTA() {
 
   ArduinoOTA.onEnd([]() {
     Serial.println("\nOTA Finish, restarting...");
-    delay(500);
-    ESP.restart();
+    scheduleDeviceRestart(400);
   });
 
   ArduinoOTA.onError([](ota_error_t error) {
@@ -121,83 +210,139 @@ static void startLocalOtaServer() {
   if (otaServerStarted) return;
 
   const char* collectedHeaders[] = { "X-OTA-Token", "X-OTA-MD5" };
-  otaServer.collectHeaders(collectedHeaders, 2);
+  httpServer.collectHeaders(collectedHeaders, 2);
 
-  otaServer.on("/ota/info", HTTP_GET, []() {
-    String chipHex = getUniqueChipHex();
-    String uniqueHost = getUniqueHostname();
-    String serial = factoryPref.getString("serial", "");
-    serial.trim();
-    if (serial.length() == 0) {
-      serial = String("SRM-") + chipHex;
+  httpServer.on("/ota/info", HTTP_GET, []() {
+    char rawSerial[32] = "";
+    factoryPref.getString("serial", rawSerial, sizeof(rawSerial));
+    trimCString(rawSerial);
+    if (rawSerial[0] == '\0') {
+      snprintf(rawSerial, sizeof(rawSerial), "SRM-%s", getUniqueChipHex());
     }
-    serial.replace("\\", "");
-    serial.replace("\"", "");
+    char cleanSerial[32];
+    sanitizeJsonInto(rawSerial, cleanSerial, sizeof(cleanSerial));
 
-    String json = "{";
-    json += "\"device\":\"" + String(DEVICE_ID) + "\",";
-    json += "\"hostname\":\"" + uniqueHost + "\",";
-    json += "\"fw\":\"" + String(FW_VERSION) + "\",";
-    json += "\"ip\":\"" + WiFi.localIP().toString() + "\",";
-    json += "\"heap\":" + String(ESP.getFreeHeap()) + ",";
-    json += "\"minHeap\":" + String(ESP.getMinFreeHeap()) + ",";
-    json += "\"maxAllocHeap\":" + String(ESP.getMaxAllocHeap()) + ",";
-    json += "\"rssi\":" + String(WiFi.RSSI()) + ",";
-    json += "\"uptimeSec\":" + String((uint32_t)(millis() / 1000UL)) + ",";
-    json += "\"resetReason\":\"" + String(resetReasonStr(esp_reset_reason())) + "\",";
-    json += "\"authRequired\":" + String(strlen(otaToken) > 0 ? "true" : "false") + ",";
-    json += "\"chip\":\"" + chipHex + "\",";
-    json += "\"serial\":\"" + serial + "\",";
-    json += "\"powerMode\":" + String(getPowerOnMode());
-    json += "}";
-    otaServer.send(200, "application/json", json);
+    IPAddress ip = WiFi.localIP();
+    char json[512];
+    snprintf(
+      json, sizeof(json),
+      "{\"device\":\"%s\",\"hostname\":\"%s\",\"fw\":\"%s\",\"ip\":\"%u.%u.%u.%u\","
+      "\"heap\":%u,\"minHeap\":%u,\"maxAllocHeap\":%u,\"rssi\":%d,\"uptimeSec\":%lu,"
+      "\"resetReason\":\"%s\",\"authRequired\":%s,\"chip\":\"%s\",\"serial\":\"%s\","
+      "\"powerMode\":%u,\"otaPendingVerify\":%s,\"ble\":true,\"blynkTls\":true}",
+      DEVICE_ID,
+      getUniqueHostname(),
+      FW_VERSION,
+      ip[0], ip[1], ip[2], ip[3],
+      (unsigned)ESP.getFreeHeap(),
+      (unsigned)ESP.getMinFreeHeap(),
+      (unsigned)ESP.getMaxAllocHeap(),
+      (int)WiFi.RSSI(),
+      (unsigned long)(millis() / 1000UL),
+      getResetReasonStr(),
+      (otaToken[0] != '\0') ? "true" : "false",
+      getUniqueChipHex(),
+      cleanSerial,
+      (unsigned)getPowerOnMode(),
+      otaPendingVerify ? "true" : "false"
+    );
+    httpServer.send(200, "application/json", json);
   });
 
-  otaServer.on("/reboot", HTTP_POST, []() {
-    if (!isOtaRequestAuthorized()) {
-      otaServer.send(401, "application/json", "{\"ok\":false,\"error\":\"Token OTA tidak valid atau belum diisi\"}");
+  // ==================== LOCAL LAN RELAY CONTROL (OFFLINE INTERNET) ====================
+
+  httpServer.on("/relays", HTTP_GET, []() {
+    char json[128];
+    snprintf(
+      json, sizeof(json),
+      "{\"mask\":%u,\"states\":[%u,%u,%u,%u,%u,%u,%u,%u],\"seqActive\":%s}",
+      (unsigned)getRelayBitmask(),
+      relayState[0] ? 1U : 0U, relayState[1] ? 1U : 0U,
+      relayState[2] ? 1U : 0U, relayState[3] ? 1U : 0U,
+      relayState[4] ? 1U : 0U, relayState[5] ? 1U : 0U,
+      relayState[6] ? 1U : 0U, relayState[7] ? 1U : 0U,
+      seqActive ? "true" : "false"
+    );
+    httpServer.send(200, "application/json", json);
+  });
+
+  httpServer.on("/relay", HTTP_POST, []() {
+    if (!requireOtaAuth()) return;
+    if (otaActive || seqActive) {
+      sendJsonError(409, "Perangkat sedang sibuk");
       return;
     }
+    int ch = -1;
+    int on = -1;
+    if (!parseJsonOrArgInt("ch", ch) || !parseJsonOrArgInt("on", on) || ch < 0 || ch >= RELAY_COUNT) {
+      sendJsonError(400, "Parameter tidak valid (ch: 0-7, on: 0/1 atau true/false)");
+      return;
+    }
+    setRelayState((uint8_t)ch, on != 0, SRC_HTTP);
+    char resp[64];
+    snprintf(resp, sizeof(resp), "{\"ok\":true,\"ch\":%d,\"on\":%s}", ch, relayState[ch] ? "true" : "false");
+    httpServer.send(200, "application/json", resp);
+  });
+
+  httpServer.on("/all", HTTP_POST, []() {
+    if (!requireOtaAuth()) return;
     if (otaActive || seqActive) {
-      otaServer.send(409, "application/json", "{\"ok\":false,\"error\":\"Perangkat sedang sibuk\"}");
+      sendJsonError(409, "Perangkat sedang sibuk");
+      return;
+    }
+    int on = -1;
+    if (!parseJsonOrArgInt("on", on)) {
+      sendJsonError(400, "Parameter on wajib diisi (0/1 atau true/false)");
+      return;
+    }
+    setAllRelay(on != 0);
+    char resp[64];
+    snprintf(resp, sizeof(resp), "{\"ok\":true,\"targetOn\":%s}", (on != 0) ? "true" : "false");
+    httpServer.send(200, "application/json", resp);
+  });
+
+  httpServer.on("/reboot", HTTP_POST, []() {
+    if (!requireOtaAuth()) return;
+    if (otaActive || seqActive) {
+      sendJsonError(409, "Perangkat sedang sibuk");
       return;
     }
     flushRelayNvsNow();
-    otaServer.send(200, "application/json", "{\"ok\":true,\"message\":\"Perangkat sedang memulai ulang...\"}");
-    otaServer.client().flush();
-    delay(350);
-    ESP.restart();
+    httpServer.send(200, "application/json", "{\"ok\":true,\"message\":\"Perangkat sedang memulai ulang...\"}");
+    httpServer.client().flush();
+    scheduleDeviceRestart(350);
   });
 
-  otaServer.on(
+  httpServer.on(
     "/ota/update",
     HTTP_POST,
     []() {
       esp_task_wdt_reset();
       if (!otaUploadAuthorized) {
         abortOtaCleanup();
-        otaServer.send(401, "application/json", "{\"ok\":false,\"error\":\"Token OTA tidak valid atau belum diisi\"}");
+        sendJsonError(401, "Token OTA tidak valid atau belum diisi");
         return;
       }
-      if (!otaUpdateSucceeded || lastOtaError.length() > 0 || Update.hasError() || !Update.isFinished()) {
+      if (!otaUpdateSucceeded || lastOtaError[0] != '\0' || Update.hasError() || !Update.isFinished()) {
         abortOtaCleanup();
-        String detail = lastOtaError;
-        if (detail.length() == 0) {
-          detail = String(Update.errorString());
-          detail.replace("\\", "");
-          detail.replace("\"", "");
+        char detail[210];
+        if (lastOtaError[0] != '\0') {
+          snprintf(detail, sizeof(detail), "OTA gagal: %s", lastOtaError);
+        } else {
+          char updErr[80];
+          sanitizeJsonInto(Update.errorString(), updErr, sizeof(updErr));
+          snprintf(detail, sizeof(detail), "OTA gagal: %s",
+                   (updErr[0] != '\0') ? updErr : "Update firmware gagal ditulis atau MD5 tidak cocok");
         }
-        if (detail.length() == 0) detail = "Update firmware gagal ditulis atau MD5 tidak cocok";
-        otaServer.send(500, "application/json", "{\"ok\":false,\"error\":\"OTA gagal: " + detail + "\"}");
+        sendJsonError(500, detail);
       } else {
-        otaServer.send(200, "application/json", "{\"ok\":true,\"message\":\"Firmware berhasil diperbarui, ESP32 restart...\"}");
-        otaServer.client().flush();
-        delay(450);
-        ESP.restart();
+        httpServer.send(200, "application/json", "{\"ok\":true,\"message\":\"Firmware berhasil diperbarui, ESP32 restart...\"}");
+        httpServer.client().flush();
+        scheduleDeviceRestart(450);
       }
     },
     []() {
-      HTTPUpload& upload = otaServer.upload();
+      HTTPUpload& upload = httpServer.upload();
       esp_task_wdt_reset();
 
       if (upload.status == UPLOAD_FILE_START) {
@@ -211,7 +356,7 @@ static void startLocalOtaServer() {
         otaFirstChunkChecked = false;
         otaUpdateSucceeded = false;
         otaBytesWritten = 0;
-        lastOtaError = "";
+        lastOtaError[0] = '\0';
         otaLastActivityMs = millis();
         ledState = LED_OTA;
         flushRelayNvsNow();
@@ -227,25 +372,32 @@ static void startLocalOtaServer() {
         if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
           Update.printError(Serial);
           if (Update.getError() == UPDATE_ERROR_OK) {
-            lastOtaError = "Memori ESP32 tidak cukup/terfragmentasi (heap=" + String(ESP.getFreeHeap()) +
-                           " B, maxAlloc=" + String(ESP.getMaxAllocHeap()) +
-                           " B). Mulai ulang alat lalu coba OTA lagi";
-            Serial.printf("[HTTP-OTA] %s\n", lastOtaError.c_str());
+            snprintf(
+              lastOtaError, sizeof(lastOtaError),
+              "Memori ESP32 tidak cukup/terfragmentasi (heap=%u B, maxAlloc=%u B). Mulai ulang alat lalu coba OTA lagi",
+              (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap()
+            );
+            Serial.printf("[HTTP-OTA] %s\n", lastOtaError);
           } else {
             captureUpdateError("begin", 0);
           }
           abortOtaCleanup();
           return;
         }
-        String expectedMd5 = otaServer.header("X-OTA-MD5");
-        expectedMd5.trim();
-        if (expectedMd5.length() > 0) {
+        char expectedMd5[40];
+        strlcpy(expectedMd5, httpServer.header("X-OTA-MD5").c_str(), sizeof(expectedMd5));
+        trimCString(expectedMd5);
+        if (expectedMd5[0] != '\0') {
           if (isValidHexMd5(expectedMd5)) {
-            expectedMd5.toLowerCase();
-            Update.setMD5(expectedMd5.c_str());
-            Serial.printf("[HTTP-OTA] MD5 verification aktif: %s\n", expectedMd5.c_str());
+            for (size_t i = 0; i < 32; i++) {
+              if (expectedMd5[i] >= 'A' && expectedMd5[i] <= 'F') {
+                expectedMd5[i] = (char)(expectedMd5[i] - 'A' + 'a');
+              }
+            }
+            Update.setMD5(expectedMd5);
+            Serial.printf("[HTTP-OTA] MD5 verification aktif: %s\n", expectedMd5);
           } else {
-            lastOtaError = "Header X-OTA-MD5 tidak valid";
+            strlcpy(lastOtaError, "Header X-OTA-MD5 tidak valid", sizeof(lastOtaError));
             Serial.println("[HTTP-OTA] Header X-OTA-MD5 tidak valid -> dibatalkan");
             Update.abort();
             abortOtaCleanup();
@@ -264,13 +416,12 @@ static void startLocalOtaServer() {
               writeBuf++;
               writeLen--;
             }
-            if (writeLen == 0) {
-              return;
-            }
+            if (writeLen == 0) return;
+
             otaFirstChunkChecked = true;
             if (writeBuf[0] != 0xE9) {
-              lastOtaError = "Magic byte tidak valid (0x" + String(writeBuf[0], HEX) + ")";
-              Serial.printf("[HTTP-OTA] Ditolak: magic byte tidak valid (0x%02X != 0xE9)\n", writeBuf[0]);
+              snprintf(lastOtaError, sizeof(lastOtaError), "Magic byte tidak valid (0x%02X)", writeBuf[0]);
+              Serial.printf("[HTTP-OTA] Ditolak: %s != 0xE9\n", lastOtaError);
               Update.abort();
               abortOtaCleanup();
               return;
@@ -292,12 +443,12 @@ static void startLocalOtaServer() {
         if (!otaUploadAuthorized) return;
         otaLastActivityMs = millis();
         if (!Update.isRunning()) {
-          if (lastOtaError.length() == 0) {
-            lastOtaError = "Update tidak berjalan (memori/init gagal)";
+          if (lastOtaError[0] == '\0') {
+            strlcpy(lastOtaError, "Update tidak berjalan (memori/init gagal)", sizeof(lastOtaError));
           }
           abortOtaCleanup();
         } else if (otaBytesWritten < MIN_OTA_FIRMWARE_BYTES) {
-          lastOtaError = "Data firmware tidak lengkap (" + String(otaBytesWritten) + " B)";
+          snprintf(lastOtaError, sizeof(lastOtaError), "Data firmware tidak lengkap (%u B)", (unsigned)otaBytesWritten);
           Update.abort();
           abortOtaCleanup();
         } else if (Update.end(true)) {
@@ -309,8 +460,9 @@ static void startLocalOtaServer() {
           abortOtaCleanup();
         }
       } else if (upload.status == UPLOAD_FILE_ABORTED) {
-        if (lastOtaError.length() == 0) {
-          lastOtaError = "Koneksi upload terputus (UPLOAD_FILE_ABORTED, " + String(upload.totalSize) + " B)";
+        if (lastOtaError[0] == '\0') {
+          snprintf(lastOtaError, sizeof(lastOtaError),
+                   "Koneksi upload terputus (UPLOAD_FILE_ABORTED, %u B)", (unsigned)upload.totalSize);
         }
         if (Update.isRunning()) {
           Update.abort();
@@ -324,58 +476,43 @@ static void startLocalOtaServer() {
     }
   );
 
-  otaServer.on("/power-mode", HTTP_POST, []() {
-    if (!isOtaRequestAuthorized()) {
-      otaServer.send(401, "application/json", "{\"ok\":false,\"error\":\"Token OTA tidak valid atau belum diisi\"}");
-      return;
-    }
+  httpServer.on("/power-mode", HTTP_POST, []() {
+    if (!requireOtaAuth()) return;
     int mode = -1;
-    if (otaServer.hasArg("mode")) {
-      mode = otaServer.arg("mode").toInt();
-    } else {
-      String body = otaServer.arg("plain");
-      int idx = body.indexOf("\"mode\"");
-      if (idx >= 0) {
-        int colon = body.indexOf(':', idx + 6);
-        if (colon >= 0) {
-          mode = body.substring(colon + 1).toInt();
-        }
-      }
-    }
-    if (mode < 0 || mode > POWER_ON_ALL_ON || !setPowerOnMode((uint8_t)mode)) {
-      otaServer.send(400, "application/json", "{\"ok\":false,\"error\":\"mode harus 0 (Restore), 1 (All Off), atau 2 (All On)\"}");
+    if (!parseJsonOrArgInt("mode", mode) || mode < 0 || mode > POWER_ON_ALL_ON || !setPowerOnMode((uint8_t)mode)) {
+      sendJsonError(400, "mode harus 0 (Restore), 1 (All Off), atau 2 (All On)");
       return;
     }
-    otaServer.send(200, "application/json", "{\"ok\":true,\"powerMode\":" + String(mode) + "}");
+    char resp[48];
+    snprintf(resp, sizeof(resp), "{\"ok\":true,\"powerMode\":%d}", mode);
+    httpServer.send(200, "application/json", resp);
   });
 
-  otaServer.on("/schedules", HTTP_GET, []() {
-    otaServer.send(200, "application/json", getSchedulesJson());
+  httpServer.on("/schedules", HTTP_GET, []() {
+    httpServer.send(200, "application/json", getSchedulesJson());
   });
 
-  otaServer.on("/schedules", HTTP_POST, []() {
-    if (!isOtaRequestAuthorized()) {
-      otaServer.send(401, "application/json", "{\"ok\":false,\"error\":\"Token OTA tidak valid atau belum diisi\"}");
-      return;
-    }
-    String body = otaServer.arg("plain");
+  httpServer.on("/schedules", HTTP_POST, []() {
+    if (!requireOtaAuth()) return;
+    String body = httpServer.arg("plain");
     if (body.length() > 4096) {
-      otaServer.send(413, "application/json", "{\"ok\":false,\"error\":\"Payload jadwal terlalu besar (maks 4096 byte)\"}");
+      sendJsonError(413, "Payload jadwal terlalu besar (maks 4096 byte)");
       return;
     }
-    String err;
-    if (!saveSchedulesFromJson(body, err)) {
-      otaServer.send(400, "application/json", "{\"ok\":false,\"error\":\"" + err + "\"}");
+    char err[96] = "";
+    if (!saveSchedulesFromJson(body, err, sizeof(err))) {
+      sendJsonError(400, err);
       return;
     }
-    otaServer.send(200, "application/json", getSchedulesJson());
+    httpServer.send(200, "application/json", getSchedulesJson());
   });
 
-  otaServer.begin();
+  httpServer.begin();
   otaServerStarted = true;
-  Serial.printf("HTTP Local OTA siap: http://%s/ota/info (auth=%s)\n",
-                WiFi.localIP().toString().c_str(),
-                strlen(otaToken) > 0 ? "ON" : "OFF");
+  IPAddress ip = WiFi.localIP();
+  Serial.printf("HTTP Local OTA & LAN API siap: http://%u.%u.%u.%u/ota/info (auth=%s)\n",
+                ip[0], ip[1], ip[2], ip[3],
+                (otaToken[0] != '\0') ? "ON" : "OFF");
 }
 
 void startOrRefreshNetworkOta(IPAddress currentIp) {
@@ -392,21 +529,21 @@ void startOrRefreshNetworkOta(IPAddress currentIp) {
     mdnsStarted = false;
   }
 
-  String uniqueHost = getUniqueHostname();
+  const char* uniqueHost = getUniqueHostname();
   if (!arduinoOtaStarted) {
     setupOTA();
     arduinoOtaStarted = true;
     mdnsStarted = true;
     MDNS.addService("http", "tcp", 80);
-    Serial.printf("mDNS + ArduinoOTA aktif: %s.local (%s)\n",
-                  uniqueHost.c_str(), currentIp.toString().c_str());
+    Serial.printf("mDNS + ArduinoOTA aktif: %s.local (%u.%u.%u.%u)\n",
+                  uniqueHost, currentIp[0], currentIp[1], currentIp[2], currentIp[3]);
   } else if (ipChanged) {
-    if (MDNS.begin(uniqueHost.c_str())) {
+    if (MDNS.begin(uniqueHost)) {
       MDNS.enableArduino(3232, false);
       MDNS.addService("http", "tcp", 80);
       mdnsStarted = true;
-      Serial.printf("mDNS diperbarui untuk IP baru: %s.local (%s)\n",
-                    uniqueHost.c_str(), currentIp.toString().c_str());
+      Serial.printf("mDNS diperbarui untuk IP baru: %s.local (%u.%u.%u.%u)\n",
+                    uniqueHost, currentIp[0], currentIp[1], currentIp[2], currentIp[3]);
     }
   }
 
@@ -428,6 +565,6 @@ void handleOTA() {
     ArduinoOTA.handle();
   }
   if (otaServerStarted) {
-    otaServer.handleClient();
+    httpServer.handleClient();
   }
 }

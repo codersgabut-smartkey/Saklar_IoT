@@ -32,6 +32,9 @@ class BtProtocolCodecTest {
         assertEquals('R', BtProtocolCodec.encode(BtCommand.RefreshStatus))
         assertEquals('M', BtProtocolCodec.encode(BtCommand.QueryFirmware))
         assertEquals('I', BtProtocolCodec.encode(BtCommand.QueryLocalIp))
+        assertEquals('?', BtProtocolCodec.encode(BtCommand.QueryDiagnostics))
+        // Regression guard: 'D' must remain Relay 4 ON and never collide with diagnostics
+        assertEquals('D', BtProtocolCodec.encode(BtCommand.SetRelay(3, true)))
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -66,6 +69,26 @@ class BtProtocolCodecTest {
             BtProtocolCodec.parseLine("IP:192.168.1.45")
         )
         assertNull(BtProtocolCodec.parseLine("IP:0.0.0.0"))
+        assertEquals(
+            BtProtocolEvent.TimeSyncOk(epoch = 1735400000L, timezoneLabel = "UTC+7"),
+            BtProtocolCodec.parseLine("TIME_OK:1735400000:UTC+7")
+        )
+        assertEquals(
+            BtProtocolEvent.Diagnostics(
+                freeHeap = 184320L,
+                minFreeHeap = 160000L,
+                maxAllocHeap = 110592L,
+                rssi = -58,
+                uptimeSec = 7325L,
+                resetReason = "POWERON",
+                timeValid = true,
+                blynkConnected = true,
+                otaPendingVerify = false
+            ),
+            BtProtocolCodec.parseLine(
+                "DIAG:heap=184320,min=160000,max=110592,rssi=-58,up=7325,rst=POWERON,time=1,blynk=1,otaVer=0"
+            )
+        )
     }
 
     @Test
@@ -102,6 +125,7 @@ class BtProtocolCodecTest {
         assertTrue(BtProtocolCodec.isValidOutboundCommand('X'))
         assertTrue(BtProtocolCodec.isValidOutboundCommand('W'))
         assertTrue(BtProtocolCodec.isValidOutboundCommand('I'))
+        assertTrue(BtProtocolCodec.isValidOutboundCommand('?'))
         assertFalse(BtProtocolCodec.isValidOutboundCommand('Q'))
         assertFalse(BtProtocolCodec.isValidOutboundCommand('9'))
     }

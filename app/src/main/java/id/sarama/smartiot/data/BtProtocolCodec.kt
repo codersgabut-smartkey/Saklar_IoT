@@ -22,6 +22,7 @@ sealed interface BtCommand {
     data object RefreshStatus : BtCommand
     data object QueryFirmware : BtCommand
     data object QueryLocalIp : BtCommand
+    data object QueryDiagnostics : BtCommand
 }
 
 /**
@@ -51,6 +52,7 @@ object BtProtocolCodec {
         BtCommand.RefreshStatus -> FirmwareSpec.BT_CMD_REFRESH
         BtCommand.QueryFirmware -> FirmwareSpec.BT_CMD_MENU_FW
         BtCommand.QueryLocalIp -> FirmwareSpec.BT_CMD_QUERY_IP
+        BtCommand.QueryDiagnostics -> FirmwareSpec.BT_CMD_DIAGNOSTICS
     }
 
     fun encodeRelayCommand(index: Int, turnOn: Boolean): Char {
@@ -70,7 +72,8 @@ object BtProtocolCodec {
             cmd == FirmwareSpec.BT_CMD_WIFI_SETUP ||
             cmd == FirmwareSpec.BT_CMD_REFRESH ||
             cmd == FirmwareSpec.BT_CMD_MENU_FW ||
-            cmd == FirmwareSpec.BT_CMD_QUERY_IP
+            cmd == FirmwareSpec.BT_CMD_QUERY_IP ||
+            cmd == FirmwareSpec.BT_CMD_DIAGNOSTICS
 
     /**
      * Parses a single trimmed incoming line into a typed [BtProtocolEvent],
@@ -90,6 +93,8 @@ object BtProtocolCodec {
                 val ip = line.removePrefix("IP:").trim()
                 ip.takeIf { it.isNotEmpty() && it != "0.0.0.0" }?.let { BtProtocolEvent.LocalIp(it) }
             }
+            line.startsWith("DIAG:") -> parseDiagnosticsPacket(line)
+            line.startsWith("TIME_OK:") -> parseTimeSyncOkPacket(line)
             line.contains("REBOOT ARMED", ignoreCase = true) -> BtProtocolEvent.RebootArmed
             line.contains("WIFI SETUP ARMED", ignoreCase = true) -> BtProtocolEvent.WifiSetupArmed
             else -> null
@@ -104,6 +109,40 @@ object BtProtocolCodec {
         if (index !in 0 until FirmwareSpec.RELAY_COUNT) return null
         if (stateVal != 0 && stateVal != 1) return null
         return BtProtocolEvent.RelayUpdate(index = index, isOn = stateVal == 1)
+    }
+
+    private fun parseDiagnosticsPacket(line: String): BtProtocolEvent.Diagnostics? {
+        val body = line.removePrefix("DIAG:").trim()
+        if (body.isEmpty()) return null
+        val kv = HashMap<String, String>()
+        body.split(",").forEach { token ->
+            val eq = token.indexOf('=')
+            if (eq > 0 && eq < token.length - 1) {
+                kv[token.substring(0, eq).trim()] = token.substring(eq + 1).trim()
+            }
+        }
+        val heap = kv["heap"]?.toLongOrNull() ?: return null
+        return BtProtocolEvent.Diagnostics(
+            freeHeap = heap,
+            minFreeHeap = kv["min"]?.toLongOrNull() ?: 0L,
+            maxAllocHeap = kv["max"]?.toLongOrNull() ?: 0L,
+            rssi = kv["rssi"]?.toIntOrNull() ?: 0,
+            uptimeSec = kv["up"]?.toLongOrNull() ?: 0L,
+            resetReason = kv["rst"].orEmpty(),
+            timeValid = kv["time"] == "1",
+            blynkConnected = kv["blynk"] == "1",
+            otaPendingVerify = kv["otaVer"] == "1"
+        )
+    }
+
+    private fun parseTimeSyncOkPacket(line: String): BtProtocolEvent.TimeSyncOk? {
+        val body = line.removePrefix("TIME_OK:").trim()
+        val sep = body.indexOf(':')
+        if (sep <= 0) return null
+        val epoch = body.substring(0, sep).trim().toLongOrNull() ?: return null
+        val tz = body.substring(sep + 1).trim()
+        if (tz.isEmpty()) return null
+        return BtProtocolEvent.TimeSyncOk(epoch = epoch, timezoneLabel = tz)
     }
 }
 

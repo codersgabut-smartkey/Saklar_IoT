@@ -44,12 +44,14 @@ jobs:
           fi
 
           KEYSTORE_FILE="${GITHUB_WORKSPACE}/my-upload-key.jks"
+          USING_EPHEMERAL="false"
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
             printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
             STORE_PASS="$SECRET_STORE_PASSWORD"
             KEY_PASS="$SECRET_KEY_PASSWORD"
             echo "Using repository upload keystore from GitHub Secrets."
           else
+            USING_EPHEMERAL="true"
             EPHEMERAL_PASS="$(openssl rand -hex 16)"
             echo "::add-mask::${EPHEMERAL_PASS}"
             keytool -genkeypair -v \
@@ -64,13 +66,14 @@ jobs:
               -dname "CN=Sarama Techno, OU=SmartSwitch, O=Sarama Techno, L=ID, ST=ID, C=ID"
             STORE_PASS="$EPHEMERAL_PASS"
             KEY_PASS="$EPHEMERAL_PASS"
-            echo "Generated temporary release signing keystore for CI APK build."
+            echo "Generated temporary release signing keystore for CI APK build (GitHub Release publish will be skipped)."
           fi
 
           {
             echo "KEYSTORE_PATH=${KEYSTORE_FILE}"
             echo "STORE_PASSWORD=${STORE_PASS}"
             echo "KEY_PASSWORD=${KEY_PASS}"
+            echo "USING_EPHEMERAL_KEYSTORE=${USING_EPHEMERAL}"
           } >> "$GITHUB_ENV"
 
       - name: Run unit tests
@@ -95,6 +98,7 @@ jobs:
           retention-days: 30
 
       - name: Publish Direct Download on GitHub Releases
+        if: env.USING_EPHEMERAL_KEYSTORE != 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

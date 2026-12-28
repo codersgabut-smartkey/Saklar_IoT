@@ -18,13 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
-import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.SettingsBluetooth
@@ -34,7 +32,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +53,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import id.sarama.smartiot.data.BluetoothRelayManager
 import id.sarama.smartiot.model.BluetoothDeviceInfo
 import id.sarama.smartiot.model.BluetoothTransportType
 import id.sarama.smartiot.model.ConnectionState
@@ -78,25 +74,8 @@ fun BluetoothScannerSheetContent(
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val isConnected = state.btConnectionState is ConnectionState.Connected
-    val connectingDetail = (state.btConnectionState as? ConnectionState.Connecting)?.detail
-    val connectedDetail = (state.btConnectionState as? ConnectionState.Connected)?.detail
-
     var showAllBtDevices by rememberSaveable { mutableStateOf(false) }
-    val profileNameByAddress = state.devices
-        .filter { it.btAddress.isNotBlank() }
-        .associate { it.btAddress.lowercase() to it.name }
-    val knownProfileAddresses = profileNameByAddress.keys
-
-    val nearbyOnly = state.discoveredDevices.filterNot { found ->
-        state.pairedDevices.any { paired -> paired.address.equals(found.address, ignoreCase = true) }
-    }
-    val visibleNearby = nearbyOnly.filter {
-        BluetoothRelayManager.shouldDisplayDevice(it, showAllBtDevices, knownProfileAddresses)
-    }
-    val visiblePaired = state.pairedDevices.filter {
-        BluetoothRelayManager.shouldDisplayDevice(it, showAllBtDevices, knownProfileAddresses)
-    }
-    val hiddenCount = (nearbyOnly.size - visibleNearby.size) + (state.pairedDevices.size - visiblePaired.size)
+    val filtered = rememberFilteredBluetoothDevices(state, showAllBtDevices)
 
     Column(
         modifier = modifier
@@ -262,14 +241,14 @@ fun BluetoothScannerSheetContent(
 
         when {
             !state.isBluetoothSupported -> {
-                ScannerNoticeCard(
+                BluetoothNoticeCard(
                     title = "Bluetooth Tidak Didukung",
                     body = "Perangkat ini tidak memiliki modul Bluetooth. Gunakan jalur Blynk (Internet) dari bilah atas."
                 )
             }
 
             !state.hasBtPermission || !state.hasBtScanPermission -> {
-                ScannerNoticeCard(
+                BluetoothNoticeCard(
                     title = "Izin Bluetooth Diperlukan",
                     body = "Berikan izin Bluetooth untuk memindai dan menghubungkan perangkat ${FirmwareSpec.DEVICE_HOSTNAME}.",
                     actionLabel = "Izinkan Sekarang",
@@ -279,7 +258,7 @@ fun BluetoothScannerSheetContent(
             }
 
             !state.isBluetoothEnabled -> {
-                ScannerNoticeCard(
+                BluetoothNoticeCard(
                     title = "Bluetooth Ponsel Nonaktif",
                     body = "Aktifkan Bluetooth pada ponsel Anda untuk memindai ${FirmwareSpec.DEVICE_HOSTNAME} (PIN ${FirmwareSpec.BT_DEFAULT_PIN}).",
                     actionLabel = "Aktifkan Bluetooth",
@@ -296,31 +275,12 @@ fun BluetoothScannerSheetContent(
             }
 
             else -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = if (!showAllBtDevices) {
-                            "Khusus Sarama" + if (hiddenCount > 0) " • $hiddenCount lain disembunyikan" else ""
-                        } else {
-                            "Menampilkan semua perangkat"
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = cs.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    FilterChip(
-                        selected = showAllBtDevices,
-                        onClick = { showAllBtDevices = !showAllBtDevices },
-                        label = { Text("Tampilkan semua", maxLines = 1) },
-                        modifier = Modifier.testTag("sheet_bt_filter_all_chip")
-                    )
-                }
+                BluetoothFilterBar(
+                    showAllBtDevices = showAllBtDevices,
+                    hiddenCount = filtered.hiddenCount,
+                    onToggleShowAll = { showAllBtDevices = !showAllBtDevices },
+                    chipTestTag = "sheet_bt_filter_all_chip"
+                )
 
                 LazyColumn(
                     modifier = Modifier
@@ -328,83 +288,26 @@ fun BluetoothScannerSheetContent(
                         .heightIn(max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (visibleNearby.isNotEmpty()) {
-                        item(key = "hdr_nearby") {
-                            Text(
-                                text = "DITEMUKAN DI SEKITAR (${visibleNearby.size})",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = cs.primary,
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
-                        }
-                        items(visibleNearby, key = { "nearby_${it.address}" }) { device ->
-                            val isActiveDevice = isConnected && (
-                                (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
-                                    (state.lastBtAddress.isBlank() && connectedDetail == device.name)
-                                )
-                            val isConnectingThisDevice = connectingDetail != null && (
-                                connectingDetail == device.name ||
-                                    connectingDetail.equals(device.address, ignoreCase = true)
-                                )
-                            BluetoothDeviceCardRow(
-                                device = device,
-                                isConnectingThisDevice = isConnectingThisDevice,
-                                isConnectedHere = isActiveDevice,
-                                onConnect = { onConnectBt(device) },
-                                tagPrefix = "sheet_nearby",
-                                profileLabel = profileNameByAddress[device.address.lowercase()]
-                            )
-                        }
-                    }
+                    bluetoothDeviceSections(
+                        state = state,
+                        filtered = filtered,
+                        nearbyTagPrefix = "sheet_nearby",
+                        pairedTagPrefix = "sheet_paired",
+                        onConnectBt = onConnectBt
+                    )
 
-                    if (visiblePaired.isNotEmpty()) {
-                        item(key = "hdr_paired") {
-                            Text(
-                                text = "SUDAH DIPASANGKAN (${visiblePaired.size})",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = cs.onSurfaceVariant,
-                                modifier = Modifier.padding(top = if (visibleNearby.isNotEmpty()) 4.dp else 2.dp)
-                            )
-                        }
-                        items(visiblePaired, key = { "paired_${it.address}" }) { device ->
-                            val liveMatch = state.discoveredDevices.firstOrNull {
-                                it.address.equals(device.address, ignoreCase = true)
-                            }
-                            val isActiveDevice = isConnected && (
-                                (state.lastBtAddress.isNotBlank() && device.address.equals(state.lastBtAddress, ignoreCase = true)) ||
-                                    (state.lastBtAddress.isBlank() && connectedDetail == device.name)
-                                )
-                            val isConnectingThisDevice = connectingDetail != null && (
-                                connectingDetail == device.name ||
-                                    connectingDetail.equals(device.address, ignoreCase = true)
-                                )
-                            BluetoothDeviceCardRow(
-                                device = if (liveMatch != null) {
-                                    device.copy(rssi = liveMatch.rssi, transportType = liveMatch.transportType)
-                                } else {
-                                    device
-                                },
-                                isConnectingThisDevice = isConnectingThisDevice,
-                                isConnectedHere = isActiveDevice,
-                                onConnect = { onConnectBt(device) },
-                                tagPrefix = "sheet_paired",
-                                profileLabel = profileNameByAddress[device.address.lowercase()]
-                            )
-                        }
-                    }
-
-                    if (visibleNearby.isEmpty() && visiblePaired.isEmpty()) {
+                    if (filtered.visibleNearby.isEmpty() && filtered.visiblePaired.isEmpty()) {
                         item(key = "empty_devices") {
-                            if (!showAllBtDevices && hiddenCount > 0) {
-                                ScannerNoticeCard(
+                            if (!showAllBtDevices && filtered.hiddenCount > 0) {
+                                BluetoothNoticeCard(
                                     title = "Belum Ada Modul Sarama",
-                                    body = "$hiddenCount perangkat Bluetooth lain disembunyikan. Pastikan modul ${FirmwareSpec.DEVICE_HOSTNAME} menyala, atau tampilkan semua perangkat.",
+                                    body = "${filtered.hiddenCount} perangkat Bluetooth lain disembunyikan. Pastikan modul ${FirmwareSpec.DEVICE_HOSTNAME} menyala, atau tampilkan semua perangkat.",
                                     actionLabel = "Tampilkan Semua Perangkat",
                                     actionTag = "sheet_bt_show_all_empty_button",
                                     onAction = { showAllBtDevices = true }
                                 )
                             } else {
-                                ScannerNoticeCard(
+                                BluetoothNoticeCard(
                                     title = if (state.isBtScanning) "Memindai Perangkat Sekitar…" else "Belum Ada Perangkat Ditemukan",
                                     body = "Tekan \"Pindai Perangkat\" dan pastikan perangkat (${FirmwareSpec.DEVICE_HOSTNAME}, PIN ${FirmwareSpec.BT_DEFAULT_PIN}) menyala."
                                 )
@@ -590,58 +493,6 @@ internal fun BluetoothDeviceCardRow(
                         text = if (isConnectedHere) "Terhubung" else "Hubungkan",
                         maxLines = 1
                     )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScannerNoticeCard(
-    title: String,
-    body: String,
-    actionLabel: String? = null,
-    actionTag: String? = null,
-    onAction: (() -> Unit)? = null
-) {
-    val cs = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = cs.surfaceContainer,
-        border = BorderStroke(1.dp, cs.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.BluetoothDisabled,
-                contentDescription = null,
-                tint = cs.onSurfaceVariant,
-                modifier = Modifier.size(28.dp)
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = cs.onSurface
-            )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodySmall,
-                color = cs.onSurfaceVariant
-            )
-            if (actionLabel != null && onAction != null) {
-                Button(
-                    onClick = onAction,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .let { m -> if (actionTag != null) m.testTag(actionTag) else m }
-                ) {
-                    Text(actionLabel)
                 }
             }
         }

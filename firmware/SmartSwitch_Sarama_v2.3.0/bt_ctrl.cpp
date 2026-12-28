@@ -2,148 +2,267 @@
 #include "relay_ctrl.h"
 #include "schedule_ctrl.h"
 #include "net_blynk.h"
+#include "http_ota.h"
 #include <WiFi.h>
-#include <BluetoothSerial.h>
-#if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
-#include <esp_bt.h>
-#include <esp_gap_bt_api.h>
-#include <esp_spp_api.h>
-#endif
+#include <NimBLEDevice.h>
 
-static BluetoothSerial SerialBT;
-static bool btReady = false;
+// Nordic UART Service (NUS) — 100% kompatibel dengan BleSerialClient.kt di aplikasi Android
+static const char* NUS_SERVICE_UUID  = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+static const char* NUS_RX_CHAR_UUID  = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"; // Android write -> ESP32
+static const char* NUS_TX_CHAR_UUID  = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"; // ESP32 notify -> Android
 
-#if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
-static void onSppEvent(esp_spp_cb_event_t event, esp_spp_cb_param_t *param) {
-  (void)param;
-  if (event == ESP_SPP_CLOSE_EVT && !SerialBT.hasClient()) {
-    // Segera aktifkan kembali mode discoverable & connectable setelah sesi putus
-    esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
+static NimBLEServer* bleServer = nullptr;
+static NimBLECharacteristic* bleTxChar = nullptr;
+static bool bleReady = false;
+static volatile bool bleConnected = false;
+static volatile bool bleRestartAdv = false;
+static volatile uint16_t blePeerMtu = 23;
+
+// Lock-free SPSC ring buffer antara callback NimBLE (Core 0) dan loop() (Core 1)
+static SpscByteRingBuffer<256> rxRing;
+
+class NusServerCallbacks : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* pServer) override {
+    (void)pServer;
+    blePeerMtu = 23;
+    bleConnected = true;
+  }
+
+  void onMTUChange(uint16_t MTU, ble_gap_conn_desc* desc) override {
+    (void)desc;
+    if (MTU >= 23 && MTU <= 517) {
+      blePeerMtu = MTU;
+    }
+  }
+
+  void onDisconnect(NimBLEServer* pServer) override {
+    (void)pServer;
+    bleConnected = false;
+    blePeerMtu = 23;
+    bleRestartAdv = true;
+  }
+};
+
+class NusRxCallbacks : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* pCharacteristic) override {
+    std::string val = pCharacteristic->getValue();
+    if (!val.empty()) {
+      rxRing.pushBlock(reinterpret_cast<const uint8_t*>(val.data()), val.size());
+    }
+  }
+};
+
+static NusServerCallbacks serverCallbacks;
+static NusRxCallbacks rxCallbacks;
+
+static void notifyRawBytes(const char* data, size_t len) {
+  if (!bleReady || !bleConnected || bleTxChar == nullptr || !data || len == 0) return;
+  // Sesuaikan ukuran chunk dengan ATT MTU peer aktual (default 23 -> payload 20 byte)
+  uint16_t peerMtu = blePeerMtu;
+  size_t maxChunk = (peerMtu > 23U) ? (size_t)(peerMtu - 3U) : 20U;
+  if (maxChunk < 20U) maxChunk = 20U;
+  if (maxChunk > 125U) maxChunk = 125U;
+  size_t offset = 0;
+  while (offset < len) {
+    size_t chunk = ((len - offset) > maxChunk) ? maxChunk : (len - offset);
+    bleTxChar->setValue(reinterpret_cast<const uint8_t*>(data + offset), chunk);
+    bleTxChar->notify();
+    offset += chunk;
   }
 }
-#endif
+
+bool isBtReady() {
+  return bleReady;
+}
 
 bool isBtClientConnected() {
-  return btReady && SerialBT.hasClient();
+  return bleReady && bleConnected;
 }
 
 void startBT(const char* pin) {
-  if (strcmp(pin, DEFAULT_BT_PIN) == 0) {
-    Serial.println("[WARN] BT PIN masih default. Set NVS key \"bt_pin\" unik per unit untuk produksi.");
+  const char* uniqueName = getUniqueHostname();
+
+  NimBLEDevice::init(uniqueName);
+  NimBLEDevice::setPower(ESP_PWR_LVL_P9);
+  NimBLEDevice::setMTU(128);
+
+  // Opsional passkey keamanan jika NVS "bt_pin" diisi 6 digit khusus produksi (non-default)
+  if (pin != nullptr && strcmp(pin, DEFAULT_BT_PIN) != 0 && strlen(pin) >= 6) {
+    uint32_t passkey = (uint32_t)strtoul(pin, nullptr, 10) % 1000000UL;
+    NimBLEDevice::setSecurityAuth(true, true, true);
+    NimBLEDevice::setSecurityPasskey(passkey);
+    NimBLEDevice::setSecurityIOCap(BLE_HS_IO_DISPLAY_ONLY);
+  } else {
+    NimBLEDevice::setSecurityAuth(false, false, false);
+    if (pin != nullptr && strcmp(pin, DEFAULT_BT_PIN) == 0) {
+      Serial.println("[WARN] BT PIN masih default. Set NVS key \"bt_pin\" 6 digit unik untuk produksi.");
+    }
   }
 
-  String uniqueName = getUniqueHostname();
-#if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
-  SerialBT.register_callback(onSppEvent);
-#endif
-  btReady = static_cast<bool>(SerialBT.begin(uniqueName.c_str()));
-  if (btReady) {
-#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR == 3
-    SerialBT.setPin(pin, strlen(pin));
-#else
-    SerialBT.setPin(pin);
-#endif
-#if defined(CONFIG_BT_ENABLED) && defined(CONFIG_BLUEDROID_ENABLED)
-    esp_bredr_tx_power_set(ESP_PWR_LVL_P3, ESP_PWR_LVL_P9);
-    esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
-#endif
-    Serial.printf("Bluetooth Classic AKTIF: %s | Free Heap: %u bytes\n",
-                  uniqueName.c_str(), ESP.getFreeHeap());
-  } else {
-    Serial.printf("ERROR: Bluetooth Classic GAGAL start! Free Heap: %u bytes\n",
-                  ESP.getFreeHeap());
-  }
+  bleServer = NimBLEDevice::createServer();
+  bleServer->setCallbacks(&serverCallbacks);
+
+  NimBLEService* service = bleServer->createService(NUS_SERVICE_UUID);
+  bleTxChar = service->createCharacteristic(NUS_TX_CHAR_UUID, NIMBLE_PROPERTY::NOTIFY);
+
+  NimBLECharacteristic* rxChar = service->createCharacteristic(
+    NUS_RX_CHAR_UUID,
+    NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR
+  );
+  rxChar->setCallbacks(&rxCallbacks);
+
+  service->start();
+
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->addServiceUUID(NUS_SERVICE_UUID);
+  adv->setScanResponse(true);
+  adv->start();
+
+  bleReady = true;
+  Serial.printf("NimBLE GATT NUS AKTIF: %s | Free Heap: %u bytes\n",
+                uniqueName, ESP.getFreeHeap());
 }
 
 void sendBtStatus(uint8_t i) {
-  if (btReady && SerialBT.hasClient() && i < RELAY_COUNT) {
-    SerialBT.printf("S,%d,%d\n", i, relayState[i] ? 1 : 0);
+  if (!isBtClientConnected() || i >= RELAY_COUNT) return;
+  char line[16];
+  int len = snprintf(line, sizeof(line), "S,%u,%u\n", (unsigned)i, relayState[i] ? 1U : 0U);
+  if (len > 0) {
+    notifyRawBytes(line, (size_t)len);
   }
 }
 
 void sendBtLine(const char* line) {
-  if (btReady && SerialBT.hasClient()) {
-    SerialBT.println(line);
+  if (!isBtClientConnected() || !line) return;
+  char buf[160];
+  int len = snprintf(buf, sizeof(buf), "%s\n", line);
+  if (len > 0) {
+    size_t actual = ((size_t)len < sizeof(buf)) ? (size_t)len : (sizeof(buf) - 1);
+    notifyRawBytes(buf, actual);
   }
 }
 
 void sendBtLineFlush(const char* line) {
-  if (btReady && SerialBT.hasClient()) {
-    SerialBT.println(line);
-    SerialBT.flush();
-  }
+  sendBtLine(line);
+}
+
+static void sendBtDiagnostics() {
+  char line[160];
+  int rssi = wifiConnectedFlag ? (int)WiFi.RSSI() : 0;
+  snprintf(
+    line, sizeof(line),
+    "DIAG:heap=%u,min=%u,max=%u,rssi=%d,up=%lu,rst=%s,time=%u,blynk=%u,otaVer=%u",
+    (unsigned)ESP.getFreeHeap(),
+    (unsigned)ESP.getMinFreeHeap(),
+    (unsigned)ESP.getMaxAllocHeap(),
+    rssi,
+    (unsigned long)(millis() / 1000UL),
+    getResetReasonStr(),
+    isDeviceTimeValid() ? 1U : 0U,
+    isBlynkConnected() ? 1U : 0U,
+    isOtaPendingVerify() ? 1U : 0U
+  );
+  sendBtLine(line);
 }
 
 void readBT() {
-  if (systemState != STATE_NORMAL || !btReady || otaActive) return;
+  if (systemState != STATE_NORMAL || !bleReady || otaActive) return;
+
+  if (bleRestartAdv) {
+    bleRestartAdv = false;
+    if (!bleConnected) {
+      NimBLEDevice::startAdvertising();
+    }
+  }
 
   static bool readingTimeLine = false;
+  static uint32_t timeLineStartMs = 0;
   static char timeBuf[32];
   static uint8_t timeLen = 0;
 
-  while (SerialBT.available()) {
-    char c = SerialBT.read();
+  if (readingTimeLine && (!bleConnected || (millis() - timeLineStartMs) >= BT_TIME_FRAME_TIMEOUT_MS)) {
+    readingTimeLine = false;
+    timeLen = 0;
+  }
+
+  uint8_t processed = 0;
+  char c = 0;
+  while (processed < BT_MAX_BYTES_PER_LOOP && rxRing.pop(c)) {
+    processed++;
 
     if (readingTimeLine) {
       if (c == '\n' || c == '\r') {
         timeBuf[timeLen] = '\0';
         readingTimeLine = false;
         timeLen = 0;
+
         const char* numPtr = (timeBuf[0] == ':') ? (timeBuf + 1) : timeBuf;
         char* endPtr = nullptr;
         uint32_t epoch = (uint32_t)strtoul(numPtr, &endPtr, 10);
-        if (endPtr != nullptr && *endPtr == ':') {
+        bool formatValid = (endPtr != numPtr);
+        if (formatValid && *endPtr == ':') {
           char* tzEnd = nullptr;
           long tzVal = strtol(endPtr + 1, &tzEnd, 10);
-          if (tzEnd != (endPtr + 1) && tzVal >= MIN_TZ_OFFSET_MIN && tzVal <= MAX_TZ_OFFSET_MIN) {
+          if (tzEnd != (endPtr + 1) && *tzEnd == '\0' &&
+              tzVal >= MIN_TZ_OFFSET_MIN && tzVal <= MAX_TZ_OFFSET_MIN) {
             setDeviceTimezoneOffsetMin((int16_t)tzVal, true);
+          } else {
+            formatValid = false;
           }
+        } else if (formatValid && *endPtr != '\0') {
+          formatValid = false;
         }
-        if (setDeviceEpoch(epoch)) {
-          if (SerialBT.hasClient()) {
-            SerialBT.printf("TIME_OK:%u:%s\n", epoch, getDeviceTimezoneLabel().c_str());
-          }
-        } else if (SerialBT.hasClient()) {
-          SerialBT.println("TIME_ERR:invalid_epoch");
+
+        if (formatValid && setDeviceEpoch(epoch)) {
+          char okLine[48];
+          snprintf(okLine, sizeof(okLine), "TIME_OK:%u:%s", epoch, getDeviceTimezoneLabel());
+          sendBtLine(okLine);
+        } else {
+          sendBtLine("TIME_ERR:invalid_epoch");
         }
-      } else if (timeLen < sizeof(timeBuf) - 1 && (c == ':' || c == '-' || (c >= '0' && c <= '9'))) {
+        continue;
+      }
+
+      if (timeLen < sizeof(timeBuf) - 1 && (c == ':' || c == '-' || (c >= '0' && c <= '9'))) {
         timeBuf[timeLen++] = c;
         continue;
-      } else {
-        // Corrupted/interrupted T-frame: exit time mode and re-process `c` as a normal command
-        readingTimeLine = false;
-        timeLen = 0;
       }
-      if (readingTimeLine || c == '\n' || c == '\r') {
-        continue;
-      }
+
+      readingTimeLine = false;
+      timeLen = 0;
     }
 
     if (c == 'T') {
       readingTimeLine = true;
+      timeLineStartMs = millis();
       timeLen = 0;
     } else if (c == 'R') {
       for (uint8_t i = 0; i < RELAY_COUNT; i++) {
         sendBtStatus(i);
       }
     } else if (c == 'M') {
-      if (SerialBT.hasClient()) {
-        SerialBT.print("MENU_FW:");
-        SerialBT.println(FW_VERSION);
-      }
+      char fwLine[32];
+      snprintf(fwLine, sizeof(fwLine), "MENU_FW:%s", FW_VERSION);
+      sendBtLine(fwLine);
     } else if (c == 'I') {
-      if (SerialBT.hasClient()) {
-        SerialBT.print("IP:");
-        SerialBT.println(wifiConnectedFlag ? WiFi.localIP().toString() : "0.0.0.0");
+      char ipLine[28];
+      if (wifiConnectedFlag) {
+        IPAddress ip = WiFi.localIP();
+        snprintf(ipLine, sizeof(ipLine), "IP:%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+      } else {
+        strlcpy(ipLine, "IP:0.0.0.0", sizeof(ipLine));
       }
+      sendBtLine(ipLine);
+    } else if (c == '?') {
+      sendBtDiagnostics();
     } else if (c == 'Z') {
       setAllRelay(true);
     } else if (c == 'z') {
       setAllRelay(false);
     } else if (c >= 'A' && c <= 'H') {
-      setRelay((uint8_t)(c - 'A'), true);
+      setRelayState((uint8_t)(c - 'A'), true, SRC_BT);
     } else if (c >= 'a' && c <= 'h') {
-      setRelay((uint8_t)(c - 'a'), false);
+      setRelayState((uint8_t)(c - 'a'), false, SRC_BT);
     } else if (c == 'X') {
       requestReboot("BLUETOOTH");
     } else if (c == 'W') {

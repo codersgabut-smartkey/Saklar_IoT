@@ -26,6 +26,15 @@ object TokenCrypto {
     private const val GCM_TAG_LENGTH_BITS = 128
     private const val PREFIX = "enc:v1:"
 
+    @Volatile
+    private var decryptFailureFlag = false
+
+    fun consumeDecryptFailure(): Boolean {
+        val failed = decryptFailureFlag
+        decryptFailureFlag = false
+        return failed
+    }
+
     fun isEncrypted(value: String): Boolean = value.startsWith(PREFIX)
 
     fun encrypt(plaintext: String): String {
@@ -46,8 +55,9 @@ object TokenCrypto {
             System.arraycopy(ciphertext, 0, combined, 1 + iv.size, ciphertext.size)
 
             PREFIX + Base64.encodeToString(combined, Base64.NO_WRAP)
-        }.getOrElse {
+        }.getOrElse { err ->
             // Fallback only if Keystore is unavailable (e.g. headless unit tests)
+            logWarning("Enkripsi Android Keystore gagal; menggunakan fallback sementara", err)
             clean
         }
     }
@@ -59,9 +69,15 @@ object TokenCrypto {
         return runCatching {
             val payloadB64 = stored.removePrefix(PREFIX)
             val combined = Base64.decode(payloadB64, Base64.NO_WRAP)
-            if (combined.size < 2) return ""
+            if (combined.size < 2) {
+                decryptFailureFlag = true
+                return ""
+            }
             val ivLen = combined[0].toInt() and 0xFF
-            if (ivLen <= 0 || combined.size <= 1 + ivLen) return ""
+            if (ivLen <= 0 || combined.size <= 1 + ivLen) {
+                decryptFailureFlag = true
+                return ""
+            }
 
             val iv = combined.copyOfRange(1, 1 + ivLen)
             val ciphertext = combined.copyOfRange(1 + ivLen, combined.size)
@@ -70,8 +86,16 @@ object TokenCrypto {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
             String(cipher.doFinal(ciphertext), Charsets.UTF_8)
-        }.getOrElse {
+        }.getOrElse { err ->
+            decryptFailureFlag = true
+            logWarning("Dekripsi token gagal (kunci Keystore berubah atau data rusak); silakan masukkan token ulang", err)
             ""
+        }
+    }
+
+    private fun logWarning(message: String, throwable: Throwable) {
+        runCatching {
+            android.util.Log.w("TokenCrypto", message, throwable)
         }
     }
 

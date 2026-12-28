@@ -70,6 +70,7 @@ import id.sarama.smartiot.model.ControlMode
 import id.sarama.smartiot.model.FirmwareSpec
 import id.sarama.smartiot.model.ThemeMode
 import id.sarama.smartiot.ui.components.OemMonoBadge
+import id.sarama.smartiot.ui.components.OemSectionHeader
 import id.sarama.smartiot.ui.components.TwoStepSystemActionDialog
 import id.sarama.smartiot.ui.components.tactilePressScale
 import id.sarama.smartiot.ui.theme.ArchCanvasBg
@@ -176,7 +177,7 @@ internal fun SystemAndThemeLayer(
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
-                                text = FirmwareSpec.DEVICE_HOSTNAME,
+                                text = state.activeDeviceName,
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = cs.onSurface,
                                 maxLines = 1,
@@ -213,7 +214,7 @@ internal fun SystemAndThemeLayer(
             }
         }
 
-        SettingsGroupHeader(
+        OemSectionHeader(
             icon = Icons.Rounded.Palette,
             title = "Tema Tampilan",
             accent = cs.primary
@@ -233,7 +234,7 @@ internal fun SystemAndThemeLayer(
             }
         }
 
-        SettingsGroupHeader(
+        OemSectionHeader(
             icon = Icons.Rounded.AutoAwesome,
             title = "Gaya Visual",
             accent = cs.primary
@@ -264,7 +265,7 @@ internal fun SystemAndThemeLayer(
             }
         }
 
-        SettingsGroupHeader(
+        OemSectionHeader(
             icon = Icons.Rounded.Security,
             title = "Kontrol Perangkat",
             accent = cs.tertiary
@@ -362,7 +363,7 @@ internal fun SystemAndThemeLayer(
             }
         }
 
-        SettingsGroupHeader(
+        OemSectionHeader(
             icon = Icons.Rounded.Info,
             title = "Info Perangkat",
             accent = cs.secondary
@@ -447,32 +448,6 @@ internal fun SystemAndThemeLayer(
                 onWifiSetupRequest()
             },
             onDismiss = { showWifiSetupConfirm = false }
-        )
-    }
-}
-
-@Composable
-private fun SettingsGroupHeader(
-    icon: ImageVector,
-    title: String,
-    accent: Color
-) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(16.dp)
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = cs.onSurface
         )
     }
 }

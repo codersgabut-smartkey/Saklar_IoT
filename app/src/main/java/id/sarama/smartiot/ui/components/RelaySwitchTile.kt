@@ -197,16 +197,35 @@ fun RelaySwitchTile(
     )
     val interactionSource = remember { MutableInteractionSource() }
 
-    val pendingPulse = rememberInfiniteTransition(label = "tile_pending_${channel.index}")
-    val pendingAlpha by pendingPulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(480, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "tile_pending_alpha_${channel.index}"
-    )
+    val pendingAlpha = if (isPending) {
+        val pendingPulse = rememberInfiniteTransition(label = "tile_pending_${channel.index}")
+        val animated by pendingPulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(480, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "tile_pending_alpha_${channel.index}"
+        )
+        animated
+    } else {
+        1f
+    }
+
+    val orbitShaderCache = remember(channelAccent, isDark) {
+        OrbitShaderCache(
+            colors = intArrayOf(
+                Color.Transparent.toArgb(),
+                Color.Transparent.toArgb(),
+                channelAccent.copy(alpha = 0.45f).toArgb(),
+                channelAccent.copy(alpha = 0.95f).toArgb(),
+                Color.White.copy(alpha = if (isDark) 0.85f else 0.65f).toArgb(),
+                Color.Transparent.toArgb()
+            ),
+            stops = floatArrayOf(0.0f, 0.56f, 0.76f, 0.90f, 0.96f, 1.0f)
+        )
+    }
 
     val borderColor by animateColorAsState(
         targetValue = when {
@@ -401,24 +420,13 @@ fun RelaySwitchTile(
                     }
                     val strokePx = if (isHudStyle) 2.dp.toPx() else 1.7.dp.toPx()
                     val halfStroke = strokePx / 2f
-                    val cx = size.width / 2f
-                    val cy = size.height / 2f
-                    val sweepColors = intArrayOf(
-                        Color.Transparent.toArgb(),
-                        Color.Transparent.toArgb(),
-                        channelAccent.copy(alpha = 0.45f).toArgb(),
-                        channelAccent.copy(alpha = 0.95f).toArgb(),
-                        Color.White.copy(alpha = if (isDark) 0.85f else 0.65f).toArgb(),
-                        Color.Transparent.toArgb()
+                    val brush = orbitShaderCache.rotatedBrush(
+                        cx = size.width / 2f,
+                        cy = size.height / 2f,
+                        degrees = staggeredOrbitDeg
                     )
-                    val sweepStops = floatArrayOf(0.0f, 0.56f, 0.76f, 0.90f, 0.96f, 1.0f)
-                    val shader = android.graphics.SweepGradient(cx, cy, sweepColors, sweepStops).apply {
-                        val matrix = android.graphics.Matrix()
-                        matrix.setRotate(staggeredOrbitDeg, cx, cy)
-                        setLocalMatrix(matrix)
-                    }
                     drawRoundRect(
-                        brush = ShaderBrush(shader),
+                        brush = brush,
                         topLeft = Offset(halfStroke, halfStroke),
                         size = Size(size.width - strokePx, size.height - strokePx),
                         cornerRadius = CornerRadius(cornerPx, cornerPx),
@@ -826,5 +834,32 @@ private fun HardwareRockerIndicator(
                     )
             )
         }
+    }
+}
+
+private class OrbitShaderCache(
+    private val colors: IntArray,
+    private val stops: FloatArray
+) {
+    private val matrix = android.graphics.Matrix()
+    private var cachedCx = Float.NaN
+    private var cachedCy = Float.NaN
+    private var cachedShader: android.graphics.SweepGradient? = null
+    private var cachedBrush: ShaderBrush? = null
+
+    fun rotatedBrush(cx: Float, cy: Float, degrees: Float): ShaderBrush {
+        val shader = if (cachedShader == null || cachedCx != cx || cachedCy != cy) {
+            cachedCx = cx
+            cachedCy = cy
+            android.graphics.SweepGradient(cx, cy, colors, stops).also {
+                cachedShader = it
+                cachedBrush = ShaderBrush(it)
+            }
+        } else {
+            cachedShader!!
+        }
+        matrix.setRotate(degrees, cx, cy)
+        shader.setLocalMatrix(matrix)
+        return cachedBrush!!
     }
 }

@@ -44,7 +44,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,7 +77,6 @@ import id.sarama.smartiot.ui.theme.JetBrainsMonoFontFamily
 import id.sarama.smartiot.ui.theme.LocalOemPalette
 import id.sarama.smartiot.viewmodel.SmartSwitchUiState
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,14 +109,12 @@ fun ControlDashboardScreen(
     val cs = MaterialTheme.colorScheme
     var showDeviceSwitcher by remember { mutableStateOf(false) }
     val isDark = LocalOemPalette.current.isDark
-    val scope = rememberCoroutineScope()
     val isBlynkMode = state.controlMode == ControlMode.CLOUD
     val accent = if (isBlynkMode) cs.secondary else cs.primary
     val onAccent = if (isBlynkMode) cs.onSecondary else cs.onPrimary
 
     var safetyLocked by rememberSaveable { mutableStateOf(true) }
     var lockHintHighlighted by remember { mutableStateOf(false) }
-    var pendingChannels by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
     var editingChannel by remember { mutableStateOf<RelayChannel?>(null) }
     var timerChannel by remember { mutableStateOf<RelayChannel?>(null) }
@@ -296,7 +292,7 @@ fun ControlDashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(gridGap)
                     ) {
                         rowChannels.forEach { channel ->
-                            val isPending = state.isSequencing || (channel.index in pendingChannels)
+                            val isPending = state.isSequencing || (channel.index in state.pendingRelayChannels)
                             RelaySwitchTile(
                                 channel = channel,
                                 timer = state.activeTimers[channel.index],
@@ -309,13 +305,6 @@ fun ControlDashboardScreen(
                                 activeOrbitDeg = activeOrbitDeg,
                                 onToggle = {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (state.isActiveTransportConnected) {
-                                        pendingChannels = pendingChannels + channel.index
-                                        scope.launch {
-                                            delay(450L)
-                                            pendingChannels = pendingChannels - channel.index
-                                        }
-                                    }
                                     onToggleRelay(channel.index)
                                 },
                                 onConfigure = { editingChannel = channel },
@@ -356,7 +345,11 @@ fun ControlDashboardScreen(
                             color = cs.secondary
                         )
                         Text(
-                            text = if (isBlynkMode) "BLYNK CLOUD" else "BLUETOOTH",
+                            text = when {
+                                isBlynkMode && state.lanControlActive -> "WI-FI LOKAL"
+                                isBlynkMode -> "BLYNK CLOUD"
+                                else -> "BLUETOOTH"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.SemiBold

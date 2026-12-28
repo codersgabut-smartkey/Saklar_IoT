@@ -37,6 +37,7 @@ object FirmwareSpec {
     const val BT_CMD_REBOOT = 'X'
     const val BT_CMD_WIFI_SETUP = 'W'
     const val BT_CMD_QUERY_IP = 'I'
+    const val BT_CMD_DIAGNOSTICS = '?'
     const val DEFAULT_OTA_HOST = "Sarama_IoT.local"
     const val GITHUB_OWNER = "codersgabut-smartkey"
     const val GITHUB_REPO = "Saklar_IoT"
@@ -236,12 +237,14 @@ data class DeviceProfile(
     val blynkToken: String = "",
     val btAddress: String = "",
     val btName: String = "",
+    val btTransportType: BluetoothTransportType? = null,
     val otaHost: String = FirmwareSpec.DEFAULT_OTA_HOST,
     val otaToken: String = "",
     val firmwareVersion: String = "",
     val channelConfigs: List<ChannelConfigProfile> = emptyList(),
     val scenesJson: String = "",
-    val dailySchedulesJson: String = ""
+    val dailySchedulesJson: String = "",
+    val offlineSchedulesSynced: Boolean = false
 )
 
 enum class ControlMode {
@@ -330,7 +333,14 @@ data class OtaDeviceInfo(
     val authRequired: Boolean = false,
     val serial: String = "",
     val powerMode: Int = 0,
-    val maxAllocHeap: Long = 0L
+    val maxAllocHeap: Long = 0L,
+    val minFreeHeap: Long = 0L,
+    val rssi: Int? = null,
+    val uptimeSec: Long = 0L,
+    val resetReason: String = "",
+    val otaPendingVerify: Boolean = false,
+    val bleActive: Boolean = false,
+    val blynkTls: Boolean = false
 ) {
     val isLowHeapForOta: Boolean
         get() = when {
@@ -361,6 +371,18 @@ sealed interface BtProtocolEvent {
     data class RelayUpdate(val index: Int, val isOn: Boolean) : BtProtocolEvent
     data class FirmwareVersion(val version: String) : BtProtocolEvent
     data class LocalIp(val ipAddress: String) : BtProtocolEvent
+    data class TimeSyncOk(val epoch: Long, val timezoneLabel: String) : BtProtocolEvent
+    data class Diagnostics(
+        val freeHeap: Long,
+        val minFreeHeap: Long,
+        val maxAllocHeap: Long,
+        val rssi: Int,
+        val uptimeSec: Long,
+        val resetReason: String,
+        val timeValid: Boolean,
+        val blynkConnected: Boolean,
+        val otaPendingVerify: Boolean
+    ) : BtProtocolEvent
     data object RebootArmed : BtProtocolEvent
     data object WifiSetupArmed : BtProtocolEvent
     data class RawMessage(val line: String) : BtProtocolEvent

@@ -87,19 +87,25 @@ fun ControlHeaderBar(
     val isConnecting = state.activeConnectionState is ConnectionState.Connecting ||
         state.isSyncing ||
         state.isBtScanning
-    val pulseTransition = rememberInfiniteTransition(label = "oem_hdr_pulse")
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.28f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "oem_hdr_alpha"
-    )
+    val pulseAlpha = if (isConnecting) {
+        val pulseTransition = rememberInfiniteTransition(label = "oem_hdr_pulse")
+        val animated by pulseTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.28f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "oem_hdr_alpha"
+        )
+        animated
+    } else {
+        1f
+    }
 
     val channelTag = when {
         isApActive -> "WI-FI"
+        isBlynk && state.lanControlActive -> "LAN"
         isBlynk -> "BLYNK"
         else -> "BT"
     }
@@ -108,7 +114,9 @@ fun ControlHeaderBar(
         isApActive -> Triple(cs.tertiary, "Jaringan ${FirmwareSpec.AP_SSID} aktif", false)
         else -> when (val conn = state.activeConnectionState) {
             is ConnectionState.Connected -> {
-                if (isBlynk && state.cloudHardwareOnline == false) {
+                if (isBlynk && state.lanControlActive) {
+                    Triple(cs.secondary, "Wi-Fi Lokal • ${state.otaHost}", false)
+                } else if (isBlynk && state.cloudHardwareOnline == false) {
                     Triple(cs.tertiary, "Layanan aktif • Alat belum tersambung", false)
                 } else if (isBlynk) {
                     Triple(cs.secondary, "Terhubung (Internet)", false)

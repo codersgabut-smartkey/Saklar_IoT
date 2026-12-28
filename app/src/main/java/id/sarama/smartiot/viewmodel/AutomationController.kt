@@ -55,11 +55,11 @@ internal class AutomationController(
             emitSnackbar("Hubungkan perangkat Bluetooth di menu Koneksi terlebih dahulu")
             return
         }
-        if (state.controlMode == ControlMode.CLOUD && state.blynkToken.isBlank()) {
+        if (state.controlMode == ControlMode.CLOUD && !state.lanControlActive && state.blynkToken.isBlank()) {
             emitSnackbar("Masukkan Kunci Akses Blynk di menu Koneksi terlebih dahulu")
             return
         }
-        if (state.controlMode == ControlMode.CLOUD && state.cloudHardwareOnline == false) {
+        if (state.controlMode == ControlMode.CLOUD && !state.lanControlActive && state.cloudHardwareOnline == false) {
             emitSnackbar("Perangkat di rumah sedang offline. Periksa listrik atau Wi-Fi alat.")
             return
         }
@@ -180,11 +180,7 @@ internal class AutomationController(
             val claimed = DailyScheduleAlarmScheduler.consumeChannelTimer(app, timer.deviceId, timer.channelIndex)
             if (!claimed) return@launch
 
-            val ok = if (uiState.value.activeDeviceId == timer.deviceId) {
-                sendSingleRelayCommand(timer.channelIndex, timer.targetOn)
-            } else {
-                sendRelayForDevice(timer.deviceId, timer.channelIndex, timer.targetOn)
-            }
+            val ok = sendTimerTargetRelay(timer)
             if (ok) {
                 appendLog(LogDirection.SYS, "PEWAKTU", "Pewaktu selesai: $channelName -> $actionWord")
                 emitSnackbar("Pewaktu selesai: $channelName diatur $actionWord")
@@ -194,6 +190,13 @@ internal class AutomationController(
             }
         }
     }
+
+    private suspend fun sendTimerTargetRelay(timer: PersistedChannelTimer): Boolean =
+        if (uiState.value.activeDeviceId == timer.deviceId) {
+            sendSingleRelayCommand(timer.channelIndex, timer.targetOn)
+        } else {
+            sendRelayForDevice(timer.deviceId, timer.channelIndex, timer.targetOn)
+        }
 
     fun cancelChannelTimer(
         channelIndex: Int,
@@ -245,11 +248,7 @@ internal class AutomationController(
             if (timer.triggerAtMillis <= now) {
                 if (DailyScheduleAlarmScheduler.consumeChannelTimer(app, timer.deviceId, timer.channelIndex)) {
                     scope.launch {
-                        val ok = if (uiState.value.activeDeviceId == timer.deviceId) {
-                            sendSingleRelayCommand(timer.channelIndex, timer.targetOn)
-                        } else {
-                            sendRelayForDevice(timer.deviceId, timer.channelIndex, timer.targetOn)
-                        }
+                        val ok = sendTimerTargetRelay(timer)
                         if (ok) {
                             appendLog(LogDirection.SYS, "PEWAKTU", "Pewaktu tertunda dieksekusi: $chName")
                         }
@@ -318,6 +317,7 @@ internal class AutomationController(
                 tzOffsetMin = tzOffsetMin
             )
             res.onSuccess { syncRes ->
+                settingsRepository.setOfflineSchedulesSynced(true)
                 val count = syncRes.syncedCount
                 val tzMatched = syncRes.deviceTimezoneOffsetMin == tzOffsetMin ||
                     (syncRes.deviceTimezoneLabel != null &&
@@ -350,6 +350,11 @@ internal class AutomationController(
                 val dayKey = DailyScheduleAlarmScheduler.buildDayKey(cal)
 
                 val activeDevId = uiState.value.activeDeviceId
+                val activeDevice = uiState.value.devices.firstOrNull { it.id == activeDevId }
+                if (activeDevice?.offlineSchedulesSynced == true) {
+                    delay(15_000L)
+                    continue
+                }
                 val due = uiState.value.dailySchedules.filter { s ->
                     val triggerKey = DailyScheduleAlarmScheduler.buildTriggerKey(activeDevId, s.id)
                     s.enabled &&

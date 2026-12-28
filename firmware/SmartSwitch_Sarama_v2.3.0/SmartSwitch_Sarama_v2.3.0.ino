@@ -1,7 +1,7 @@
 /******************************************************************************
  * PROJECT     : SMART SWITCH – ESP32 8-CHANNEL RELAY CONTROLLER (MODULAR)
  * AUTHOR      : Ahmad Nurdin
- * VERSION     : 2.3.11
+ * VERSION     : 2.3.12
  * YEAR        : 2026
  * COMPANY     : SARAMA TECHNO
  ******************************************************************************/
@@ -15,26 +15,31 @@
 #include "net_blynk.h"
 #include <esp_task_wdt.h>
 
-void logHealth() {
+WebServer httpServer(80);
+
+static void logHealth() {
   static uint32_t lastHeapLog = 0;
   uint32_t now = millis();
   if ((now - lastHeapLog) >= HEAP_LOG_INTERVAL_MS) {
     lastHeapLog = now;
-    Serial.printf("[HEALTH] Free Heap: %u bytes | WiFi: %s | Blynk: %s\n",
+    Serial.printf("[HEALTH] Free Heap: %u B (maxAlloc: %u B) | WiFi: %s | Blynk(TLS): %s | BLE: %s\n",
                   ESP.getFreeHeap(),
+                  ESP.getMaxAllocHeap(),
                   wifiConnectedFlag ? "OK" : "DOWN",
-                  isBlynkConnected() ? "OK" : "DOWN");
+                  isBlynkConnected() ? "OK" : "DOWN",
+                  isBtClientConnected() ? "CONN" : "ADV");
   }
 }
 
 void setup() {
   Serial.begin(115200);
   Serial.println("\n--- SMART SWITCH BY SARAMA TECHNO ---");
-  Serial.print("Firmware Version : ");
-  Serial.println(FW_VERSION);
+  Serial.printf("Firmware Version : %s (Reset: %s)\n", FW_VERSION, getResetReasonStr());
 
   pref.begin("sys", false);
   factoryPref.begin("factory", true); // Read-only pabrik: tahan Factory Reset
+  initDeviceIdentity();
+  initOtaRollbackGuard();
 
   pinMode(LED_STATUS, OUTPUT);
   pinMode(BOOT_PIN, INPUT_PULLUP);
@@ -67,6 +72,8 @@ void setup() {
 void loop() {
   esp_task_wdt_reset();
 
+  processPendingRestart();
+  processOtaRollbackGuard();
   readSwitch();
   processSeq();
   processRelayNvsSave();

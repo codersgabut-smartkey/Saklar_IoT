@@ -329,7 +329,7 @@ fun DailyScheduleDialog(
                 )
 
                 Text(
-                    text = "Jadwal dijalankan otomatis saat aplikasi aktif di ponsel dan terhubung ke alat.",
+                    text = "Jadwal dapat berjalan via Blynk atau disimpan langsung ke memori alat (Kirim ke Alat) agar tetap aktif tanpa internet.",
                     style = MaterialTheme.typography.labelSmall,
                     color = cs.onSurfaceVariant
                 )

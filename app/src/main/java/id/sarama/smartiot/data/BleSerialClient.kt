@@ -12,6 +12,7 @@ import android.content.Context
 import android.os.Build
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.UUID
 
@@ -30,6 +31,11 @@ class BleSerialClient(
 ) {
     companion object {
         private const val CONNECT_TIMEOUT_MS = 8_000L
+        private const val CCCD_TIMEOUT_MS = 2_000L
+        private const val MTU_TIMEOUT_MS = 1_500L
+        internal const val REQUESTED_MTU = 128
+        internal const val DEFAULT_MTU_PAYLOAD_BYTES = 20
+        internal const val MAX_MTU_PAYLOAD_BYTES = 180
         private val CCCD_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
         // Nordic UART Service (NUS)
@@ -40,9 +46,28 @@ class BleSerialClient(
         // Common BLE Serial (HM-10 / FFE0)
         private val FFE0_SERVICE_UUID: UUID = UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb")
         private val FFE1_CHAR_UUID: UUID = UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb")
+
+        internal fun computePayloadChunkSize(attMtu: Int): Int {
+            if (attMtu <= 23) return DEFAULT_MTU_PAYLOAD_BYTES
+            return (attMtu - 3).coerceIn(DEFAULT_MTU_PAYLOAD_BYTES, MAX_MTU_PAYLOAD_BYTES)
+        }
+
+        internal fun splitPayloadForMtu(payload: ByteArray, maxChunkBytes: Int): List<ByteArray> {
+            val safeChunk = maxChunkBytes.coerceAtLeast(DEFAULT_MTU_PAYLOAD_BYTES)
+            if (payload.size <= safeChunk) return listOf(payload)
+            val chunks = ArrayList<ByteArray>((payload.size + safeChunk - 1) / safeChunk)
+            var offset = 0
+            while (offset < payload.size) {
+                val end = minOf(offset + safeChunk, payload.size)
+                chunks.add(payload.copyOfRange(offset, end))
+                offset = end
+            }
+            return chunks
+        }
     }
 
     private val framer = BtStreamFramer()
+    private val writeLock = Any()
 
     @Volatile
     private var activeGatt: BluetoothGatt? = null
@@ -53,22 +78,29 @@ class BleSerialClient(
     @Volatile
     private var connected = false
 
+    @Volatile
+    private var negotiatedPayloadBytes = DEFAULT_MTU_PAYLOAD_BYTES
+
     val isConnected: Boolean
         get() = connected && activeGatt != null && txCharacteristic != null
 
     @SuppressLint("MissingPermission")
     suspend fun connect(device: BluetoothDevice): Result<Unit> {
         close()
-        val readySignal = CompletableDeferred<Result<Unit>>()
+        val servicesReady = CompletableDeferred<Result<Pair<BluetoothGatt, BluetoothGattCharacteristic?>>>()
+        val cccdReady = CompletableDeferred<Boolean>()
+        val mtuReady = CompletableDeferred<Int>()
 
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     val wasConnected = connected
                     connected = false
-                    if (!readySignal.isCompleted) {
-                        readySignal.complete(Result.failure(IOException("Koneksi BLE gagal (status $status)")))
+                    if (!servicesReady.isCompleted) {
+                        servicesReady.complete(Result.failure(IOException("Koneksi BLE gagal (status $status)")))
                     }
+                    if (!cccdReady.isCompleted) cccdReady.complete(false)
+                    if (!mtuReady.isCompleted) mtuReady.complete(DEFAULT_MTU_PAYLOAD_BYTES)
                     closeGattInternal(gatt)
                     if (wasConnected) onUnexpectedDisconnect()
                     return
@@ -77,8 +109,8 @@ class BleSerialClient(
                 when (newState) {
                     BluetoothProfile.STATE_CONNECTED -> {
                         if (!gatt.discoverServices()) {
-                            if (!readySignal.isCompleted) {
-                                readySignal.complete(Result.failure(IOException("Gagal menemukan layanan BLE Serial")))
+                            if (!servicesReady.isCompleted) {
+                                servicesReady.complete(Result.failure(IOException("Gagal menemukan layanan BLE Serial")))
                             }
                             closeGattInternal(gatt)
                         }
@@ -86,9 +118,11 @@ class BleSerialClient(
                     BluetoothProfile.STATE_DISCONNECTED -> {
                         val wasConnected = connected
                         connected = false
-                        if (!readySignal.isCompleted) {
-                            readySignal.complete(Result.failure(IOException("Perangkat BLE terputus saat penyambungan awal")))
+                        if (!servicesReady.isCompleted) {
+                            servicesReady.complete(Result.failure(IOException("Perangkat BLE terputus saat penyambungan awal")))
                         }
+                        if (!cccdReady.isCompleted) cccdReady.complete(false)
+                        if (!mtuReady.isCompleted) mtuReady.complete(DEFAULT_MTU_PAYLOAD_BYTES)
                         closeGattInternal(gatt)
                         if (wasConnected) onUnexpectedDisconnect()
                     }
@@ -97,8 +131,8 @@ class BleSerialClient(
 
             override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    if (!readySignal.isCompleted) {
-                        readySignal.complete(Result.failure(IOException("Gagal membaca layanan GATT ($status)")))
+                    if (!servicesReady.isCompleted) {
+                        servicesReady.complete(Result.failure(IOException("Gagal membaca layanan GATT ($status)")))
                     }
                     closeGattInternal(gatt)
                     return
@@ -106,8 +140,8 @@ class BleSerialClient(
 
                 val pair = resolveSerialCharacteristics(gatt)
                 if (pair == null) {
-                    if (!readySignal.isCompleted) {
-                        readySignal.complete(
+                    if (!servicesReady.isCompleted) {
+                        servicesReady.complete(
                             Result.failure(
                                 IOException("Perangkat BLE tidak memiliki layanan Serial/UART (NUS atau FFE0).")
                             )
@@ -118,11 +152,27 @@ class BleSerialClient(
                 }
 
                 txCharacteristic = pair.first
-                val rxChar = pair.second
-                enableNotifications(gatt, rxChar)
-                connected = true
-                if (!readySignal.isCompleted) {
-                    readySignal.complete(Result.success(Unit))
+                if (!servicesReady.isCompleted) {
+                    servicesReady.complete(Result.success(gatt to pair.second))
+                }
+            }
+
+            override fun onDescriptorWrite(
+                gatt: BluetoothGatt,
+                descriptor: BluetoothGattDescriptor,
+                status: Int
+            ) {
+                if (!cccdReady.isCompleted) {
+                    cccdReady.complete(status == BluetoothGatt.GATT_SUCCESS)
+                }
+            }
+
+            override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    negotiatedPayloadBytes = computePayloadChunkSize(mtu)
+                }
+                if (!mtuReady.isCompleted) {
+                    mtuReady.complete(negotiatedPayloadBytes)
                 }
             }
 
@@ -160,7 +210,29 @@ class BleSerialClient(
 
         return try {
             withTimeout(CONNECT_TIMEOUT_MS) {
-                readySignal.await()
+                val (gatt, rxChar) = servicesReady.await().getOrElse { err ->
+                    return@withTimeout Result.failure(err)
+                }
+
+                // 1. Tunggu CCCD descriptor write selesai agar tidak bentrok dengan write berikutnya
+                if (enableNotifications(gatt, rxChar)) {
+                    withTimeoutOrNull(CCCD_TIMEOUT_MS) { cccdReady.await() }
+                }
+
+                // 2. Negosiasi ATT MTU 128 agar frame panjang (DIAG:/TIME_OK:) tidak terpotong di 20 byte
+                if (activeGatt === gatt && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    val mtuRequested = runCatching { gatt.requestMtu(REQUESTED_MTU) }.getOrDefault(false)
+                    if (mtuRequested) {
+                        withTimeoutOrNull(MTU_TIMEOUT_MS) { mtuReady.await() }
+                    }
+                }
+
+                if (activeGatt !== gatt || txCharacteristic == null) {
+                    return@withTimeout Result.failure(IOException("Perangkat BLE terputus saat inisialisasi GATT"))
+                }
+
+                connected = true
+                Result.success(Unit)
             }
         } catch (e: Exception) {
             close()
@@ -169,42 +241,51 @@ class BleSerialClient(
     }
 
     @SuppressLint("MissingPermission")
-    fun writeSingleByte(cmd: Char): Result<Unit> {
+    fun writeSingleByte(cmd: Char): Result<Unit> = writeBytes(byteArrayOf(cmd.code.toByte()))
+
+    @SuppressLint("MissingPermission")
+    fun writeBytes(payload: ByteArray): Result<Unit> {
         val gatt = activeGatt
         val tx = txCharacteristic
         if (!connected || gatt == null || tx == null) {
             return Result.failure(IOException("Koneksi BLE terputus"))
         }
 
-        val payload = byteArrayOf(cmd.code.toByte())
         val writeType = if ((tx.properties and BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0) {
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         } else {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         }
 
-        val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeCharacteristic(tx, payload, writeType) == BluetoothStatusCodes.SUCCESS
-        } else {
-            @Suppress("DEPRECATION")
-            tx.writeType = writeType
-            @Suppress("DEPRECATION")
-            tx.value = payload
-            @Suppress("DEPRECATION")
-            gatt.writeCharacteristic(tx)
+        val chunks = splitPayloadForMtu(payload, negotiatedPayloadBytes)
+        synchronized(writeLock) {
+            for ((index, chunk) in chunks.withIndex()) {
+                val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    gatt.writeCharacteristic(tx, chunk, writeType) == BluetoothStatusCodes.SUCCESS
+                } else {
+                    @Suppress("DEPRECATION")
+                    tx.writeType = writeType
+                    @Suppress("DEPRECATION")
+                    tx.value = chunk
+                    @Suppress("DEPRECATION")
+                    gatt.writeCharacteristic(tx)
+                }
+                if (!ok) {
+                    return Result.failure(IOException("Gagal mengirim perintah melalui BLE"))
+                }
+                if (chunks.size > 1 && index < chunks.lastIndex) {
+                    runCatching { Thread.sleep(12L) }
+                }
+            }
         }
-
-        return if (ok) {
-            Result.success(Unit)
-        } else {
-            Result.failure(IOException("Gagal mengirim perintah melalui BLE"))
-        }
+        return Result.success(Unit)
     }
 
     @SuppressLint("MissingPermission")
     fun close() {
         connected = false
         txCharacteristic = null
+        negotiatedPayloadBytes = DEFAULT_MTU_PAYLOAD_BYTES
         framer.reset()
         val gatt = activeGatt
         activeGatt = null
@@ -219,6 +300,7 @@ class BleSerialClient(
         if (activeGatt === gatt) {
             activeGatt = null
             txCharacteristic = null
+            negotiatedPayloadBytes = DEFAULT_MTU_PAYLOAD_BYTES
         }
         framer.reset()
         runCatching { gatt.close() }
@@ -272,11 +354,11 @@ class BleSerialClient(
     }
 
     @SuppressLint("MissingPermission")
-    private fun enableNotifications(gatt: BluetoothGatt, rxChar: BluetoothGattCharacteristic?) {
-        if (rxChar == null) return
-        runCatching {
+    private fun enableNotifications(gatt: BluetoothGatt, rxChar: BluetoothGattCharacteristic?): Boolean {
+        if (rxChar == null) return false
+        return runCatching {
             gatt.setCharacteristicNotification(rxChar, true)
-            val cccd = rxChar.getDescriptor(CCCD_UUID) ?: return
+            val cccd = rxChar.getDescriptor(CCCD_UUID) ?: return false
             val value = if ((rxChar.properties and BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0 &&
                 (rxChar.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY) == 0
             ) {
@@ -285,13 +367,13 @@ class BleSerialClient(
                 BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                gatt.writeDescriptor(cccd, value)
+                gatt.writeDescriptor(cccd, value) == BluetoothStatusCodes.SUCCESS
             } else {
                 @Suppress("DEPRECATION")
                 cccd.value = value
                 @Suppress("DEPRECATION")
                 gatt.writeDescriptor(cccd)
             }
-        }
+        }.getOrDefault(false)
     }
 }

@@ -232,7 +232,8 @@ fun ConnectSetupScreen(
                     onRequestWifiSetup = onRequestWifiSetup,
                     onScanApWifi = onScanApWifi,
                     onSubmitApConfig = onSubmitApConfig,
-                    onResetApState = onResetApState
+                    onResetApState = onResetApState,
+                    activeDeviceId = state.activeDeviceId
                 )
             }
         }

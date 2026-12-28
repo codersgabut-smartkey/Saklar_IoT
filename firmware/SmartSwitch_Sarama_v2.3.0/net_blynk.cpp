@@ -1,9 +1,10 @@
 #include "config.h"
-#include <BlynkSimpleEsp32.h>
+#include <BlynkSimpleEsp32_SSL.h>
 #include "net_blynk.h"
 #include "bt_ctrl.h"
 #include "http_ota.h"
 #include "relay_ctrl.h"
+#include "schedule_ctrl.h"
 #include "web_ap.h"
 #include <WiFi.h>
 #include <esp_task_wdt.h>
@@ -13,8 +14,12 @@ static char ssid[33] = "";
 static char pass[65] = "";
 static char token[41] = "";
 
-static bool wifiSetupArmed = false;
-static uint32_t wifiSetupArmAt = 0;
+static TwoStepArmer wifiSetupArmer;
+
+static BlynkPulseGate gateAllOn;
+static BlynkPulseGate gateAllOff;
+static BlynkPulseGate gateReboot;
+static BlynkPulseGate gateWifiSetup;
 
 bool isBlynkConnected() {
   return wifiConnectedFlag && Blynk.connected();
@@ -34,11 +39,12 @@ void handleBlynk() {
   }
 }
 
-void notifyRelayChanged(uint8_t i, bool state) {
+void notifyRelayChanged(uint8_t i, bool state, RelaySource source) {
   if (i >= RELAY_COUNT) return;
-  // Prioritize instant local Bluetooth status before network Blynk write
+  // Prioritaskan update lokal BLE secara instan
   sendBtStatus(i);
-  if (wifiConnectedFlag && Blynk.connected()) {
+  // Hindari redundant echo kembali ke Blynk Cloud bila perintah memang berasal dari Blynk
+  if (source != SRC_BLYNK && wifiConnectedFlag && Blynk.connected()) {
     Blynk.virtualWrite(vPin[i], state ? 1 : 0);
   }
 }
@@ -57,86 +63,40 @@ void notifyRebootExecuting() {
 void requestWifiSetup(const char* source) {
   if (otaActive || seqActive) return;
 
-  uint32_t now = millis();
-  if (!wifiSetupArmed || (now - wifiSetupArmAt) >= REBOOT_ARM_WINDOW_MS) {
-    wifiSetupArmed = true;
-    wifiSetupArmAt = now;
+  if (!wifiSetupArmer.armOrConfirm(millis(), REBOOT_ARM_WINDOW_MS)) {
     sendBtLine("WIFI SETUP ARMED (press again within 5s)");
     Serial.printf("WIFI SETUP ARMED from %s\n", source);
     return;
   }
 
-  wifiSetupArmed = false;
-  wifiSetupArmAt = 0;
+  flushRelayNvsNow();
   Serial.printf("WIFI SETUP EXECUTED from %s -> AP MODE...\n", source);
   sendBtLineFlush("ENTERING SWITCH_SETUP AP...");
   pref.putBool("cfg", false);
-  delay(250);
-  ESP.restart();
+  scheduleDeviceRestart(250);
 }
 
 BLYNK_WRITE_DEFAULT() {
   if (otaActive || seqActive) return;
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     if (request.pin == vPin[i]) {
-      setRelay(i, param.asInt() != 0);
+      setRelayState(i, param.asInt() != 0, SRC_BLYNK);
       break;
     }
   }
 }
 
 BLYNK_CONNECTED() {
+  // ESP32 adalah source-of-truth agar status saklar fisik/offline tidak tertimpa saat reconnect
   for (uint8_t i = 0; i < RELAY_COUNT; i++) {
     Blynk.virtualWrite(vPin[i], relayState[i] ? 1 : 0);
   }
 }
 
-static bool shouldTriggerBlynkPulse(int val, bool& lastHigh, uint32_t& lastTriggerMs) {
-  bool nowHigh = (val != 0);
-  if (!nowHigh) {
-    lastHigh = false;
-    return false;
-  }
-  uint32_t now = millis();
-  if (!lastHigh || (now - lastTriggerMs) >= BLYNK_PULSE_COOLDOWN_MS) {
-    lastHigh = true;
-    lastTriggerMs = now;
-    return true;
-  }
-  return false;
-}
-
-BLYNK_WRITE(VPIN_ALL_ON) {
-  static bool last = false;
-  static uint32_t lastMs = 0;
-  if (shouldTriggerBlynkPulse(param.asInt(), last, lastMs)) {
-    setAllRelay(true);
-  }
-}
-
-BLYNK_WRITE(VPIN_ALL_OFF) {
-  static bool last = false;
-  static uint32_t lastMs = 0;
-  if (shouldTriggerBlynkPulse(param.asInt(), last, lastMs)) {
-    setAllRelay(false);
-  }
-}
-
-BLYNK_WRITE(VPIN_REBOOT) {
-  static bool last = false;
-  static uint32_t lastMs = 0;
-  if (shouldTriggerBlynkPulse(param.asInt(), last, lastMs)) {
-    requestReboot("BLYNK");
-  }
-}
-
-BLYNK_WRITE(VPIN_WIFI_SETUP) {
-  static bool last = false;
-  static uint32_t lastMs = 0;
-  if (shouldTriggerBlynkPulse(param.asInt(), last, lastMs)) {
-    requestWifiSetup("BLYNK");
-  }
-}
+BLYNK_WRITE(VPIN_ALL_ON)     { if (gateAllOn.trigger(param.asInt(), millis(), BLYNK_PULSE_COOLDOWN_MS))     setAllRelay(true); }
+BLYNK_WRITE(VPIN_ALL_OFF)    { if (gateAllOff.trigger(param.asInt(), millis(), BLYNK_PULSE_COOLDOWN_MS))    setAllRelay(false); }
+BLYNK_WRITE(VPIN_REBOOT)     { if (gateReboot.trigger(param.asInt(), millis(), BLYNK_PULSE_COOLDOWN_MS))    requestReboot("BLYNK"); }
+BLYNK_WRITE(VPIN_WIFI_SETUP) { if (gateWifiSetup.trigger(param.asInt(), millis(), BLYNK_PULSE_COOLDOWN_MS)) requestWifiSetup("BLYNK"); }
 
 void ledTask() {
   static uint32_t t = 0;
@@ -159,31 +119,36 @@ void ledTask() {
   }
 }
 
+static void beginWifiSta() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(getUniqueHostname());
+  // WiFi modem-sleep wajib aktif saat coexistence bersama radio BLE di ESP32
+  WiFi.setSleep(true);
+  WiFi.setAutoReconnect(true);
+  WiFi.persistent(false);
+  WiFi.setTxPower(WIFI_POWER_17dBm);
+  WiFi.begin(ssid, pass);
+}
+
 void startNormal() {
-  String s = pref.getString("ssid", "");
-  String p = pref.getString("pass", "");
-  String t = pref.getString("token", "");
-  String storedOta = factoryPref.getString("ota_tok", "");
-  if (storedOta.length() == 0) {
-    storedOta = pref.getString("ota_tok", OTA_AUTH_TOKEN);
-  }
-  String storedBtPin = factoryPref.getString("bt_pin", "");
-  if (storedBtPin.length() == 0) {
-    storedBtPin = pref.getString("bt_pin", DEFAULT_BT_PIN);
-  }
-  s.trim();
-  t.trim();
-  storedOta.trim();
-  storedBtPin.trim();
-  if (storedBtPin.length() < 4 || storedBtPin.length() > 16) {
-    storedBtPin = DEFAULT_BT_PIN;
+  ssid[0] = '\0';
+  pass[0] = '\0';
+  token[0] = '\0';
+  pref.getString("ssid", ssid, sizeof(ssid));
+  pref.getString("pass", pass, sizeof(pass));
+  pref.getString("token", token, sizeof(token));
+  trimCString(ssid);
+  trimCString(token);
+
+  char storedOta[65];
+  char storedBtPin[20];
+  getFactoryOrSysString("ota_tok", OTA_AUTH_TOKEN, storedOta, sizeof(storedOta));
+  size_t btPinLen = getFactoryOrSysString("bt_pin", DEFAULT_BT_PIN, storedBtPin, sizeof(storedBtPin));
+  if (btPinLen < 4 || btPinLen > 16) {
+    strlcpy(storedBtPin, DEFAULT_BT_PIN, sizeof(storedBtPin));
   }
 
-  strlcpy(ssid, s.c_str(), sizeof(ssid));
-  strlcpy(pass, p.c_str(), sizeof(pass));
-  strlcpy(token, t.c_str(), sizeof(token));
-
-  if (strlen(ssid) == 0 || strlen(token) == 0) {
+  if (ssid[0] == '\0' || token[0] == '\0') {
     Serial.println("Konfigurasi kosong, kembali ke mode AP.");
     pref.putBool("cfg", false);
     systemState = STATE_AP;
@@ -191,18 +156,9 @@ void startNormal() {
     return;
   }
 
-  setOtaToken(storedOta.c_str());
-  startBT(storedBtPin.c_str());
-
-  WiFi.mode(WIFI_STA);
-  String uniqueHost = getUniqueHostname();
-  WiFi.setHostname(uniqueHost.c_str());
-  // WiFi modem-sleep wajib aktif saat coexistence bersama Bluetooth Classic di ESP32
-  WiFi.setSleep(true);
-  WiFi.setAutoReconnect(true);
-  WiFi.persistent(false);
-  WiFi.setTxPower(WIFI_POWER_17dBm);
-  WiFi.begin(ssid, pass);
+  setOtaToken(storedOta);
+  startBT(storedBtPin);
+  beginWifiSta();
 
   wifiConnectedFlag = false;
   blynkFirstConnect = true;
@@ -222,7 +178,12 @@ void handleWiFi() {
   uint32_t now = millis();
 
   if (WiFi.status() != WL_CONNECTED) {
-    wifiConnectedFlag = false;
+    if (wifiConnectedFlag) {
+      wifiConnectedFlag = false;
+      if (Blynk.connected()) {
+        Blynk.disconnect();
+      }
+    }
     const bool btBusy = isBtClientConnected();
 
     if (!wifiFailActive) {
@@ -231,26 +192,19 @@ void handleWiFi() {
     }
 
     if (btBusy) {
-      // Tunda reset driver Wi-Fi saat sesi Bluetooth aktif agar koneksi lokal tidak terputus
+      // Tunda reset driver Wi-Fi saat sesi BLE aktif agar koneksi lokal tidak terganggu
       failStart = now;
     } else if ((now - failStart) >= WIFI_FAIL_RESTART_MS) {
       failStart = now;
       lastWifiRetry = now;
       wifiBackoffMs = WIFI_RETRY_INTERVAL_MS;
       resetNetworkOtaIp();
-      Serial.println("[WiFi] 10 menit terputus -> reset driver WiFi (Bluetooth & saklar tetap aktif)...");
+      Serial.println("[WiFi] 10 menit terputus -> reset driver WiFi (BLE & saklar tetap aktif)...");
       esp_task_wdt_reset();
       WiFi.disconnect(false, false);
       WiFi.mode(WIFI_OFF);
-      delay(100);
-      WiFi.mode(WIFI_STA);
-      String uniqueHost = getUniqueHostname();
-      WiFi.setHostname(uniqueHost.c_str());
-      WiFi.setSleep(true);
-      WiFi.setAutoReconnect(true);
-      WiFi.persistent(false);
-      WiFi.setTxPower(WIFI_POWER_17dBm);
-      WiFi.begin(ssid, pass);
+      readSwitch();
+      beginWifiSta();
       esp_task_wdt_reset();
       return;
     }
@@ -262,7 +216,7 @@ void handleWiFi() {
       lastWifiRetry = now;
       Serial.printf("Retry WiFi (interval=%lus%s)...\n",
                     (unsigned long)(effectiveWifiRetryMs / 1000UL),
-                    btBusy ? ", BT aktif" : "");
+                    btBusy ? ", BLE aktif" : "");
       WiFi.disconnect(false);
       WiFi.begin(ssid, pass);
       if (wifiBackoffMs < WIFI_RETRY_MAX_MS) {
@@ -272,29 +226,32 @@ void handleWiFi() {
     return;
   }
 
+  bool justReconnected = !wifiConnectedFlag;
   wifiFailActive = false;
   failStart = 0;
   wifiBackoffMs = WIFI_RETRY_INTERVAL_MS;
   lastWifiRetry = now;
   wifiConnectedFlag = true;
 
+  if (justReconnected) {
+    refreshNtpSync();
+  }
   startOrRefreshNetworkOta(WiFi.localIP());
 
   if (Blynk.connected()) {
     blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
-  } else {
-    if (blynkFirstConnect || (now - lastBlynkRetry) >= blynkBackoffMs) {
-      blynkFirstConnect = false;
-      lastBlynkRetry = now;
-      Serial.printf("Connect/Reconnect Blynk (interval=%lus)...\n", (unsigned long)(blynkBackoffMs / 1000UL));
-      esp_task_wdt_reset();
-      bool ok = Blynk.connect(600);
-      esp_task_wdt_reset();
-      if (ok) {
-        blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
-      } else if (blynkBackoffMs < BLYNK_RETRY_MAX_MS) {
-        blynkBackoffMs = min((uint32_t)(blynkBackoffMs * 2U), (uint32_t)BLYNK_RETRY_MAX_MS);
-      }
+  } else if (blynkFirstConnect || (now - lastBlynkRetry) >= blynkBackoffMs) {
+    blynkFirstConnect = false;
+    lastBlynkRetry = now;
+    Serial.printf("Connect/Reconnect Blynk TLS (interval=%lus)...\n", (unsigned long)(blynkBackoffMs / 1000UL));
+    esp_task_wdt_reset();
+    bool ok = Blynk.connect(300);
+    readSwitch();
+    esp_task_wdt_reset();
+    if (ok) {
+      blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
+    } else if (blynkBackoffMs < BLYNK_RETRY_MAX_MS) {
+      blynkBackoffMs = min((uint32_t)(blynkBackoffMs * 2U), (uint32_t)BLYNK_RETRY_MAX_MS);
     }
   }
 }

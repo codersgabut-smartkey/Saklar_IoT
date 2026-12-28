@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import id.sarama.smartiot.data.ReleaseUtils.toHexLower
 import id.sarama.smartiot.model.AppReleaseInfo
 import id.sarama.smartiot.model.FirmwareSpec
 import kotlinx.coroutines.CancellationException
@@ -49,8 +50,6 @@ class AppUpdateClient(
     companion object {
         private val VERSION_CODE_REGEX = Regex("""(?i)\bversionCode\s*[:=]\s*(\d+)""")
         private val VERSION_NAME_REGEX = Regex("""(?i)\bversionName\s*[:=]\s*v?([0-9]+(?:\.[0-9]+){1,2})""")
-        private val SEMVER_REGEX = Regex("""v?(\d+\.\d+(?:\.\d+)?)""")
-        private val SHA256_HEX_REGEX = Regex("""^(?:sha256:)?([0-9a-fA-F]{64})$""")
     }
 
     private val client: OkHttpClient by lazy {
@@ -139,7 +138,7 @@ class AppUpdateClient(
         val tagName = encodedPath.substring(prefix.length).trim().trimEnd('/')
         if (tagName.isBlank() || tagName.contains('/')) return null
         val versionName = extractVersionName(tagName, tagName, "")
-        if (parseSemVerParts(versionName) == null) return null
+        if (ReleaseUtils.parseSemVerParts(versionName) == null) return null
         val apkFileName = "SmartSwitch-Sarama-release.apk"
         val apkDownloadUrl = validateOfficialGithubUrl(
             "https://github.com/$owner/$repo/releases/download/$tagName/$apkFileName"
@@ -279,48 +278,21 @@ class AppUpdateClient(
         return semVerCmp > 0
     }
 
-    fun validateOfficialGithubUrl(rawUrl: String): String? {
-        val parsed = rawUrl.trim().toHttpUrlOrNull() ?: return null
-        if (!parsed.scheme.equals("https", ignoreCase = true)) return null
-        val host = parsed.host.lowercase(Locale.US)
-        val expectedPrefix = "/$owner/$repo/releases"
-        val isAllowedGithubPath = host == "github.com" &&
-            parsed.encodedPath.startsWith(expectedPrefix, ignoreCase = true)
-        val isAllowedReleaseAssetHost = host == "objects.githubusercontent.com" ||
-            host == "release-assets.githubusercontent.com"
-        return if (isAllowedGithubPath || isAllowedReleaseAssetHost) {
-            parsed.toString()
-        } else {
-            null
-        }
-    }
+    fun validateOfficialGithubUrl(rawUrl: String): String? =
+        ReleaseUtils.validateOfficialGithubReleaseUrl(rawUrl, owner, repo)
 
     internal fun extractVersionCode(notes: String): Int? =
         VERSION_CODE_REGEX.find(notes)?.groupValues?.getOrNull(1)?.toIntOrNull()
 
     internal fun extractVersionName(tagName: String, title: String, notes: String): String {
         VERSION_NAME_REGEX.find(notes)?.groupValues?.getOrNull(1)?.let { return it }
-        SEMVER_REGEX.find(tagName)?.groupValues?.getOrNull(1)?.let { return it }
-        SEMVER_REGEX.find(title)?.groupValues?.getOrNull(1)?.let { return it }
+        ReleaseUtils.extractVersion(tagName)?.let { return it }
+        ReleaseUtils.extractVersion(title)?.let { return it }
         return tagName
     }
 
-    internal fun compareSemVer(remote: String, local: String): Int {
-        val remoteParts = parseSemVerParts(remote) ?: return 0
-        val localParts = parseSemVerParts(local) ?: return 0
-        val maxLen = maxOf(remoteParts.size, localParts.size)
-        for (i in 0 until maxLen) {
-            val r = remoteParts.getOrElse(i) { 0 }
-            val l = localParts.getOrElse(i) { 0 }
-            if (r != l) return r.compareTo(l)
-        }
-        return 0
-    }
-
-    private fun parseSemVerParts(raw: String): List<Int>? {
-        val match = SEMVER_REGEX.find(raw.trim())?.groupValues?.getOrNull(1) ?: return null
-        return match.split(".").map { it.toIntOrNull() ?: return null }
-    }
+    internal fun compareSemVer(remote: String, local: String): Int =
+        ReleaseUtils.compareSemVer(remote, local)
 
     suspend fun downloadApk(
         context: Context,
@@ -486,27 +458,11 @@ class AppUpdateClient(
         }.getOrDefault(false)
     }
 
-    internal fun extractSha256Digest(raw: String): String? {
-        val match = SHA256_HEX_REGEX.matchEntire(raw.trim()) ?: return null
-        return match.groupValues[1].lowercase(Locale.US)
-    }
+    internal fun extractSha256Digest(raw: String): String? =
+        ReleaseUtils.extractSha256Hex(raw)
 
-    internal fun verifySha256Match(expectedHex: String, actualHex: String): Boolean {
-        val a = extractSha256Digest(expectedHex)?.toByteArray(Charsets.US_ASCII) ?: return false
-        val b = extractSha256Digest(actualHex)?.toByteArray(Charsets.US_ASCII) ?: return false
-        return MessageDigest.isEqual(a, b)
-    }
-
-    private fun ByteArray.toHexLower(): String {
-        val out = CharArray(size * 2)
-        val hex = "0123456789abcdef"
-        for (i in indices) {
-            val v = this[i].toInt() and 0xFF
-            out[i * 2] = hex[v ushr 4]
-            out[i * 2 + 1] = hex[v and 0x0F]
-        }
-        return String(out)
-    }
+    internal fun verifySha256Match(expectedHex: String, actualHex: String): Boolean =
+        ReleaseUtils.verifySha256Match(expectedHex, actualHex)
 
     internal fun parseIso8601UtcMillis(isoUtc: String): Long {
         val cleaned = isoUtc.trim()
