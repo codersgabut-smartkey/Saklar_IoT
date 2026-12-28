@@ -253,11 +253,15 @@ class BluetoothRelayManager(context: Context) {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val device = result.device ?: return
             val advName = result.scanRecord?.deviceName
+            val hasNusUuid = result.scanRecord?.serviceUuids?.any {
+                it.uuid == BleSerialClient.NUS_SERVICE_UUID
+            } == true
             upsertDiscoveredDevice(
                 device = device,
                 explicitName = advName,
                 rssi = result.rssi,
-                seenViaBle = true
+                seenViaBle = true,
+                hasNusService = hasNusUuid
             )
         }
 
@@ -399,27 +403,29 @@ class BluetoothRelayManager(context: Context) {
         _discoveredDevices.value = emptyList()
         _isScanning.value = true
 
-        // 1. Classic SPP discovery (finds ESP32 Sarama_IoT & HC-05/HC-06 Serial devices)
-        runCatching {
-            if (adapter.isDiscovering) adapter.cancelDiscovery()
-            adapter.startDiscovery()
-        }
-
-        // 2. Bluetooth LE scan (finds ESP32 BLE / NUS / HM-10 UART devices)
+        // 1. Start Bluetooth LE scan FIRST with LOW_LATENCY so Classic BT inquiry does not starve BLE scan responses
         runCatching {
             val scanner = adapter.bluetoothLeScanner
             if (scanner != null) {
                 val settings = ScanSettings.Builder()
-                    .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
+                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                     .build()
                 scanner.startScan(null, settings, bleScanCallback)
                 bleScanActive = true
             }
         }
 
+        // 2. Give BLE 2.5s clean radio airtime, then also run Classic SPP discovery for legacy Classic/HC-05 modules
         scanTimeoutJob?.cancel()
         scanTimeoutJob = scope.launch {
-            delay(SCAN_DURATION_MS)
+            delay(2_500L)
+            if (_isScanning.value && hasScanPermissions()) {
+                runCatching {
+                    if (adapter.isDiscovering) adapter.cancelDiscovery()
+                    adapter.startDiscovery()
+                }
+            }
+            delay((SCAN_DURATION_MS - 2_500L).coerceAtLeast(3_000L))
             stopScan()
         }
         return Result.success(Unit)
@@ -455,19 +461,27 @@ class BluetoothRelayManager(context: Context) {
         device: BluetoothDevice,
         explicitName: String?,
         rssi: Int?,
-        seenViaBle: Boolean
+        seenViaBle: Boolean,
+        hasNusService: Boolean = false
     ) {
         val address = device.address ?: return
         val resolvedName = explicitName?.takeIf { it.isNotBlank() }
             ?: runCatching { device.name }.getOrNull()?.takeIf { it.isNotBlank() }
 
-        // Skip unnamed generic BLE beacons unless already known/paired or Sarama target
+        // Skip unnamed generic BLE beacons unless already known/paired or advertising Sarama NUS UART service
         val isPaired = runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
         val existing = scannedMap[address]
-        val finalName = resolvedName ?: existing?.name
+        val existingIsFallback = existing?.name == "Sarama Smart Switch (BLE)"
+        val finalName = when {
+            !resolvedName.isNullOrBlank() -> resolvedName
+            existing != null && !existingIsFallback -> existing.name
+            hasNusService -> "Sarama Smart Switch (BLE)"
+            else -> existing?.name
+        }
         if (finalName.isNullOrBlank() && !isPaired) return
 
         val detectedTransport = when {
+            seenViaBle && hasNusService -> BluetoothTransportType.BLE_SERIAL
             existing == null -> if (seenViaBle && device.type == BluetoothDevice.DEVICE_TYPE_LE) {
                 BluetoothTransportType.BLE_SERIAL
             } else {

@@ -113,9 +113,22 @@ void startBT(const char* pin) {
 
   service->start();
 
+  // Letakkan Flags (3B) + Complete Local Name (<=17B) di Primary ADV (<=31B)
+  // agar nama "Sarama_IoT-XXXX" langsung terdeteksi semua HP Android & passive scanner.
+  // 128-bit NUS UUID (18B) ditempatkan di Scan Response packet agar tidak mendorong nama keluar dari Primary ADV.
+  NimBLEAdvertisementData advData;
+  advData.setFlags(BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP);
+  advData.setName(uniqueName);
+
+  NimBLEAdvertisementData scanRespData;
+  scanRespData.setCompleteServices(NimBLEUUID(NUS_SERVICE_UUID));
+
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
-  adv->addServiceUUID(NUS_SERVICE_UUID);
+  adv->setAdvertisementData(advData);
+  adv->setScanResponseData(scanRespData);
   adv->setScanResponse(true);
+  adv->setMinPreferred(0x06);
+  adv->setMaxPreferred(0x12);
   adv->start();
 
   bleReady = true;
