@@ -1,4 +1,5 @@
 #include "web_ap.h"
+#include "bt_ctrl.h"
 #include "config.h"
 #include "relay_ctrl.h"
 #include <WiFi.h>
@@ -204,6 +205,10 @@ static void sendSetupPage() {
 
 void startAP() {
   WiFi.mode(WIFI_AP_STA);
+  WiFi.persistent(false);
+  // WiFi modem-sleep & TX power limit untuk stabilitas coexistence bersama radio BLE
+  WiFi.setSleep(true);
+  WiFi.setTxPower(WIFI_POWER_17dBm);
   char apPass[65];
   size_t apPassLen = getFactoryOrSysString("ap_pass", AP_SETUP_PASS, apPass, sizeof(apPass));
   const char* chipHex = getUniqueChipHex();
@@ -306,6 +311,10 @@ void handleAPClient() {
   }
   pollAsyncScan();
   httpServer.handleClient();
+
+  if (isBtClientConnected()) {
+    touchApActivity();
+  }
 
   // Auto-exit AP jika tidak ada aktivitas selama 15 menit dan konfigurasi lama masih tersimpan
   if (apHasSavedFallbackConfig && (millis() - apLastActivityMs) >= AP_AUTO_EXIT_TIMEOUT_MS) {

@@ -49,7 +49,7 @@ void processOtaRollbackGuard() {
     const uint32_t freeHeap = ESP.getFreeHeap();
     const esp_reset_reason_t rst = esp_reset_reason();
     const bool heapHealthy = (freeHeap >= OTA_MIN_HEALTHY_HEAP_BYTES);
-    const bool btHealthy = (systemState == STATE_AP) || isBtReady();
+    const bool btHealthy = isBtReady();
     const bool resetClean = (rst != ESP_RST_PANIC &&
                              rst != ESP_RST_TASK_WDT &&
                              rst != ESP_RST_INT_WDT &&

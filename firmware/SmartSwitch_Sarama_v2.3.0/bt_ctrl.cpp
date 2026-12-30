@@ -80,6 +80,7 @@ bool isBtClientConnected() {
 }
 
 void startBT(const char* pin) {
+  if (bleReady) return;
   const char* uniqueName = getUniqueHostname();
 
   NimBLEDevice::init(uniqueName);
@@ -182,7 +183,7 @@ static void sendBtDiagnostics() {
 }
 
 void readBT() {
-  if (systemState != STATE_NORMAL || !bleReady || otaActive) return;
+  if (!bleReady || otaActive) return;
 
   if (bleRestartAdv) {
     bleRestartAdv = false;

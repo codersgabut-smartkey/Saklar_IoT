@@ -1,4 +1,5 @@
 #include "config.h"
+#define BLYNK_PRINT Serial
 #include <BlynkSimpleEsp32_SSL.h>
 #include "net_blynk.h"
 #include "bt_ctrl.h"
@@ -62,6 +63,12 @@ void notifyRebootExecuting() {
 
 void requestWifiSetup(const char* source) {
   if (otaActive || seqActive) return;
+
+  if (systemState == STATE_AP) {
+    sendBtLine("ALREADY IN SWITCH_SETUP AP MODE");
+    Serial.printf("WIFI SETUP: sudah di Mode AP (%s)\n", source);
+    return;
+  }
 
   if (!wifiSetupArmer.armOrConfirm(millis(), REBOOT_ARM_WINDOW_MS)) {
     sendBtLine("WIFI SETUP ARMED (press again within 5s)");
@@ -141,12 +148,7 @@ void startNormal() {
   trimCString(token);
 
   char storedOta[65];
-  char storedBtPin[20];
   getFactoryOrSysString("ota_tok", OTA_AUTH_TOKEN, storedOta, sizeof(storedOta));
-  size_t btPinLen = getFactoryOrSysString("bt_pin", DEFAULT_BT_PIN, storedBtPin, sizeof(storedBtPin));
-  if (btPinLen < 4 || btPinLen > 16) {
-    strlcpy(storedBtPin, DEFAULT_BT_PIN, sizeof(storedBtPin));
-  }
 
   if (ssid[0] == '\0' || token[0] == '\0') {
     Serial.println("Konfigurasi kosong, kembali ke mode AP.");
@@ -157,7 +159,6 @@ void startNormal() {
   }
 
   setOtaToken(storedOta);
-  startBT(storedBtPin);
   beginWifiSta();
 
   wifiConnectedFlag = false;
@@ -175,6 +176,7 @@ void handleWiFi() {
   static uint32_t blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
   static bool wifiFailActive = false;
   static uint32_t failStart = 0;
+  static uint32_t wifiConnectedAtMs = 0;
   uint32_t now = millis();
 
   if (WiFi.status() != WL_CONNECTED) {
@@ -234,24 +236,47 @@ void handleWiFi() {
   wifiConnectedFlag = true;
 
   if (justReconnected) {
+    wifiConnectedAtMs = now;
+    blynkFirstConnect = true;
+    blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
+    lastBlynkRetry = now;
     refreshNtpSync();
   }
   startOrRefreshNetworkOta(WiFi.localIP());
 
   if (Blynk.connected()) {
-    blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
-  } else if (blynkFirstConnect || (now - lastBlynkRetry) >= blynkBackoffMs) {
     blynkFirstConnect = false;
-    lastBlynkRetry = now;
-    Serial.printf("Connect/Reconnect Blynk TLS (interval=%lus)...\n", (unsigned long)(blynkBackoffMs / 1000UL));
-    esp_task_wdt_reset();
-    bool ok = Blynk.connect(300);
-    readSwitch();
-    esp_task_wdt_reset();
-    if (ok) {
-      blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
-    } else if (blynkBackoffMs < BLYNK_RETRY_MAX_MS) {
-      blynkBackoffMs = min((uint32_t)(blynkBackoffMs * 2U), (uint32_t)BLYNK_RETRY_MAX_MS);
+    blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
+  } else {
+    bool readyForFirst = blynkFirstConnect && ((now - wifiConnectedAtMs) >= BLYNK_WIFI_SETTLE_MS);
+    bool readyForRetry = !blynkFirstConnect && ((now - lastBlynkRetry) >= blynkBackoffMs);
+    if (readyForFirst || readyForRetry) {
+      bool wasFirst = blynkFirstConnect;
+      blynkFirstConnect = false;
+      Serial.printf("Connect/Reconnect Blynk TLS (timeout=%ums, heap=%u, maxAlloc=%u)...\n",
+                    (unsigned)BLYNK_CONNECT_TIMEOUT_MS,
+                    (unsigned)ESP.getFreeHeap(),
+                    (unsigned)ESP.getMaxAllocHeap());
+      esp_task_wdt_reset();
+      bool ok = Blynk.connect(BLYNK_CONNECT_TIMEOUT_MS);
+      readSwitch();
+      esp_task_wdt_reset();
+      lastBlynkRetry = millis();
+      if (ok) {
+        blynkBackoffMs = BLYNK_RETRY_INTERVAL_MS;
+        Serial.printf("[BLYNK] Terhubung (heap=%u, maxAlloc=%u)\n",
+                      (unsigned)ESP.getFreeHeap(),
+                      (unsigned)ESP.getMaxAllocHeap());
+      } else {
+        Blynk.disconnect();
+        if (!wasFirst && blynkBackoffMs < BLYNK_RETRY_MAX_MS) {
+          blynkBackoffMs = min((uint32_t)(blynkBackoffMs * 2U), (uint32_t)BLYNK_RETRY_MAX_MS);
+        }
+        Serial.printf("[BLYNK] Gagal terhubung (retry dalam %lus, heap=%u, maxAlloc=%u)\n",
+                      (unsigned long)(blynkBackoffMs / 1000UL),
+                      (unsigned)ESP.getFreeHeap(),
+                      (unsigned)ESP.getMaxAllocHeap());
+      }
     }
   }
 }

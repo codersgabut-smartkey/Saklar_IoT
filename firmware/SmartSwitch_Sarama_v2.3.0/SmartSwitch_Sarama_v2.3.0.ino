@@ -1,7 +1,7 @@
 /******************************************************************************
  * PROJECT     : SMART SWITCH – ESP32 8-CHANNEL RELAY CONTROLLER (MODULAR)
  * AUTHOR      : Ahmad Nurdin
- * VERSION     : 2.3.14
+ * VERSION     : 2.3.15
  * YEAR        : 2026
  * COMPANY     : SARAMA TECHNO
  ******************************************************************************/
@@ -61,6 +61,13 @@ void setup() {
   esp_task_wdt_add(NULL);
 #endif
 
+  char storedBtPin[20];
+  size_t btPinLen = getFactoryOrSysString("bt_pin", DEFAULT_BT_PIN, storedBtPin, sizeof(storedBtPin));
+  if (btPinLen < 4 || btPinLen > 16) {
+    strlcpy(storedBtPin, DEFAULT_BT_PIN, sizeof(storedBtPin));
+  }
+  startBT(storedBtPin);
+
   systemState = pref.getBool("cfg", false) ? STATE_NORMAL : STATE_AP;
   if (systemState == STATE_AP) {
     startAP();
@@ -81,13 +88,6 @@ void loop() {
   processSchedules();
   logHealth();
 
-  if (systemState == STATE_AP) {
-    handleAPClient();
-    ledState = LED_AP;
-    ledTask();
-    return;
-  }
-
   if (otaActive) {
     handleOTA();
     ledState = LED_OTA;
@@ -96,6 +96,15 @@ void loop() {
   }
 
   readBT();
+
+  if (systemState == STATE_AP) {
+    handleAPClient();
+    ledState = LED_AP;
+    ledTask();
+    yield();
+    return;
+  }
+
   handleWiFi();
   handleBlynk();
   handleOTA();
