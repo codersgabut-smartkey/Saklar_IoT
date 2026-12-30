@@ -140,7 +140,7 @@ fun ControlDashboardScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(bgBrush),
+            .background(cs.background),
         contentAlignment = Alignment.TopCenter
     ) {
         val isWide = maxWidth >= 640.dp
@@ -150,6 +150,7 @@ fun ControlDashboardScreen(
             AppStylePreset.CYBER_MATRIX -> RelayTileLayout.MATRIX_PAD
             else -> RelayTileLayout.STANDARD
         }
+        val isMinimalStandard = tileLayout == RelayTileLayout.STANDARD
         val columns = when (tileLayout) {
             RelayTileLayout.MATRIX_PAD -> 4
             RelayTileLayout.NEON_HUD,
@@ -161,13 +162,17 @@ fun ControlDashboardScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .then(if (isMinimalStandard) Modifier else Modifier.background(bgBrush))
                 .widthIn(max = 960.dp)
                 .then(
                     if (needsVerticalScroll) Modifier.verticalScroll(rememberScrollState())
                     else Modifier
                 )
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+                .padding(
+                    horizontal = if (isMinimalStandard) 14.dp else 10.dp,
+                    vertical = if (isMinimalStandard) 8.dp else 5.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isMinimalStandard) 10.dp else 5.dp)
         ) {
             ControlHeaderBar(
                 state = state,
@@ -238,7 +243,7 @@ fun ControlDashboardScreen(
             val hasActiveRelays = state.activeRelayCount > 0 && !isOffline
             val activeBreathePhase: Float
             val activeOrbitDeg: Float
-            if (hasActiveRelays) {
+            if (!isMinimalStandard && hasActiveRelays) {
                 val kineticTransition = rememberInfiniteTransition(label = "cockpit_kinetic_loop")
                 val breathe by kineticTransition.animateFloat(
                     initialValue = 0f,
@@ -269,7 +274,8 @@ fun ControlDashboardScreen(
             val fillRowsVertically = !needsVerticalScroll
             val gridGap = when (tileLayout) {
                 RelayTileLayout.MATRIX_PAD -> 6.dp
-                else -> 8.dp
+                RelayTileLayout.NEON_HUD -> 8.dp
+                RelayTileLayout.STANDARD -> 10.dp
             }
             val fixedRowHeight = when (tileLayout) {
                 RelayTileLayout.MATRIX_PAD -> 136.dp

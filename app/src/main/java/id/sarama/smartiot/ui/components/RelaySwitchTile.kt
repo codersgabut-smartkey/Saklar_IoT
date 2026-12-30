@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -95,6 +96,27 @@ fun RelaySwitchTile(
     val isDark = LocalOemPalette.current.isDark
     val isOn = channel.isOn
     val isLiveOn = isOn && !isPending && !isOffline
+    val signature = remember(channel.iconType, channel.index, isDark) {
+        relayAccentFor(channel.iconType, channel.index, isDark)
+    }
+
+    if (layout == RelayTileLayout.STANDARD) {
+        MinimalRelaySwitchTile(
+            channel = channel,
+            timer = timer,
+            enabled = enabled,
+            isPending = isPending,
+            isOffline = isOffline,
+            accent = signature.accent,
+            onAccent = signature.onAccent,
+            isDark = isDark,
+            onToggle = onToggle,
+            onConfigure = onConfigure,
+            modifier = modifier
+        )
+        return
+    }
+
     val staggeredOrbitDeg = (activeOrbitDeg + channel.index * 45f) % 360f
     val breatheFactor = if (isLiveOn) 0.72f + (activeBreathePhase * 0.28f) else 1f
     val iconKineticModifier = Modifier.graphicsLayer {
@@ -171,9 +193,6 @@ fun RelaySwitchTile(
     val channelCode = remember(channel.index) { String.format("CH%02d", channel.channelNumber) }
 
     // Distinct per-device / per-channel LED signature (never 8 monotonous boxes)
-    val signature = remember(channel.iconType, channel.index, isDark) {
-        relayAccentFor(channel.iconType, channel.index, isDark)
-    }
     val channelAccent = when {
         isHudStyle -> if (isOn) cs.secondary else cs.primary
         else -> signature.accent
@@ -861,5 +880,260 @@ private class OrbitShaderCache(
         matrix.setRotate(degrees, cx, cy)
         shader.setLocalMatrix(matrix)
         return cachedBrush!!
+    }
+}
+
+@Composable
+private fun MinimalRelaySwitchTile(
+    channel: RelayChannel,
+    timer: ChannelTimer?,
+    enabled: Boolean,
+    isPending: Boolean,
+    isOffline: Boolean,
+    accent: Color,
+    onAccent: Color,
+    isDark: Boolean,
+    onToggle: () -> Unit,
+    onConfigure: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val isOn = channel.isOn
+    val tileShape = RoundedCornerShape(24.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+
+    val pendingAlpha = if (isPending) {
+        val pendingPulse = rememberInfiniteTransition(label = "min_tile_pending_${channel.index}")
+        val animated by pendingPulse.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.40f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(520, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "min_tile_pending_alpha_${channel.index}"
+        )
+        animated
+    } else {
+        1f
+    }
+
+    val baseBg by animateColorAsState(
+        targetValue = when {
+            isPending -> cs.surfaceContainerHigh
+            isOn -> if (isDark) cs.surfaceContainerHigh else cs.surface
+            else -> if (isDark) cs.surfaceContainerLow else cs.surface
+        },
+        animationSpec = tween(220),
+        label = "min_tile_bg_${channel.index}"
+    )
+    val tintOverlay by animateColorAsState(
+        targetValue = when {
+            isPending -> cs.tertiary.copy(alpha = if (isDark) 0.14f else 0.08f)
+            isOn && !isOffline -> accent.copy(alpha = if (isDark) 0.16f else 0.10f)
+            isOn && isOffline -> accent.copy(alpha = if (isDark) 0.08f else 0.05f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(220),
+        label = "min_tile_tint_${channel.index}"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isPending -> cs.tertiary.copy(alpha = 0.55f)
+            isOn && !isOffline -> accent.copy(alpha = if (isDark) 0.55f else 0.42f)
+            isOn && isOffline -> accent.copy(alpha = 0.28f)
+            else -> cs.outlineVariant.copy(alpha = if (isDark) 0.42f else 0.48f)
+        },
+        animationSpec = tween(220),
+        label = "min_tile_border_${channel.index}"
+    )
+    val borderWidth by animateDpAsState(
+        targetValue = if (isOn || isPending) 1.2.dp else 1.dp,
+        animationSpec = tween(220),
+        label = "min_tile_bw_${channel.index}"
+    )
+    val iconBg by animateColorAsState(
+        targetValue = when {
+            isPending -> cs.tertiaryContainer
+            isOn -> accent
+            else -> if (isDark) cs.surfaceContainerHigh else cs.surfaceContainer
+        },
+        animationSpec = tween(220),
+        label = "min_icon_bg_${channel.index}"
+    )
+    val iconFg by animateColorAsState(
+        targetValue = when {
+            isPending -> cs.tertiary
+            isOn -> onAccent
+            else -> cs.onSurfaceVariant.copy(alpha = 0.82f)
+        },
+        animationSpec = tween(220),
+        label = "min_icon_fg_${channel.index}"
+    )
+    val indicatorColor by animateColorAsState(
+        targetValue = when {
+            isPending || timer != null -> cs.tertiary
+            isOffline -> cs.onSurfaceVariant.copy(alpha = 0.40f)
+            isOn -> accent
+            else -> cs.outlineVariant.copy(alpha = 0.65f)
+        },
+        animationSpec = tween(220),
+        label = "min_led_${channel.index}"
+    )
+
+    val statusText = when {
+        isPending -> "Proses…"
+        timer != null -> "${if (timer.targetOn) "Nyala" else "Mati"} ${timer.formattedRemaining}"
+        isOffline -> "Terputus"
+        isOn -> "Nyala"
+        else -> "Mati"
+    }
+    val statusColor = when {
+        isPending || timer != null -> cs.tertiary
+        isOffline -> cs.onSurfaceVariant
+        isOn -> accent
+        else -> cs.onSurfaceVariant
+    }
+
+    val tileAlpha = when {
+        !enabled -> 0.56f
+        isOffline -> 0.80f
+        else -> 1f
+    }
+
+    Box(
+        modifier = modifier
+            .alpha(tileAlpha)
+            .tactilePressScale(interactionSource, pressedScale = 0.97f)
+            .clip(tileShape)
+            .drawBehind {
+                drawRect(color = baseBg)
+                if (tintOverlay.alpha > 0f) {
+                    drawRect(color = tintOverlay)
+                }
+                if (isOn && !isPending && !isOffline) {
+                    val glowCenter = Offset(35.dp.toPx(), 33.dp.toPx())
+                    val glowRadius = size.maxDimension * 0.72f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accent.copy(alpha = if (isDark) 0.15f else 0.08f),
+                                Color.Transparent
+                            ),
+                            center = glowCenter,
+                            radius = glowRadius
+                        ),
+                        center = glowCenter,
+                        radius = glowRadius
+                    )
+                }
+            }
+            .border(width = borderWidth, color = borderColor, shape = tileShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(color = accent),
+                enabled = enabled,
+                role = Role.Switch,
+                onClick = onToggle
+            )
+            .testTag("relay_card_${channel.index}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Top Row: Clean circular icon + quiet overflow/timer menu button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = relayIconFor(channel.iconType, active = isOn),
+                        contentDescription = stringResource(R.string.cd_relay_icon),
+                        tint = iconFg,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = onConfigure,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .testTag("edit_relay_${channel.index}")
+                ) {
+                    Icon(
+                        imageVector = if (timer != null) Icons.Rounded.Timer else Icons.Rounded.MoreHoriz,
+                        contentDescription = stringResource(R.string.cd_edit_channel),
+                        tint = if (timer != null) cs.tertiary else cs.onSurfaceVariant.copy(alpha = 0.72f),
+                        modifier = Modifier.size(if (timer != null) 17.dp else 18.dp)
+                    )
+                }
+            }
+
+            // Bottom: Switch name + quiet dot/status + slim LED indicator line
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = channel.name,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = cs.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .alpha(if (isPending) pendingAlpha else 1f)
+                                .clip(CircleShape)
+                                .background(indicatorColor)
+                        )
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = if (isOn || isPending) FontWeight.Medium else FontWeight.Normal
+                            ),
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(width = 18.dp, height = 3.dp)
+                            .alpha(if (isPending) pendingAlpha else 1f)
+                            .clip(CircleShape)
+                            .background(indicatorColor)
+                    )
+                }
+            }
+        }
     }
 }
